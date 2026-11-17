@@ -31,6 +31,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+mod operators;
 mod receiver;
 mod rule_groups;
 
@@ -194,6 +195,8 @@ pub(crate) fn ask_pattern_error(ask: &Ask) -> Option<String> {
         Ask::Text { op, value, .. } | Ask::Spell { op, value } if op.is_regex() => {
             profile::pattern_error(value)
         }
+        Ask::Not(inner) => ask_pattern_error(inner),
+        Ask::Any(asks) => asks.iter().find_map(ask_pattern_error),
         _ => None,
     }
 }
@@ -259,15 +262,16 @@ pub(crate) enum AskKind {
     Prop,
     TextProp,
     Spell,
-    /// A whole search line, for the `or` and `not` that a list of
-    /// conditions cannot say.
+    /// A whole search line in the inventory's language.
     Search,
     /// Wanted by an active quest; no fields, the quests list says which.
     Quest,
+    /// Any one of a list of conditions (`Ask::Any`).
+    AnyOf,
 }
 
 impl AskKind {
-    pub(crate) const ALL: [AskKind; 16] = [
+    pub(crate) const ALL: [AskKind; 17] = [
         AskKind::Name,
         AskKind::Kind,
         AskKind::Material,
@@ -284,6 +288,7 @@ impl AskKind {
         AskKind::Spell,
         AskKind::Search,
         AskKind::Quest,
+        AskKind::AnyOf,
     ];
 
     pub(crate) fn label(self) -> &'static str {
@@ -304,6 +309,7 @@ impl AskKind {
             AskKind::Spell => "a spell matching",
             AskKind::Search => "a search line",
             AskKind::Quest => "wanted by a quest",
+            AskKind::AnyOf => "any of these",
         }
     }
 
@@ -326,13 +332,13 @@ impl AskKind {
             }
             AskKind::Spell => "Any spell on it whose name answers this, patterns included",
             AskKind::Search => {
-                "A search in the inventory's own language, for the `or` and `not` \
-                 a list of conditions cannot say"
+                "A search in the inventory's own language: (ring or bracelet) not minors>0"
             }
             AskKind::Quest => {
                 "A quest switched on in autoplay's Quests list wants it, and fewer \
                  are carried than it needs"
             }
+            AskKind::AnyOf => "Holds when any one of the conditions inside it does: an \"or\"",
         }
     }
 
@@ -355,6 +361,8 @@ impl AskKind {
             Ask::Text { .. } => AskKind::TextProp,
             Ask::Spell { .. } => AskKind::Spell,
             Ask::Quest => AskKind::Quest,
+            Ask::Not(inner) => AskKind::of(inner),
+            Ask::Any(_) => AskKind::AnyOf,
         }
     }
 
@@ -394,6 +402,7 @@ impl AskKind {
                 value: String::new(),
             },
             AskKind::Quest => Ask::Quest,
+            AskKind::AnyOf => Ask::Any(Vec::new()),
         }
     }
 }
@@ -731,6 +740,8 @@ fn term_fields(ui: &mut egui::Ui, salt: &str, term: &mut Term) {
 /// will not compile is said underneath.
 fn ask_row(ui: &mut egui::Ui, salt: &str, ask: &mut Ask, editor: &mut Editor) {
     ui.horizontal_wrapped(|ui| {
+        operators::not_toggle(ui, ask);
+        let ask = operators::negated_inner(ask);
         let mut kind = AskKind::of(ask);
         egui::ComboBox::from_id_salt(format!("{salt}.ask"))
             .selected_text(kind.label())
@@ -803,7 +814,8 @@ fn ask_row(ui: &mut egui::Ui, salt: &str, ask: &mut Ask, editor: &mut Editor) {
                     180.0,
                 );
             }
-            Ask::Quest => {}
+            Ask::Quest | Ask::Not(_) => {}
+            Ask::Any(asks) => operators::any_rows(ui, salt, asks, editor),
         }
         if ask.needs_id() {
             id_marker(ui);
@@ -1676,6 +1688,22 @@ mod tests {
         assert_eq!(unused_name(&names, "rares"), "rares 3");
         assert_eq!(unused_name(&names, "Rares"), "Rares 3");
         assert_eq!(unused_name(&[], "  "), "profile");
+    }
+
+    #[test]
+    fn a_negated_condition_shows_as_what_it_asks_and_a_bad_pattern_inside_an_operator_is_said() {
+        let weapon = Ask::Item(Term::Kind("weapon".into()));
+        assert_eq!(
+            AskKind::of(&Ask::Not(Box::new(weapon.clone()))),
+            AskKind::Kind
+        );
+        assert_eq!(AskKind::of(&Ask::Any(vec![weapon])), AskKind::AnyOf);
+        let bad = Ask::Spell {
+            op: TextOp::Like,
+            value: "(".into(),
+        };
+        assert!(ask_pattern_error(&Ask::Not(Box::new(bad.clone()))).is_some());
+        assert!(ask_pattern_error(&Ask::Any(vec![Ask::Quest, bad])).is_some());
     }
 
     #[test]
