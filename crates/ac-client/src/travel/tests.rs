@@ -2785,3 +2785,31 @@ fn an_npc_not_yet_sent_is_waited_for_at_its_spot() {
     let _ = c.travel_npc_wait(&step, t0 + NPC_LOOK);
     assert!(c.is_npc_way_refused(7403), "never given up");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn hizk_ris_temple_is_planned_on_through_the_strange_device_and_guardian() {
+    // Blargerton (level 121) passed over hizkrisarcophagus: "no journey reaches any place Jrvik
+    // is found". The device asks four flags its Eyes stamp; read as held first, it was no way on,
+    // so the Phial the way in takes was never wanted (`gem_way`). Zixki is the 100+ band's.
+    let goal = Place {
+        at: ac_world::landblock_origin(0x5F51_01B1) + Vec3::new(70.0, -80.0, 0.0),
+        cell: 0x5F51_01B1,
+    };
+    let mut c =
+        crate::testkit::standing_in_the_field(121, 0x5F4B_05A9, Vec3::new(80.0, -70.0, -5.99));
+    let trip = c.plan_trip(goal, false).expect("no trip on to Zixki");
+    let npcs: Vec<(u32, Vec<u32>)> = trip
+        .steps
+        .iter()
+        .filter_map(|s| match s {
+            Step::Npc { npc, first, .. } => Some((*npc, first.iter().map(|f| f.0).collect())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        npcs,
+        [(27936, vec![27941, 27942, 27943, 27944]), (27959, vec![])],
+        "the device after its Eyes, then the sewer's Guardian"
+    );
+}

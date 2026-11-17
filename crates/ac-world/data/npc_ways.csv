@@ -8,7 +8,8 @@
 # starting a server event the NPC asks running (Browerk's Portal Device, the Eyes of the Watcher),
 # then, in the order it asks, each stamping a flag it asks held inside the flag's repeat wait
 # (InqQuest: QuestManager.cs:266-276, 334-361): Kivik Lir's Strange Devices and their four Eyes,
-# held 30 s (60 s in the Havens), so the Eyes and the device are used in one go.
+# held 30 s (60 s in the Havens), so the Eyes and the device are used in one go; or a flag with
+# no wait stamped by such a use (the Hizk Ri temples' Eyes), which then leaves needs.
 # Regenerate with reference/scripts/data/quests.sh.
 10737,Director's Majordomo,0298010F,200,-440,-17.97,10731,,32,0,10732,02940101,0,-70,0,1,
 12262,Ecorto the Lost Director,7F900000,101.8,110.1,143.06,12271,,55,0,12292,039E02FA,122.4,-897.3,1.5,6,
@@ -638,9 +639,9 @@
 27306,Guardian of the Forbidden,6544013A,76.97,-53.01,6.01,9179,,0,0,0,604B04B4,150,-140,0,2,
 27306,Guardian of the Forbidden,6544013A,76.97,-53.01,6.01,9180,,0,0,0,604B04B4,150,-140,0,2,
 27306,Guardian of the Forbidden,6544013A,76.97,-53.01,6.01,9511,,0,0,0,604B04B4,150,-140,0,2,
-27934,Strange Device,5F4905C8,80,-28.5,1.75,0,hizkrieye1;hizkrieye2;hizkrieye3;hizkrieye4,0,0,0,5F4C0109,90,-295.82,0,1,
-27935,Strange Device,5F4A05C8,80,-28.5,1.75,0,hizkrieye1;hizkrieye2;hizkrieye3;hizkrieye4,0,0,0,5F4D0109,90,-295.82,0,1,
-27936,Strange Device,5F4B05C8,80,-28.5,1.75,0,hizkrieye1;hizkrieye2;hizkrieye3;hizkrieye4,0,0,0,5F4E0109,90,-295.82,0,1,
+27934,Strange Device,5F4905C8,80,-28.5,1.75,0,,0,0,0,5F4C0109,90,-295.82,0,1,27941:5F4905BE:100.91:-68.94:-3.57;27942:5F4905BF:60.97:-39.17:2.45;27943:5F4905CD:94.9:-28.88:2;27944:5F4905C2:60.84:-70.7:0.41
+27935,Strange Device,5F4A05C8,80,-28.5,1.75,0,,0,0,0,5F4D0109,90,-295.82,0,1,27941:5F4A05D4:104.89:-57.2:1.5;27942:5F4A05DA:65.1:-29.43:7.83;27943:5F4A05BB:99.85:-39.99:-4.01;27944:5F4A059E:55.11:-58.65:-4.05
+27936,Strange Device,5F4B05C8,80,-28.5,1.75,0,,0,0,0,5F4E0109,90,-295.82,0,1,27941:5F4B05BC:104.89:-51.03:-4;27942:5F4B05DA:65.1:-29.43:7.83;27943:5F4B05CD:94.9:-28.88:2;27944:5F4B05C0:55.11:-51.72:0.42
 27945,Eye of the Watcher,5F49059E,55.11,-58.65,-4.05,0,,0,0,0,5F4905A9,80,-70,-5.99,0,
 27945,Eye of the Watcher,5F4905BB,99.85,-39.99,-4.01,0,,0,0,0,5F4905A9,80,-70,-5.99,0,
 27945,Eye of the Watcher,5F4905BC,104.89,-51.03,-4,0,,0,0,0,5F4905A9,80,-70,-5.99,0,
@@ -866,7 +867,7 @@
 87827,Altar of T'thuun,24C0011F,-23.92,23,94.4,0,,0,0,0,3A11012B,84.04,108.38,32.81,0,
 88210,Sanctum Guardian Spirit,8A630438,-104,209,-25.59,0,sanctumguardiankilltask_completed,0,0,0,8A63024E,-103.5,208.05,-61.59,0,
 88215,Sanctum Guardian Spirit,3150041C,81.77,97.01,-41.29,0,secondsisterstarted_1112,0,0,0,31500338,152,117,-53.6,1,
-88364,Door,57680266,257.85,-40,6.05,0,sclavuspresentportaldoor,0,0,0,5768020E,189.7,-190.01,6.11,0,
+88364,Door,57680266,257.85,-40,6.05,0,,0,0,0,5768020E,189.7,-190.01,6.11,0,88345:57680262:238:-30.24:6
 88431,Aerlinthe Altar,2BF50115,30,-43,0.05,88425,,0,0,0,B6E80100,108,108,2.95,2,
 88432,A'mun Altar,2BF50137,240,-43.02,0.05,88426,,0,0,0,8E4F0100,86.34,134.85,16.95,2,
 88433,Esper Altar,2BF5011A,30,-203,0.05,88427,,0,0,0,95CC0100,183.14,177.96,172.95,2,
