@@ -18,6 +18,7 @@ pub(super) fn run_to(at: Vec2, now: Instant) -> Run {
         errand: Errand::Sell,
         visited: vec![at],
         walked_on: None,
+        short_ends: 0,
         walking_up: false,
         calls: Vec::new(),
         for_quest: false,

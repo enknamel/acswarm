@@ -173,6 +173,8 @@ pub(crate) struct Run {
     /// When the walk to this counter was last planned again after
     /// something broke it off (see [`on_the_way`]).
     pub(super) walked_on: Option<Instant>,
+    /// Journeys to this call that ended short and were planned again ([`counter::SHORT_ENDS`]).
+    pub(super) short_ends: u8,
     /// On the walk up to the counter itself, which then judges getting there: the way up to one
     /// on a deck leaves its spot far behind round by the ramp.
     pub(super) walking_up: bool,
@@ -701,6 +703,7 @@ impl Client {
             errand,
             visited: vec![at],
             walked_on: None,
+            short_ends: 0,
             walking_up: false,
             calls: Vec::new(),
             for_quest: false,

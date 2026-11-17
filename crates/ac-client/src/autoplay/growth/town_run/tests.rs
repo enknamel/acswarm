@@ -812,3 +812,41 @@ fn a_pursued_quest_is_left_for_town_only_when_it_cannot_go_on() {
         c.autoplay.growth.held_back
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_journey_to_a_counter_ended_short_is_planned_again_before_the_counter_is_crossed_off() {
+    use crate::autoplay::growth::road::WALK_ON_EVERY;
+    use counter::SHORT_ENDS;
+    // Healing through an Eye's drain, Blargerton's recall and gem were cut short three times and
+    // each counter crossed off in turn, till only the Mayoi archmage was left.
+    let mut c = standing_at(0xA9B4_0019, glam::Vec3::new(84.0, 7.1, 94.0));
+    c.world.stats.level = 20;
+    let keep = c.autoplay.config.team.restock.money_slots;
+    with_a_pack(&mut c, 1 + keep);
+    pea_in_the_pack(&mut c, 0x8000_0010, "Lead Pea", 8329, 500);
+    with_a_buy_list(&mut c, &[]);
+    let cfg = c.autoplay.config.growth.clone();
+    let mut now = Instant::now();
+    assert!(nobody_near_buys_peas(&mut c, 600.0, now) > 0);
+    assert!(
+        c.grow_town_run(now, &cfg),
+        "{}",
+        c.autoplay.growth.held_back
+    );
+    let at = c.autoplay.growth.run.as_ref().unwrap().at;
+    for n in 1..=SHORT_ENDS {
+        c.cancel_travel();
+        now += WALK_ON_EVERY;
+        c.grow_run_step(now, &cfg);
+        let run = c.autoplay.growth.run.as_ref().expect("the run ended");
+        assert_eq!(run.at, at, "crossed off after {n} short end(s)");
+        assert_eq!(run.short_ends, n);
+        assert!(c.traveling(), "not planned again after {n}");
+    }
+    c.cancel_travel();
+    now += WALK_ON_EVERY;
+    c.grow_run_step(now, &cfg);
+    let next = c.autoplay.growth.run.as_ref().map(|r| (r.at, r.short_ends));
+    assert_ne!(next, Some((at, SHORT_ENDS)), "never crossed off");
+}

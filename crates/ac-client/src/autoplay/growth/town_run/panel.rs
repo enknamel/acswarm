@@ -158,6 +158,7 @@ impl Client {
                     errand: Errand::Buy,
                     visited: vec![at],
                     walked_on: None,
+                    short_ends: 0,
                     walking_up: false,
                     calls: Vec::new(),
                     for_quest: false,

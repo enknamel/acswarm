@@ -453,6 +453,7 @@ impl Client {
             errand: Errand::Sell,
             visited: Vec::new(),
             walked_on: None,
+            short_ends: 0,
             walking_up: false,
             calls: Vec::new(),
             for_quest: true,
@@ -476,6 +477,7 @@ impl Client {
         run.since = now;
         run.at = call.at.at.truncate();
         run.walked_on = None;
+        run.short_ends = 0;
         run.walking_up = false;
         match call.on {
             CallOn::Counter { errand, vendor } => {

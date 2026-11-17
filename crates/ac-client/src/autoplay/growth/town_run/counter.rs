@@ -15,6 +15,10 @@ use crate::{Client, Goal};
 
 /// How long a counter whose window bought none of the pack is left out of the choice: a shelf
 /// list does not change between runs, and runs follow each other with no wait.
+/// Journeys to one call that may end short of it, with no word why, before it is crossed off:
+/// a heal cast across a recall or a gem ended three in a row on Blargerton's way to town.
+pub(super) const SHORT_ENDS: u8 = 3;
+
 const BUYS_NONE_HOLD: Duration = Duration::from_secs(60 * 60);
 /// The MMD's face value in pyreals (`ac_world::shops::MMD`, a 250,000 trade note).
 const MMD_FACE: u32 = 250_000;
@@ -156,12 +160,23 @@ impl Client {
                     .is_some_and(|t| now.duration_since(t) < WALK_ON_EVERY);
                 // Once walking up to the counter, the walk-up is the judge of getting there.
                 // Another row's journey elsewhere is no walk to the counter: this one is walked on.
-                match on_the_way(
+                let mut way = on_the_way(
                     away <= VENDOR_REACH || run.walking_up,
                     self.journey_broken_off() || self.traveling() || hopping,
                     busy,
                     lately,
-                ) {
+                );
+                // Ended short with no word why, it is planned again from here a few times; the
+                // planner's own no way (`WalkOn` failing) crosses the counter off at once.
+                if way == OnTheWay::Short && run.short_ends < SHORT_ENDS {
+                    way = if busy || lately {
+                        OnTheWay::Wait
+                    } else {
+                        run.short_ends += 1;
+                        OnTheWay::WalkOn
+                    };
+                }
+                match way {
                     OnTheWay::There => {}
                     OnTheWay::Wait => {
                         self.autoplay.growth.run = Some(run);
@@ -736,6 +751,7 @@ impl Client {
                         errand,
                         visited,
                         walked_on: None,
+                        short_ends: 0,
                         walking_up: false,
                         calls: run.calls,
                         for_quest: run.for_quest,
