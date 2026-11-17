@@ -539,7 +539,8 @@ pub(crate) fn draw(
                     egui::ComboBox::from_id_salt("autoplay.role")
                         .selected_text(cfg.team.role.label())
                         .show_ui(ui, |ui| {
-                            for role in [Role::Fighter, Role::Debuffer, Role::Healer] {
+                            for role in [Role::Fighter, Role::Debuffer, Role::Healer, Role::Escort]
+                            {
                                 ui.selectable_value(&mut cfg.team.role, role, role.label());
                             }
                         });

@@ -487,6 +487,7 @@ impl Api for CtxApi<'_, '_> {
             "fighter" => Some(Role::Fighter),
             "healer" => Some(Role::Healer),
             "debuffer" => Some(Role::Debuffer),
+            "escort" => Some(Role::Escort),
             _ => None,
         };
         if let Some(r) = chosen {

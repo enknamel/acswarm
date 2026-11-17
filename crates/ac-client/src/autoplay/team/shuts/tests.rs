@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::autoplay::loot::choose::{LOOT_NEAR, LOOT_TIMEOUT};
 use crate::autoplay::{
-    judge_loot, skills_asked_of, LootAction, Room, ShutFor, TeamView, CLAIM_SETTLE, CORPSE_LIFE,
+    called_to, judge_loot, skills_asked_of, LootAction, Room, ShutFor, TeamView, CLAIM_SETTLE,
+    CORPSE_LIFE,
 };
 use crate::items::ItemStats;
 use crate::testkit::{
@@ -117,7 +118,15 @@ fn a_mate_is_judged_by_the_skills_it_said_about_itself() {
     };
     let fellows = [as_fellow(&picker), as_fellow(&mage)];
     assert_eq!(
-        judge_shut(&[lying(key, 0)], &profile, me, &fellows, &fellows, None),
+        judge_shut(
+            &[lying(key, 0)],
+            &profile,
+            me,
+            &fellows,
+            &fellows,
+            None,
+            false
+        ),
         ShutFor {
             left_for: vec![picker.guid],
             done_for: vec![mage.guid],
@@ -164,7 +173,8 @@ fn a_fellow_that_would_take_what_was_left_for_another_stands_by_and_is_never_tol
             a_opens,
             &others,
             &others,
-            None
+            None,
+            false
         ),
         ShutFor {
             left_for: vec![b.guid],
@@ -197,7 +207,8 @@ fn a_fellow_that_would_take_what_was_left_for_another_stands_by_and_is_never_tol
             b_opens,
             &judged,
             &sendable,
-            None
+            None,
+            false
         ),
         ShutFor {
             left_for: vec![c.guid],
@@ -872,7 +883,15 @@ fn a_mate_under_its_cap_is_left_the_healing_kits_the_opener_would_not_take() {
     };
     let fellows = [as_fellow(&mate)];
     assert_eq!(
-        judge_shut(&[lying(kits, 4)], &profile, me, &fellows, &fellows, None),
+        judge_shut(
+            &[lying(kits, 4)],
+            &profile,
+            me,
+            &fellows,
+            &fellows,
+            None,
+            false
+        ),
         ShutFor::default()
     );
 }
@@ -892,7 +911,8 @@ fn a_mate_that_would_need_an_appraisal_is_not_counted_done() {
         held: 0,
     };
     let done = |lying: &[Option<Left>], profile: &crate::profile::Profile| {
-        judge_shut(lying, profile, me, &[as_fellow(&mage)], &[], None).done_for == vec![mage.guid]
+        judge_shut(lying, profile, me, &[as_fellow(&mage)], &[], None, false).done_for
+            == vec![mage.guid]
     };
     let unread = ItemStats {
         appraised: false,
@@ -1236,4 +1256,53 @@ fn the_salvage_on_an_open_body_is_left_for_the_salvager_standing_by() {
     profile.looting.salvage = true;
     c.autoplay.team.mates.clear();
     assert_eq!(verdicts(&mut c, &profile), salvage, "alone");
+}
+
+#[test]
+fn an_escort_leaves_what_a_mate_s_quest_wants_whatever_its_own_rules_say() {
+    // The Sword of Bellenesse (32832) is Attuned: no hand can pass it on, so the squad member whose
+    // quest wants it loots it off the escort's body once the escort's open and close let it in
+    // (Corpse.cs:207-233). The escort's own rules taking it, its always list here, give way.
+    let mut profile = a_party_profile();
+    profile.looting.always = vec!["Sword of Bellenesse".into()];
+    let sword = ItemStats {
+        wcid: 32832,
+        ..item("The Sword of Bellenesse", 0, 0)
+    };
+    let squad = Mate {
+        quest_wants: vec![ac_loot::QuestWant {
+            wcid: 32832,
+            need: Some(1),
+        }],
+        ..looter(7, glam::Vec3::ZERO, None, Duration::ZERO)
+    };
+    let opener = crate::weapons::Wielder::default();
+    let me = Taker {
+        guid: 1,
+        name: "Blargerton",
+        sheet: &opener,
+        held: 0,
+    };
+    let fellows = [as_fellow(&squad)];
+    let shut = |escort| {
+        judge_shut(
+            &[lying(sword.clone(), 0)],
+            &profile,
+            me,
+            &fellows,
+            &fellows,
+            None,
+            escort,
+        )
+    };
+    let left = shut(true);
+    assert_eq!(left.left_for, vec![squad.guid]);
+    assert!(
+        left.waits,
+        "the escort writes the body off before the member comes"
+    );
+    assert!(
+        shut(false).left_for.is_empty(),
+        "a fighter takes by its own rules"
+    );
 }

@@ -65,12 +65,13 @@ pub fn place(name: &str) -> Option<&'static ac_world::towns::Town> {
     ac_world::towns::find(name)
 }
 
-/// The team role `name` means ("fighter", "healer", "debuffer").
+/// The team role `name` means ("fighter", "healer", "debuffer", "escort").
 pub fn role(name: &str) -> Option<Role> {
     match name.trim().to_lowercase().as_str() {
         "fighter" => Some(Role::Fighter),
         "healer" => Some(Role::Healer),
         "debuffer" => Some(Role::Debuffer),
+        "escort" => Some(Role::Escort),
         _ => None,
     }
 }
@@ -252,6 +253,7 @@ mod tests {
     fn a_role_is_named_in_the_words_the_panels_and_scripts_use() {
         assert_eq!(role("Healer"), Some(Role::Healer));
         assert_eq!(role(" debuffer "), Some(Role::Debuffer));
+        assert_eq!(role("Escort"), Some(Role::Escort));
         assert_eq!(role("tank"), None);
     }
 }

@@ -48,11 +48,13 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use super::{caption, title_bar, window, Source};
+mod squad_form;
 use crate::lobby::store;
 use crate::servers::{Login, Servers};
 use crate::team::{self, Request, Roster, MATE_TOPIC, REQUEST_TOPIC};
 use crate::{egui, Client, CreateSpec, Ctx, Event, Plugin, Role, SessionSpec, Settings, Value};
 use ac_client::autoplay::Mate;
+use squad_form::squad_form;
 
 /// The settings key the old global roster (a list of [`SessionSpec`],
 /// with no server against it) was kept under. Read once, by
@@ -290,8 +292,22 @@ pub(crate) fn migrate(
 
 /// Switch the team rules on for a role: a follower follows, fights and
 /// plays on its own; the leader leads (and does not follow); manual
-/// leaves everything as it is.
+/// leaves everything as it is. An escort leads its squad and kills for
+/// it out of any fellowship; a squad member follows it and fights
+/// nothing, its XP being quests' (kill XP goes by damage,
+/// Creature_Death.cs:167-200). What either turned off comes back with
+/// leader or follower.
 pub(crate) fn apply_role(cfg: &mut ac_client::autoplay::Config, role: Role) {
+    use ac_client::autoplay::Role as Part;
+    match role {
+        Role::Leader | Role::Follower => {
+            if cfg.team.role == Part::Escort {
+                cfg.team.role = Part::Fighter;
+            }
+            cfg.team.fellowship = true;
+        }
+        Role::Escort | Role::Squad | Role::Manual => {}
+    }
     match role {
         Role::Leader => {
             cfg.team.enabled = true;
@@ -300,7 +316,23 @@ pub(crate) fn apply_role(cfg: &mut ac_client::autoplay::Config, role: Role) {
         }
         Role::Follower => {
             cfg.enabled = true;
+            cfg.fight.enabled = true;
             cfg.team.enabled = true;
+            cfg.team.follow = true;
+            cfg.team.lead = false;
+        }
+        Role::Escort => {
+            cfg.team.enabled = true;
+            cfg.team.role = Part::Escort;
+            cfg.team.fellowship = false;
+            cfg.team.lead = true;
+            cfg.team.follow = false;
+        }
+        Role::Squad => {
+            cfg.enabled = true;
+            cfg.fight.enabled = false;
+            cfg.team.enabled = true;
+            cfg.team.fellowship = false;
             cfg.team.follow = true;
             cfg.team.lead = false;
         }
@@ -419,6 +451,8 @@ pub(crate) struct AddForm {
     pub(crate) town: usize,
     /// Why the last Add was refused.
     pub(crate) error: Option<String>,
+    /// What a squad made for the session being played is made as (settings: `squad::TEMPLATE_KEY`).
+    pub(crate) squad: crate::squad::Template,
 }
 
 impl Default for AddForm {
@@ -434,6 +468,7 @@ impl Default for AddForm {
             template: 0,
             town: 0,
             error: None,
+            squad: crate::squad::Template::default(),
         }
     }
 }
@@ -831,6 +866,8 @@ pub(crate) struct Actions {
     /// The "items" button: open the Items window (every character's
     /// inventory, see `super::holdings`).
     pub(crate) items: bool,
+    /// "Make squad": a squad for the session being played (see `crate::squad`).
+    pub(crate) make_squad: bool,
 }
 
 const HEALTH: egui::Color32 = egui::Color32::from_rgb(200, 40, 40);
@@ -1356,11 +1393,11 @@ fn sessions(ui: &mut egui::Ui, v: &FleetView, form: &mut AddForm, a: &mut Action
         let followers = v
             .sessions
             .iter()
-            .filter(|r| r.spec.role == Role::Follower && !r.status.running())
+            .filter(|r| r.spec.role.follows() && !r.status.running())
             .count();
         if ui
             .add_enabled(followers > 0, egui::Button::new("Start all followers").small())
-            .on_hover_text("Log every follower in that is not running")
+            .on_hover_text("Log every follower and squad member in that is not running")
             .clicked()
         {
             a.start_followers = true;
@@ -1396,6 +1433,7 @@ fn sessions(ui: &mut egui::Ui, v: &FleetView, form: &mut AddForm, a: &mut Action
     }
     ui.add_space(4.0);
     add_form(ui, v, form, a);
+    squad_form(ui, v, &mut form.squad, a);
 }
 
 /// Draw the panel. `compact` picks one line per character over the
@@ -1416,10 +1454,10 @@ pub(crate) fn draw(
     } else {
         122.0 + rows * 26.0
     };
-    // The section's own header, the roster's header row and rows, and
-    // the three lines of the Add form.
+    // The section's own header, the roster's header row and rows, the
+    // three lines of the Add form and the squad's.
     let sessions_h = if sessions_open {
-        212.0 + v.sessions.len().max(1) as f32 * 26.0
+        238.0 + v.sessions.len().max(1) as f32 * 26.0
     } else {
         24.0
     };
@@ -1907,6 +1945,36 @@ impl Fleet {
 
     /// The fleet's own knowledge (roles, creation rules, leaders): the
     /// accounts themselves live in the login store, not here.
+    /// Make the squad of the form's template for the session being played, its escort; true when
+    /// the roster changed.
+    fn make_squad(&mut self, cx: &mut Ctx) -> bool {
+        let escort = cx
+            .clients
+            .get(cx.index)
+            .map(|c| (c.config.account.clone(), c.world.stats.name.clone()));
+        let Some((account, name)) =
+            escort.filter(|(a, n)| !a.is_empty() && !n.is_empty() && !self.host.is_empty())
+        else {
+            cx.log("a squad is made for the character being played, once it is in the world");
+            return false;
+        };
+        let (host, t) = (self.host.clone(), self.form.squad.clone());
+        let mut entries = std::mem::take(&mut self.entries);
+        let mut made = Vec::new();
+        self.edit_servers(|s| {
+            made = crate::squad::make(&t, &host, &account, &name, s, &mut entries)
+        });
+        self.entries = entries;
+        self.rebuild();
+        cx.log(format!(
+            "{name} escorts a squad of {} {}: {} account(s) new, created on first Start",
+            t.count.min(crate::squad::MAX_MEMBERS),
+            t.template,
+            made.len()
+        ));
+        true
+    }
+
     fn save_roster(&self, cx: &mut Ctx) {
         cx.settings.set(ENTRIES_KEY, &self.entries);
         cx.settings.set(LEADS_KEY, &self.leads);
@@ -2112,6 +2180,9 @@ impl Plugin for Fleet {
         if let Some(v) = settings.get::<BTreeMap<String, String>>(LEADS_KEY) {
             self.leads = v;
         }
+        if let Some(v) = settings.get(crate::squad::TEMPLATE_KEY) {
+            self.form.squad = v;
+        }
         self.migrated = settings.get(MIGRATED_KEY).unwrap_or(false);
         if !self.migrated {
             // An older build's global roster, folded in on the first
@@ -2127,6 +2198,7 @@ impl Plugin for Fleet {
         settings.set("fleet.sessions_open", self.sessions_open);
         settings.set(ENTRIES_KEY, &self.entries);
         settings.set(LEADS_KEY, &self.leads);
+        settings.set(crate::squad::TEMPLATE_KEY, &self.form.squad);
         settings.set(MIGRATED_KEY, self.migrated);
     }
 
@@ -2311,6 +2383,9 @@ impl Plugin for Fleet {
                 Err(e) => self.form.error = Some(e),
             }
         }
+        if a.make_squad {
+            changed |= self.make_squad(cx);
+        }
         for (i, role) in a.set_role {
             if let Some(spec) = self.accounts.get(i) {
                 let account = spec.account.clone();
@@ -2338,7 +2413,7 @@ impl Plugin for Fleet {
         }
         if a.start_followers {
             for i in 0..self.accounts.len() {
-                if self.accounts[i].role == Role::Follower
+                if self.accounts[i].role.follows()
                     && Self::session_of(cx, &self.accounts[i].account).is_none()
                 {
                     self.start(cx, i);
@@ -2837,6 +2912,28 @@ mod tests {
         let was = cfg.clone();
         apply_role(&mut cfg, Role::Manual);
         assert_eq!(cfg, was, "manual changes nothing");
+    }
+
+    #[test]
+    fn an_escort_leads_its_squad_out_of_any_fellowship_and_the_squad_fights_nothing() {
+        use ac_client::autoplay::Role as Part;
+        let mut escort = ac_client::autoplay::Config::default();
+        apply_role(&mut escort, Role::Escort);
+        let t = &escort.team;
+        assert!(t.enabled && t.lead && !t.follow && !t.fellowship);
+        assert_eq!(t.role, Part::Escort);
+        let mut member = ac_client::autoplay::Config::default();
+        apply_role(&mut member, Role::Squad);
+        assert!(member.enabled && !member.fight.enabled);
+        let t = &member.team;
+        assert!(t.enabled && t.follow && !t.lead && !t.fellowship);
+        // Switched by hand at 50: what the two roles turned off comes back.
+        apply_role(&mut escort, Role::Leader);
+        assert!(escort.team.fellowship && escort.team.role == Part::Fighter);
+        apply_role(&mut member, Role::Follower);
+        assert!(member.fight.enabled && member.team.fellowship);
+        assert!(Role::Squad.follows() && !Role::Escort.follows());
+        assert_eq!(Role::parse("Escort"), Some(Role::Escort));
     }
 
     #[test]

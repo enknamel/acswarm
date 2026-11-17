@@ -29,6 +29,7 @@ pub mod panels;
 pub mod servers;
 pub mod sessions;
 mod settings;
+pub mod squad;
 pub mod team;
 pub mod telemetry;
 
@@ -78,17 +79,34 @@ pub enum Role {
     Follower,
     /// Nothing is switched on.
     Manual,
+    /// Team on, leading a squad as its escort: does all the killing, joins no fellowship.
+    Escort,
+    /// One of a squad: team, follow and autoplay on, fight and fellowship off; loots and hands in.
+    Squad,
 }
 
 impl Role {
-    pub const ALL: [Role; 3] = [Role::Leader, Role::Follower, Role::Manual];
+    pub const ALL: [Role; 5] = [
+        Role::Leader,
+        Role::Follower,
+        Role::Manual,
+        Role::Escort,
+        Role::Squad,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Role::Leader => "leader",
             Role::Follower => "follower",
             Role::Manual => "manual",
+            Role::Escort => "escort",
+            Role::Squad => "squad",
         }
+    }
+
+    /// Whether a session in this role follows a leader about once started.
+    pub fn follows(self) -> bool {
+        matches!(self, Role::Follower | Role::Squad)
     }
 
     pub fn parse(s: &str) -> Option<Role> {

@@ -154,6 +154,38 @@ pub fn called_to(
     }
 }
 
+/// Which of `takers` other than `me` an escort leaves a thing on a body for: the first by name whose
+/// quests want it. Ahead of every rule of the escort's own, the Quests section's among them.
+pub(crate) fn wanted_by_mate(
+    stats: &crate::items::ItemStats,
+    takers: &[Taker],
+    me: u32,
+) -> Option<u32> {
+    takers
+        .iter()
+        .filter(|t| t.guid != me)
+        .filter(|t| ac_loot::quest_wants::wanted(&t.sheet.quest_wants, stats.wcid, t.held))
+        .min_by(|a, b| a.name.cmp(b.name))
+        .map(|t| t.guid)
+}
+
+/// Which of `takers` a thing on a body is meant for, as [`called_to`] reads it, and for an
+/// `escort` first whichever mate's quests want it (`wanted_by_mate`).
+pub fn meant_for(
+    stats: &crate::items::ItemStats,
+    id: Option<&ac_net::messages::Appraisal>,
+    profile: &crate::profile::Profile,
+    takers: &[Taker],
+    salvager: Option<u32>,
+    escort: bool,
+) -> Option<u32> {
+    let me = takers.first().map_or(0, |t| t.guid);
+    escort
+        .then(|| wanted_by_mate(stats, takers, me))
+        .flatten()
+        .or_else(|| called_to(stats, id, profile, takers, salvager))
+}
+
 /// Of `me`'s skills, the ones in `asked`: what a character puts on its
 /// board row for the others to judge a body by (see [`Mate::skills`]).
 pub fn skills_asked_of(me: &crate::weapons::Wielder, asked: &[u32]) -> Vec<(u32, u32, u32, u32)> {

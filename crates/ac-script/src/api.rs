@@ -74,8 +74,8 @@ pub trait Api {
     /// Turn the team rules on or off (hunting together, see
     /// `ac_client::autoplay::Team`); returns whether they are on now.
     fn team(&mut self, on: bool) -> bool;
-    /// This character's role on the team: "fighter", "healer" or
-    /// "debuffer". Returns the role in force.
+    /// This character's role on the team: "fighter", "healer",
+    /// "debuffer" or "escort". Returns the role in force.
     fn team_role(&mut self, role: &str) -> String;
     /// This character leads the team: the others come to it, follow it
     /// about and fly when it flies.

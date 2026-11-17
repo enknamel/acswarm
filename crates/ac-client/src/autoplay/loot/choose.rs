@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use super::judge::{called_to, judge_loot, takers_with, Taker};
+use super::judge::{judge_loot, meant_for, takers_with, Taker};
 use super::take::only_so_often;
 #[cfg(doc)]
 use super::take::refused_item;
@@ -280,8 +280,10 @@ impl Client {
         let my_guid = self.world.player_guid.unwrap_or(0);
         // The fellows a thing here may be meant for instead of this
         // character (see `called_to`): nobody off its own body, or under
-        // rules that mean nothing for anyone in particular.
-        let fellows = if mine || !profile.sends_to_the_best() {
+        // rules that mean nothing for anyone in particular. An escort's
+        // bodies are its squad's to loot what their quests want off.
+        let escort = self.autoplay.config.team.role == crate::autoplay::Role::Escort;
+        let fellows = if mine || !(escort || profile.sends_to_the_best()) {
             Vec::new()
         } else {
             self.callable_to(guid)
@@ -401,12 +403,13 @@ impl Client {
                                     held,
                                 };
                                 let takers = takers_with(me, &fellows);
-                                called_to(
+                                meant_for(
                                     &stats,
                                     self.appraisals.get(g),
                                     profile,
                                     &takers,
                                     salvager,
+                                    escort,
                                 )
                             };
                             if meant_for.is_some_and(|to| to != my_guid) {

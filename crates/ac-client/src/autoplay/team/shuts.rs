@@ -8,8 +8,8 @@ use super::view::Mate;
 use super::view::TeamView;
 use crate::autoplay::loot::judge::{takers_with, would_take, Fellow};
 #[cfg(doc)]
-use crate::autoplay::CORPSE_LIFE;
-use crate::autoplay::{called_to, Autoplay, Left, Taker};
+use crate::autoplay::{called_to, CORPSE_LIFE};
+use crate::autoplay::{meant_for, Autoplay, Left, Taker};
 use crate::Client;
 
 /// How long a body shut as emptied goes on being said on the board (see
@@ -102,6 +102,7 @@ pub fn judge_shut(
     judged: &[Fellow],
     sendable: &[Fellow],
     salvager: Option<u32>,
+    escort: bool,
 ) -> ShutFor {
     let meant: Vec<Option<u32>> = lying
         .iter()
@@ -115,7 +116,8 @@ pub fn judge_shut(
                 ..me
             };
             let takers = takers_with(me, sendable);
-            called_to(&left.stats, left.id, profile, &takers, salvager).filter(|to| *to != me.guid)
+            meant_for(&left.stats, left.id, profile, &takers, salvager, escort)
+                .filter(|to| *to != me.guid)
         })
         .collect();
     let mut shut = ShutFor::default();
@@ -127,9 +129,11 @@ pub fn judge_shut(
     for (guid, name, sheet) in judged {
         let (mut takes, mut takes_its_own) = (false, false);
         for (thing, to) in lying.iter().zip(&meant) {
-            let wanted = thing
-                .as_ref()
-                .is_none_or(|left| would_take(left, profile, sheet, name, 0));
+            // What an escort left for this one is its to take, whatever the escort's rules say.
+            let wanted = *to == Some(*guid)
+                || thing
+                    .as_ref()
+                    .is_none_or(|left| would_take(left, profile, sheet, name, 0));
             if wanted {
                 takes = true;
                 takes_its_own |= to.is_none_or(|to| to == *guid);
@@ -593,7 +597,8 @@ impl Client {
         let Some((at, judged, sendable)) = self.fellows_at(corpse) else {
             return ShutFor::default();
         };
-        let sendable = if profile.sends_to_the_best() {
+        let escort = self.autoplay.config.team.role == crate::autoplay::Role::Escort;
+        let sendable = if escort || profile.sends_to_the_best() {
             sendable
         } else {
             Vec::new()
@@ -622,7 +627,7 @@ impl Client {
         };
         ShutFor {
             at,
-            ..judge_shut(&lying, profile, me, &judged, &sendable, salvager)
+            ..judge_shut(&lying, profile, me, &judged, &sendable, salvager, escort)
         }
     }
 

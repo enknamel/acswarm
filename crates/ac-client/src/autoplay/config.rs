@@ -268,6 +268,10 @@ pub enum Role {
     /// Heals whoever is worst off, and fights only when everyone is
     /// healthy.
     Healer,
+    /// Kills for a squad of low levels that follows it: never in a fellowship (one more than 10
+    /// levels apart shares nothing, Fellowship.cs:477-492), and what a mate's quest wants is left
+    /// on the bodies it opens for that mate to loot.
+    Escort,
 }
 
 impl Role {
@@ -276,6 +280,7 @@ impl Role {
             Role::Fighter => "fighter",
             Role::Debuffer => "debuffer",
             Role::Healer => "healer",
+            Role::Escort => "escort",
         }
     }
 }

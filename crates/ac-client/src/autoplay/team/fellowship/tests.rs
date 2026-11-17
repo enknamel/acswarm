@@ -558,3 +558,66 @@ fn a_full_fellowship_asks_nobody_else() {
     assert!(c.autoplay.held_off.held(&tenth, soon));
     assert!(!c.autoplay.held_off.held(&tenth, soon + HELD_OFF_FIRST));
 }
+
+#[test]
+fn an_escort_founds_no_fellowship_and_says_no_to_one() {
+    // Levels more than 10 apart share nothing (Fellowship.cs:477-492): an escort among its squad's
+    // fellows would end every share, so it founds none and turns down the one it is asked into.
+    let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 120);
+    c.autoplay.config.team.enabled = true;
+    c.autoplay.config.team.role = crate::autoplay::Role::Escort;
+    c.autoplay.team.leader = true;
+    c.autoplay.team.settled = true;
+    c.autoplay.team.mates = vec![crate::testkit::mate(0x5000_0002, "Squad A")];
+    let t0 = Instant::now();
+    assert!(!c.autoplay_fellowship(t0));
+    assert!(c.autoplay.founded.is_none());
+    c.world.confirmations.push(ac_world::Confirmation {
+        kind: 4,
+        context: 7,
+        text: "Squad A invites you".into(),
+    });
+    c.autoplay_accept_invites();
+    assert!(
+        c.world.confirmations.is_empty(),
+        "the invitation went unanswered"
+    );
+    let (_, said) = c.session.queued().last().expect("no answer went out");
+    assert_eq!(
+        said[said.len() - 4..],
+        0i32.to_le_bytes(),
+        "the invitation was taken"
+    );
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn the_squad_s_fellowship_never_asks_its_escort_in() {
+    let holtburg = 0xA9B4_0019;
+    let mut c = standing_in_the_field(20, holtburg, glam::Vec3::new(84.0, 84.0, 10.0));
+    let t0 = Instant::now();
+    let here = c.player.as_ref().unwrap().world_position();
+    leading_a_fellowship(&mut c, &[], t0);
+    c.autoplay.team.leader = true;
+    let (escort, squad) = (0x5000_0002, 0x5000_0003);
+    c.autoplay.team.mates = vec![
+        Mate {
+            name: "Blargerton".into(),
+            guid: escort,
+            role: crate::autoplay::Role::Escort,
+            world: here,
+            ..Default::default()
+        },
+        Mate {
+            name: "Squad B".into(),
+            guid: squad,
+            world: here,
+            ..Default::default()
+        },
+    ];
+    assert!(c.autoplay_fellowship(t0), "{}", c.autoplay.status);
+    c.autoplay.last_recruit = None;
+    assert!(!c.autoplay_fellowship(t0 + RECRUIT_FLOOR));
+    let asked: Vec<u32> = c.autoplay.recruited.iter().map(|(g, _)| *g).collect();
+    assert_eq!(asked, vec![squad]);
+}

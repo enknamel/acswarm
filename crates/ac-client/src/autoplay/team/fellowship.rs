@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use ac_agent::recent::Recent;
 
 use super::view::rival_leader;
-use crate::autoplay::{Autoplay, Doing};
+use crate::autoplay::{Autoplay, Doing, Role};
 #[cfg(test)]
 use crate::refusals::refused;
 use crate::refusals::{self, RecruitRefusal, Refusal};
@@ -208,9 +208,10 @@ impl Client {
     }
 
     /// A fellowship invitation from anyone is accepted while on a team:
-    /// the leader sends them, and the leader is trusted.
+    /// the leader sends them, and the leader is trusted. Never by an escort.
     pub(crate) fn autoplay_accept_invites(&mut self) {
         const FELLOWSHIP: u32 = 4;
+        let escort = self.autoplay.config.team.role == Role::Escort;
         // The server asks the character before recruiting it only when
         // its options allow: with "accept fellowship requests" off the
         // leader's invitation is refused outright, and with "automatically
@@ -230,6 +231,10 @@ impl Client {
         // on, not just the one leading today, because the fellowship's
         // leader changes with whoever is about.
         for name in TEAM_OPTIONS {
+            // An escort's own fellowship options stay the player's: it joins none.
+            if escort && name.contains("fellowship") {
+                continue;
+            }
             if let Some(o) = crate::options::option_by_name(name) {
                 if !self.option_enabled(o) {
                     self.set_option(o, true);
@@ -244,7 +249,7 @@ impl Client {
             .map(|c| (c.kind, c.context))
             .collect();
         for (kind, context) in invites {
-            self.confirm(kind, context, true);
+            self.confirm(kind, context, !escort);
         }
     }
 
@@ -304,7 +309,7 @@ impl Client {
     /// one invitation at a time. True when one went out.
     pub(crate) fn autoplay_fellowship(&mut self, now: Instant) -> bool {
         let team = self.autoplay.config.team.clone();
-        if !team.enabled || !team.fellowship {
+        if !team.enabled || !team.fellowship || team.role == Role::Escort {
             return false;
         }
         if self.autoplay_yield_fellowship(now) {
@@ -354,7 +359,9 @@ impl Client {
             .team
             .mates
             .iter()
+            // An escort is never asked: with it in, levels 10 apart share nothing (Fellowship.cs:477-492).
             .filter(|m| !m.in_fellowship && m.guid != 0 && !joined.contains(&m.guid))
+            .filter(|m| m.role != Role::Escort)
             .map(|m| (m.guid, m.world.distance(me)))
             .filter(|(_, away)| *away < RECRUIT_RANGE)
             .collect();
