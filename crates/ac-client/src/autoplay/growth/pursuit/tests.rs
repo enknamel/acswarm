@@ -5728,3 +5728,77 @@ fn a_finished_pursuits_hunt_is_walked_to_no_more_and_an_ordinary_ground_is_kept(
     c.refresh_pursuit(&facts(121, &[]), &[], now);
     assert!(c.autoplay.growth.bound.is_some());
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn under_blows_a_close_body_and_a_sought_one_are_opened_and_a_far_one_waits() {
+    // Blargerton killed 8 Diamond Golems in the Lightning Cistern with 9-11 attackers on him and
+    // opened none: walked to one 3 m off, he was back in the fight the same tick. The player's
+    // rule: a close body, and a pursued hunt's creature's (the quest's drop), between casts.
+    let now = std::time::Instant::now();
+    let (mut c, _) = at_a_mire_witch_ground(now);
+    let me = c.my_position().unwrap();
+    let cell = c.player.as_ref().unwrap().cell;
+    let mut chomu = crate::testkit::creature(0x5000_0904, "Chomu Sclavus");
+    chomu.weenie_class_id = 1;
+    chomu.position = crate::testkit::placed(cell, me + glam::Vec3::new(0.0, -10.0, 0.0));
+    c.world.objects.insert(chomu.guid, chomu);
+    c.autoplay.attacked_by("Chomu Sclavus", now);
+    assert!(c.under_attack());
+    let lies = |c: &mut Client, guid: u32, off: glam::Vec3| {
+        let mut body = crate::testkit::corpse(guid, "Corpse of Mosswart Mire-Witch");
+        body.position = crate::testkit::placed(cell, me + off);
+        c.world.objects.insert(guid, body);
+    };
+    let place_of = |c: &Client, name: &str| {
+        crate::steps::weigh(c, now)
+            .ranking()
+            .iter()
+            .position(|r| r.0 == name)
+    };
+
+    // An ordinary kill's body 15 m off waits for a lull.
+    let far = glam::Vec3::new(15.0, 0.0, 0.0);
+    c.autoplay.kill_spots.push((me + far, now));
+    lies(&mut c, 0x5000_0911, far);
+    assert_eq!(place_of(&c, "loot"), None, "a far body under blows");
+    assert!(!c.autoplay_loot(now));
+
+    // One 3 m off is gone to over the fight.
+    lies(&mut c, 0x5000_0912, glam::Vec3::new(3.0, 0.0, 0.0));
+    let (loot, fight) = (place_of(&c, "loot"), place_of(&c, "fight"));
+    assert!(
+        loot.is_some() && loot < fight,
+        "{:?}",
+        crate::steps::weigh(&c, now).ranking()
+    );
+    assert!(c.autoplay_loot(now));
+    assert!(c.autoplay.status.contains("(3 m)"), "{}", c.autoplay.status);
+    c.stop_walking_to_loot();
+
+    // A sought creature's body 12 m off comes first, its spot kept past the one stood by.
+    let spot = me + glam::Vec3::new(-12.0, 0.0, 0.0);
+    let mut witch = crate::testkit::creature(0x5000_0901, "Mosswart Mire-Witch");
+    witch.weenie_class_id = 9163;
+    witch.position = crate::testkit::placed(cell, spot);
+    c.world.objects.insert(witch.guid, witch);
+    c.note_sought_kill(spot, now);
+    c.world.objects.remove(&0x5000_0901);
+    lies(&mut c, 0x5000_0913, glam::Vec3::new(-12.0, 0.0, 0.0));
+    c.autoplay.growth.sought_kill = None;
+    assert!(c.autoplay_loot(now));
+    assert!(
+        c.autoplay.status.contains("(12 m)"),
+        "{}",
+        c.autoplay.status
+    );
+    c.stop_walking_to_loot();
+
+    // Not with an attacker standing by it: the walk would be into it.
+    let mut by = crate::testkit::creature(0x5000_0905, "Chomu Sclavus");
+    by.weenie_class_id = 1;
+    by.position = crate::testkit::placed(cell, spot + glam::Vec3::new(2.0, 0.0, 0.0));
+    c.world.objects.insert(by.guid, by);
+    assert!(c.autoplay_loot(now));
+    assert!(c.autoplay.status.contains("(3 m)"), "{}", c.autoplay.status);
+}

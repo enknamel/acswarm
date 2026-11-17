@@ -237,13 +237,12 @@ pub(crate) fn worth_looting(client: &Client, now: Instant) -> f32 {
     };
     // Hit lately, nothing is picked up but a body already open: the fight that came first, a pile
     // of bodies or one about to rot (21 Tusker Guards round corpses that never opened, the
-    // health going). Catching up with a leader still outranks both. A pursued quest creature's
-    // body is the exception: a room of its kin was killed first, minutes, to open it.
+    // health going). Catching up with a leader still outranks both. The player's exceptions, each
+    // opened between casts over the fight (`Client::can_open_under_blows`): a body close by, and
+    // a pursued quest creature's, whose drop is the quest's (8 Diamond Golems, none opened).
     let sought = client.sought_body();
     let hit = client.under_attack() && client.world.open_container.is_none();
-    if hit && sought.is_none() {
-        return 0.0;
-    }
+    let pressed = hit || client.is_fight_joined();
     // The body in hand, or the one being walked to: whatever the board
     // says about it now, this character has it open on the server or is
     // most of the way there, and only the looting closes it. Scoring it
@@ -262,15 +261,22 @@ pub(crate) fn worth_looting(client: &Client, now: Instant) -> f32 {
         // one it will go to, and counting those ranked looting above the
         // next fight with nothing for it to do: nine characters stopped
         // fighting for a floor of bodies that were all somebody else's.
-        .filter(|o| !hit || sought == Some(o.guid))
+        .filter(|o| !hit || client.can_open_under_blows(o, me))
         .filter(|o| in_hand == Some(o.guid) || client.corpse_for_us(o, me, now, room))
         .map(|o| {
             // A corpse we never saw appear is taken as fresh, which is
             // what the looting step assumes too.
             let seen = client.autoplay.corpse_seen.since(&o.guid).unwrap_or(now);
-            CORPSE_LIFE.saturating_sub(now.duration_since(seen))
-        });
-    worth_of_bodies(waiting)
+            let left = CORPSE_LIFE.saturating_sub(now.duration_since(seen));
+            (left, pressed && client.can_open_under_blows(o, me))
+        })
+        .collect::<Vec<_>>();
+    let worth = worth_of_bodies(waiting.iter().map(|w| w.0));
+    if waiting.iter().any(|w| w.1) {
+        worth.max(LOOT_UNDER_BLOWS)
+    } else {
+        worth
+    }
 }
 
 /// What looting is worth with bodies waiting that each have `left` of
@@ -312,6 +318,9 @@ fn worth_of_bodies(left: impl Iterator<Item = std::time::Duration>) -> f32 {
 /// What looting is worth with a body just dropped and nothing else
 /// waiting: below fighting, because the fight is what made the body.
 const LOOT_AT_REST: f32 = 45.0;
+/// Looting a body opened under blows (`Client::can_open_under_blows`): over the fight in hand
+/// (its place, 80), under summoning (90), so it is done between casts.
+const LOOT_UNDER_BLOWS: f32 = 85.0;
 /// How much a body's whole life is worth, spread across it. Enough that
 /// a body past the first third of its life outranks fighting.
 const AGE_IS_WORTH: f32 = 90.0;

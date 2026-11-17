@@ -1118,6 +1118,7 @@ impl Client {
         });
         if it {
             self.autoplay.growth.sought_kill = Some((at, now));
+            self.autoplay.growth.sought_spots.push((at, now));
         }
         self.note_event_kill(at, now);
         self.note_flag_kill(at);
@@ -1135,6 +1136,7 @@ impl Client {
         if let (Some(at), true) = (at, self.is_sought(o.weenie_class_id)) {
             let st = &mut self.autoplay.growth;
             st.sought_kill = st.sought_kill.or(Some((at, now)));
+            st.sought_spots.push((at, now));
         }
     }
 

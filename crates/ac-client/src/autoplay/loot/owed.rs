@@ -12,6 +12,10 @@ use crate::{Client, SAME_FLOOR};
 /// A corpse within this of where a kill fell is that kill's body.
 pub(crate) const KILL_SPOT: f32 = 6.0;
 
+/// Metres on the map a body of the character's own may lie and still be opened between casts with
+/// something hitting it: the Lightning Cistern's Diamond Golems lay 3 m off and none was opened.
+pub(crate) const CLOSE_UNDER_BLOWS: f32 = 5.0;
+
 /// Whether a corpse at `at` lies where one of the character's kills fell.
 fn near_a_kill(at: glam::Vec3, spots: &[(glam::Vec3, Instant)]) -> bool {
     spots
@@ -363,6 +367,35 @@ impl Client {
         // turned him (a_body_walked_to_stays_chosen_as_it_crosses_the_loot_reach).
         let walked = self.autoplay.walking_to.is_some_and(|w| w.guid == o.guid);
         (owed || walked || self.is_by_sought_kill(o)) && self.can_open_corpse(o, me, now, room)
+    }
+
+    /// Whether the body `o` is opened between casts while the character is hit or fighting, the
+    /// player's rule: one close by on this floor, or a pursued hunt's creature's (its drop is the
+    /// quest's, looted like a reward) with no attacker standing by it. `me` is where it stands.
+    pub(crate) fn can_open_under_blows(&self, o: &ac_world::WorldObject, me: glam::Vec3) -> bool {
+        let Some(at) = o.world_pos() else {
+            return false;
+        };
+        let close = me.truncate().distance(at.truncate()) <= CLOSE_UNDER_BLOWS
+            && (me.z - at.z).abs() <= SAME_FLOOR;
+        let sought = self.sought_body() == Some(o.guid) || self.is_sought_corpse(at);
+        close || (sought && !self.is_beset(at))
+    }
+
+    /// Whether a body at `at` lies where a pursued hunt's creature fell lately (`sought_spots`).
+    pub(crate) fn is_sought_corpse(&self, at: glam::Vec3) -> bool {
+        near_a_kill(at, &self.autoplay.growth.sought_spots)
+    }
+
+    /// Whether a live creature that hit the character lately stands by `at`: walking there is
+    /// walking into it.
+    fn is_beset(&self, at: glam::Vec3) -> bool {
+        self.world.objects.values().any(|c| {
+            c.item_type & ac_world::item_type::CREATURE != 0
+                && c.alive_or_unknown()
+                && c.world_pos().is_some_and(|p| p.distance(at) <= KILL_SPOT)
+                && self.hit_lately_by(&c.name)
+        })
     }
 
     /// Whether `o` lies where the pursued hunt's creature fell (`sought_kill`): a body stood by

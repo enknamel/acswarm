@@ -314,6 +314,8 @@ pub struct State {
     pub(crate) clearing: Option<u32>,
     /// Where and when a pursued hunt's creature fell: its body is stood by till emptied.
     pub(crate) sought_kill: Option<(glam::Vec3, Instant)>,
+    /// Where and when each pursued hunt's creature fell lately: their bodies are opened under blows.
+    pub(crate) sought_spots: Vec<(glam::Vec3, Instant)>,
     /// A sought kill's drop taken off the floor: guid, class, how many were carried, when sent.
     pub(crate) floor_take: Option<(u32, u32, u32, Instant)>,
     /// Floor drops whose take went unanswered (a pickup limit), by guid: left lying.
