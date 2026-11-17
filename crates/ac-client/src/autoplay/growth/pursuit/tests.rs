@@ -5802,3 +5802,39 @@ fn under_blows_a_close_body_and_a_sought_one_are_opened_and_a_far_one_waits() {
     assert!(c.autoplay_loot(now));
     assert!(c.autoplay.status.contains("(3 m)"), "{}", c.autoplay.status);
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn hizk_ris_plate_is_wanted_first_then_the_phial_past_it() {
+    // Blargerton (121) passed hizkrisarcophagus over: "no journey reaches any place Jrvik is
+    // found". Zixki's temple takes two things in turn: the Carved Plate (27926) the Pillar in
+    // 0x2A3F takes into 0x5C4C, then the Phial of Bloody Tears (27923) its Guardian takes on into
+    // 0x5F4B, made at the Well inside from the Philter lying there. An onward plan over ways
+    // taking nothing wanted neither: the plate's stopped at the Phial's Guardian.
+    let mut c = mage_pursuing("hizkrisarcophagus", "chained-quests");
+    c.world.stats.level = 121;
+    // Flying, as live: the Pillar's crater is parted from the land round it on the lattice.
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    let zixki = Place {
+        at: ac_world::landblock_origin(0x5F51_01B1) + glam::Vec3::new(70.0, -80.0, 0.0),
+        cell: 0x5F51_01B1,
+    };
+    let philter = Place {
+        at: ac_world::landblock_origin(0x5C4F_077B) + glam::Vec3::new(83.35, -50.0, 6.25),
+        cell: 0x5C4F_077B,
+    };
+    let grounds = [(0x5F51, zixki)];
+    let wanted = |c: &mut Client| c.gem_way(&grounds, &[]).map(|g| g.wcid);
+    assert_eq!(wanted(&mut c), Some(27926), "the plate first");
+    in_the_pack(&mut c, 0x8000_0700, 27926, "A Carved Plate", 1);
+    assert!(
+        c.journey_plan(philter, &[]).is_some(),
+        "the Philter, past the Pillar"
+    );
+    assert_eq!(wanted(&mut c), Some(27923), "then the Phial");
+    in_the_pack(&mut c, 0x8000_0701, 27923, "A Phial of Bloody Tears", 1);
+    assert!(c.journey_plan(zixki, &[]).is_some(), "then on to Zixki");
+    assert_eq!(wanted(&mut c), None, "nothing more");
+}

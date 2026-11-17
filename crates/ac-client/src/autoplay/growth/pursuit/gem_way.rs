@@ -75,81 +75,91 @@ impl Client {
         // (hunted or fetched, seconds on from the exit), the item
         let mut best: Option<((bool, f32), GemWanted)> = None;
         let unix = crate::holdings::unix_now();
-        // The cheap checks and the onward plan come before the journey to an NPC: planned for
-        // every NPC way first, a quest board took 15 s and froze the window.
-        for (wcid, name, exit, npc) in ways {
-            // One whose pickup stamp waits is not wanted: the board's obtain waits on it, which
-            // dropped the want and had it wanted again every board (the Adjanite Gem, 72000 s).
-            if self.carried_count(wcid) > 0 || self.quest_log.pickup_wait(wcid, unix).is_some() {
-                continue;
+        // On past NPC ways taking nothing; none found, past ways taking what a source gives, for an
+        // NPC way's item: Hizk Ri's plate before its Phial (hizk_ris_plate_is_wanted_first...).
+        for chained in [false, true] {
+            if best.is_some() {
+                break;
             }
-            let want = Want::Item(wcid);
-            let sold = ac_world::shops::selling_wcid(wcid, here).into_iter().next();
-            let given = ac_world::quests::sources_of(&want).any(|s| s.kind != Yield::Vendor);
-            if sold.is_none() && !given {
-                continue;
-            }
-            let prefs: Prefs = self.travel_prefs().in_dungeon(exit.is_indoors());
-            // On from the exit by the NPC ways needing nothing carried: past Qin Xikit's Island
-            // only Browerk's Portal Device and the temple's Guardian lead on.
-            let onward = ac_world::trip::Ways {
-                portals: Vec::new(),
-                npcs: all
-                    .iter()
-                    .filter(|w| w.item.is_none() && w.usable_by(level, quests))
-                    .filter(|w| !self.is_npc_way_refused(w.npc))
-                    .cloned()
-                    .collect(),
-            };
-            let on = goals
-                .iter()
-                .filter_map(|goal| self.onward_seconds(exit, *goal, quests, prefs, &onward))
-                .min_by(f32::total_cmp);
-            let Some(on) = on else {
-                continue;
-            };
-            let bought_beats = best.as_ref().is_some_and(|(b, _)| !b.0 && b.1 <= on);
-            if bought_beats {
-                continue;
-            }
-            // A flag it asks too comes on the way (the Enchanted Dais's OnBrowerkQuest, the
-            // Watcher's): the journey to it may pass flags at a day each; `flag_way` has them first.
-            let first = match npc {
-                None => 0.0,
-                Some(npc) => {
-                    let flags = Some(super::flag_way::FLAG_SECONDS);
-                    match self.journey_plan_with(npc, quests, flags) {
-                        Some(t) => t.seconds,
-                        None => continue,
-                    }
+            // The cheap checks and the onward plan come before the journey to an NPC: planned for
+            // every NPC way first, a quest board took 15 s and froze the window.
+            for (wcid, name, exit, npc) in ways.iter().cloned() {
+                if chained && npc.is_none() {
+                    continue;
                 }
-            };
-            let secs = on + first;
-            // A shop reached buys it on a run; else it is hunted or fetched.
-            let bought = sold.is_some_and(|shop| {
-                let counter = Place {
-                    at: shop.at,
-                    cell: shop.cell,
+                // One whose pickup stamp waits is not wanted: the board's obtain waits on it, which
+                // dropped the want and had it wanted again every board (the Adjanite Gem, 72000 s).
+                if self.carried_count(wcid) > 0 || self.quest_log.pickup_wait(wcid, unix).is_some()
+                {
+                    continue;
+                }
+                let want = Want::Item(wcid);
+                let sold = ac_world::shops::selling_wcid(wcid, here).into_iter().next();
+                let given = ac_world::quests::sources_of(&want).any(|s| s.kind != Yield::Vendor);
+                if sold.is_none() && !given {
+                    continue;
+                }
+                let prefs: Prefs = self.travel_prefs().in_dungeon(exit.is_indoors());
+                let onward = ac_world::trip::Ways {
+                    portals: Vec::new(),
+                    npcs: all
+                        .iter()
+                        .filter(|w| w.item.is_none_or(|i| chained && i != wcid && can_be_had(i)))
+                        .filter(|w| w.usable_by(level, quests))
+                        .filter(|w| !self.is_npc_way_refused(w.npc))
+                        .cloned()
+                        .collect(),
                 };
-                self.journey_plan(counter, quests).is_some()
-            });
-            if !bought && !given {
-                continue;
+                let on = goals
+                    .iter()
+                    .filter_map(|goal| self.onward_seconds(exit, *goal, quests, prefs, &onward))
+                    .min_by(f32::total_cmp);
+                let Some(on) = on else {
+                    continue;
+                };
+                let bought_beats = best.as_ref().is_some_and(|(b, _)| !b.0 && b.1 <= on);
+                if bought_beats {
+                    continue;
+                }
+                // A flag it asks too comes on the way (the Enchanted Dais's OnBrowerkQuest, the
+                // Watcher's): the journey to it may pass flags at a day each; `flag_way` has them first.
+                let first = match npc {
+                    None => 0.0,
+                    Some(npc) => {
+                        let flags = Some(super::flag_way::FLAG_SECONDS);
+                        match self.journey_plan_with(npc, quests, flags) {
+                            Some(t) => t.seconds,
+                            None => continue,
+                        }
+                    }
+                };
+                let secs = on + first;
+                // A shop reached buys it on a run; else it is hunted or fetched.
+                let bought = sold.is_some_and(|shop| {
+                    let counter = Place {
+                        at: shop.at,
+                        cell: shop.cell,
+                    };
+                    self.journey_plan(counter, quests).is_some()
+                });
+                if !bought && !given {
+                    continue;
+                }
+                let key = (!bought, secs);
+                if best
+                    .as_ref()
+                    .is_some_and(|(b, _)| (b.0, b.1) <= (key.0, key.1))
+                {
+                    continue;
+                }
+                let wanted = GemWanted {
+                    quest: String::new(),
+                    wcid,
+                    name,
+                    had: false,
+                };
+                best = Some((key, wanted));
             }
-            let key = (!bought, secs);
-            if best
-                .as_ref()
-                .is_some_and(|(b, _)| (b.0, b.1) <= (key.0, key.1))
-            {
-                continue;
-            }
-            let wanted = GemWanted {
-                quest: String::new(),
-                wcid,
-                name,
-                had: false,
-            };
-            best = Some((key, wanted));
         }
         best.map(|(_, g)| g)
     }
@@ -324,6 +334,15 @@ pub(super) fn gem_entries(gem: &GemWanted, who: &str) -> (Vec<Rule>, Option<Buy>
         ..b
     });
     (rules, buy)
+}
+
+/// Whether some shop sells `wcid` or some quest source gives it.
+fn can_be_had(wcid: u32) -> bool {
+    let mut sold = ac_world::shops::all().iter().flat_map(|s| &s.sells);
+    sold.any(|w| w.wcid == wcid)
+        || ac_world::quests::sources_of(&Want::Item(wcid))
+            .next()
+            .is_some()
 }
 
 /// An item's name, as a shop or a quest source has it.
