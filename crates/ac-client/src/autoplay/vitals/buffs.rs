@@ -689,6 +689,11 @@ impl Client {
         if !self.autoplay.config.enabled {
             return None;
         }
+        // The server has us in the air (0x4eb): nothing goes up till the body moves and ACE's
+        // physics finds its feet (Player.cs:49-61), so standing to buff waits for ever.
+        if self.autoplay.in_the_air_until.is_some_and(|t| now < t) {
+            return None;
+        }
         let Some(name) = self.buff_down(now) else {
             self.autoplay.buffing_to_leave = None;
             return None;

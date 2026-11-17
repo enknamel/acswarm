@@ -566,3 +566,24 @@ fn nothing_sets_off_before_the_server_clock_tells_what_is_up() {
     assert!(c.has_buff_clock());
     assert!(c.held_for_buffs(now).is_none());
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_journey_sets_off_while_the_server_has_us_in_the_air() {
+    // Flown back to a corpse in the Matriarch's dungeon, every buff was "in the air" (0x4eb) and
+    // the journey stood a minute waiting for one: only moving lets the server find the floor.
+    let now = Instant::now();
+    let (mut c, _) = crate::testkit::a_caster_with_a_buff_due(now);
+    c.autoplay.config.enabled = true;
+    assert!(c.held_for_buffs(now).is_some(), "a buff down holds it");
+    c.autoplay.cast_sent = Some(now);
+    c.hear_airborne(crate::autoplay::cast::IN_THE_AIR, now);
+    c.autoplay.cast_answered();
+    assert!(c.held_for_buffs(now).is_none(), "held standing in the air");
+    assert!(!tick(&mut c, now), "a buff cast in the air");
+    let later = now + std::time::Duration::from_secs(11);
+    assert!(
+        c.held_for_buffs(later).is_some(),
+        "the wait out, it holds again"
+    );
+}
