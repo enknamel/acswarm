@@ -495,7 +495,10 @@ fn in_a_fight_the_urgent_window_pulls_the_queue_in_too() {
         .collect();
     drop(table);
     // Four with 20 s left each: past 5 s, but inside 5 s and four casts of 4 s.
-    c.autoplay.item_buffs = categories.iter().map(|&k| (me, k, now, 20.0)).collect();
+    let worn = c.worn_pieces();
+    c.autoplay.item_buffs = (categories.iter())
+        .map(|&k| (me, k, now, 20.0, worn.clone()))
+        .collect();
     assert!(
         c.has_urgent_buff_due(now),
         "out of a fight the queue is pulled in"
@@ -586,4 +589,45 @@ fn a_journey_sets_off_while_the_server_has_us_in_the_air() {
         c.held_for_buffs(later).is_some(),
         "the wait out, it holds again"
     );
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn no_journey_sets_off_before_the_worn_pieces_answer_or_with_a_piece_put_on_since_the_banes() {
+    // Blargerton set off 10 s after login while his armour's answers were on their way, every
+    // bane read as up, and cast all eight in the fight; the Vestment worn since had none at all.
+    let now = Instant::now();
+    let (mut c, me) = a_caster_with_banes_lapsed(now, &FOUR_BANES);
+    c.autoplay.config.enabled = true;
+    let worn = c.worn_pieces();
+    let categories: Vec<u32> = c
+        .wanted_buffs()
+        .iter()
+        .filter(|w| matches!(w.target, crate::buffs::Target::Item(_)))
+        .map(|w| w.category)
+        .collect();
+    assert_eq!(categories.len(), FOUR_BANES.len());
+    c.autoplay.item_buffs = (categories.iter())
+        .map(|&k| (me, k, now, 2700.0, worn.clone()))
+        .collect();
+    assert_eq!(c.buff_down(now), None, "every bane up over what is worn");
+
+    // A look just sent: not yet known, so held.
+    c.autoplay.armour_looked = Some(now);
+    let held = c.held_for_buffs(now);
+    assert!(
+        matches!(held, Some(crate::did::Did::Waiting(_))),
+        "{held:?}"
+    );
+    let answered = now + ARMOUR_ANSWERS;
+    assert_eq!(c.buff_down(answered), None, "answered");
+
+    // A piece put on since: every bane cast before it is down again.
+    const VEST: u32 = 0x8000_0601;
+    crate::testkit::thing_in_the_pack(&mut c, VEST, "Ancient Armored Vestment", 1);
+    let vest = c.world.objects.get_mut(&VEST).unwrap();
+    vest.item_type = ac_world::item_type::ARMOR;
+    vest.container = None;
+    vest.wielder = Some(me);
+    assert!(c.buff_down(answered).is_some(), "the vestment has none");
 }

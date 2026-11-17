@@ -150,8 +150,10 @@ impl Client {
             .autoplay
             .item_buffs
             .iter()
-            .filter(|(g, c, _, _)| *g == item && *c == category)
-            .map(|(_, _, when, lasts)| lasts - now.duration_since(*when).as_secs_f32())
+            .filter(|(g, c, _, _, over)| {
+                *g == item && *c == category && self.is_worn_under(*g, over)
+            })
+            .map(|(_, _, when, lasts, _)| lasts - now.duration_since(*when).as_secs_f32())
             .fold(None, |acc: Option<f32>, left| {
                 Some(acc.map_or(left, |a| a.max(left)))
             });
@@ -169,11 +171,21 @@ impl Client {
             return Some(f32::INFINITY);
         }
         // The answers to a look just sent are still on their way: nothing is due until they land.
-        let answering = self
-            .autoplay
+        (self.is_armour_answering(now) || self.is_worn_above(category, power))
+            .then_some(f32::INFINITY)
+    }
+
+    /// Whether the answers to the last look at the worn pieces are still on their way.
+    fn is_armour_answering(&self, now: Instant) -> bool {
+        self.autoplay
             .armour_looked
-            .is_some_and(|t| now.duration_since(t) < ARMOUR_ANSWERS);
-        (answering || self.is_worn_above(category, power)).then_some(f32::INFINITY)
+            .is_some_and(|t| now.duration_since(t) < ARMOUR_ANSWERS)
+    }
+
+    /// Whether a buff cast at `item` over the pieces `over` covers every piece worn now: one cast
+    /// at the character lands on each piece worn then, and a piece put on after has none.
+    fn is_worn_under(&self, item: u32, over: &[u32]) -> bool {
+        self.world.player_guid != Some(item) || self.worn_pieces().iter().all(|p| over.contains(p))
     }
 
     /// The pieces worn that item buffs cast at the character land on: its armour and clothing
@@ -195,9 +207,16 @@ impl Client {
         };
         self.autoplay
             .item_buffs
-            .retain(|(i, c, _, _)| !(*i == g && *c == category));
+            .retain(|(i, c, _, _, _)| !(*i == g && *c == category));
         if err == 0 && !fizzled {
-            self.autoplay.item_buffs.push((g, category, when, lasts));
+            let over = if self.world.player_guid == Some(g) {
+                self.worn_pieces()
+            } else {
+                Vec::new()
+            };
+            self.autoplay
+                .item_buffs
+                .push((g, category, when, lasts, over));
         } else {
             tracing::info!(
                 "buff: the item buff (category {category}) did not land ({}); due again",
@@ -665,6 +684,13 @@ impl Client {
     pub(crate) fn buff_down(&self, now: Instant) -> Option<String> {
         if !self.has_buff_clock() {
             return Some("every buff (the server's clock not in yet)".into());
+        }
+        // Item buffs read as up while the worn pieces' answers are on their way: not yet known.
+        let items = || {
+            (self.auto_buffs().iter()).any(|w| matches!(w.target, crate::buffs::Target::Item(_)))
+        };
+        if self.is_armour_answering(now) && items() {
+            return Some("the item buffs (the worn pieces not yet answered)".into());
         }
         let (spell, _, _, name, _) = self.due_buff(0.0, now)?;
         let no_caster = matches!(self.can_cast(spell), crate::magic::CastCheck::NoCaster);
