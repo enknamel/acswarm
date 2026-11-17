@@ -774,3 +774,41 @@ fn a_run_stands_aside_for_the_mule() {
     );
     assert!(worth_muling(&c, now) > 0.0);
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_pursued_quest_is_left_for_town_only_when_it_cannot_go_on() {
+    // Blargerton recalled to sell three crowns the moment he used an Eye of the Watcher.
+    let mut c = standing_at(0xA9B4_0019, glam::Vec3::new(84.0, 7.1, 94.0));
+    c.world.player_guid = Some(crate::testkit::ME);
+    c.world.stats.level = 20;
+    let keep = c.autoplay.config.team.restock.money_slots;
+    with_a_pack(&mut c, 2 + keep);
+    pea_in_the_pack(&mut c, 0x8000_0010, "Iron Pea", 8328, 2_500);
+    pea_in_the_pack(&mut c, 0x8000_0011, "Iron Pea", 8328, 2_500);
+    c.pursuit = vec![crate::autoplay::PursuitLine {
+        id: "templereceivedshirt".into(),
+        title: "Player has obtained the Falatacot shirt".into(),
+        step: crate::autoplay::PursuitStep::Hunt {
+            landblock: 0x6545,
+            creature: "Guardian of the High Matriarch".into(),
+            place: "dungeon 6545".into(),
+            more: 1,
+        },
+        working: true,
+        via: None,
+    }];
+    let cfg = c.autoplay.config.growth.clone();
+    let now = Instant::now();
+    assert!(!c.grow_town_run(now, &cfg), "set off to sell mid-quest");
+    assert!(c.autoplay.growth.held_back.contains("quest"));
+    // Out of a supply its spells burn, it cannot go on.
+    coin_in_the_pack(&mut c, 0x8000_0030, 1_000);
+    with_a_buy_list(&mut c, &[("Bundle of Arrowshafts", 10, 5)]);
+    c.autoplay.growth.needs_seen = None;
+    assert!(
+        c.grow_town_run(now, &cfg),
+        "{}",
+        c.autoplay.growth.held_back
+    );
+}

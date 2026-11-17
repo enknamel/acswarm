@@ -497,6 +497,17 @@ impl Client {
         // nothing to sell.
         let laden = self.laden(cfg) && !salables.is_empty();
         let needs = self.needs_now(now, cfg);
+        // The player's rule: a pursued quest is left only when it cannot go on -- its own buy, a
+        // pack the server lets take nothing more, or a supply its spells burn run out.
+        if self.is_pursuing() && quest_buy.is_none() {
+            // The wall only once Strength is known: no capacity is no burden known yet.
+            let walled = self.burden().1 > 0 && self.burden_room() == 0;
+            let packed = self.packs().for_a_take() == 0 || walled;
+            let out = needs.iter().any(|n| n.buyable && n.have == 0);
+            if !packed && !out {
+                return self.held_back("a quest is under way");
+            }
+        }
         // On a team that restocks together, the party's mode decides:
         // one character does not walk off to a vendor while the rest
         // are fighting, and none of them stays behind when the party
