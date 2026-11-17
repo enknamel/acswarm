@@ -854,6 +854,7 @@ impl Client {
         }
         self.keep_gem_ways();
         self.keep_portal_ways();
+        let kills_kept = self.autoplay.growth.kills_kept.take();
         let portal_ways = self.portal_hunts();
         let arena = self.arena_view(now);
         let held_flags = &facts.held;
@@ -927,7 +928,7 @@ impl Client {
                     .since(&s.wcid)
                     .is_some_and(|t| now.saturating_duration_since(t) < fetch::UNLOCKED_FOR)
         };
-        let killing = self.killing();
+        let killing = self.killing_kept(kills_kept, now);
         let kill_secs = |wcid: u32| killing.secs(wcid);
         let event_on = |e: &str| self.is_event_on(e, now);
         let ask = Ask {
@@ -955,8 +956,9 @@ impl Client {
         };
         let pursued = pursuit_of(&self.quest_board, chained, &ask);
         drop(ask);
-        drop(killing);
+        let kills_kept = killing.keep(now);
         self.autoplay.growth.journeys = journeys.into_inner();
+        self.autoplay.growth.kills_kept = Some(kills_kept);
         self.log_stuck_lines(&pursued.lines);
         self.pursuit = pursued.lines;
         let st = &mut self.autoplay.growth;

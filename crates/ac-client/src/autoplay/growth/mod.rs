@@ -242,6 +242,9 @@ pub struct State {
     onward_memo: std::collections::HashMap<u64, (Option<f32>, std::time::Instant)>,
     /// Journey seconds to each way's place a pursuit chose, as planned (`pursuit::fastest`).
     journeys: pursuit::Journeys,
+    /// Kill seconds by creature class, kept from board to board while their inputs stand
+    /// (`pursuit::pace::Kept`): a board's worth at level 121 is over a second of the frame.
+    kills_kept: Option<pursuit::pace::Kept>,
     /// The fastest-way choice last logged for each pursued line, by id (`pursuit::Choice`).
     fastest_said: std::collections::BTreeMap<String, pursuit::Choice>,
     /// Why each pursued line, by id, last could not start, as logged: said again on a change.

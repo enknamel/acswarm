@@ -269,11 +269,13 @@ impl Client {
     /// (`Client::best_kill`), so the target pick reads the
     /// same list and names the same spell (`Client::attack_kind`).
     /// Costly -- `can_cast` walks the packs for components -- so both
-    /// callers look once and neither on every tick.
+    /// callers look once and neither on every tick, and the packs are walked once for all.
     pub(crate) fn ready_spells(&self, cfg: &Fight) -> Vec<(u32, String)> {
+        let carried = self.components();
+        let ready = |id: u32| self.can_cast_well_from(id, Some(&carried));
         self.offered_spells(cfg)
             .into_iter()
-            .filter(|(id, _)| matches!(self.can_cast_well(*id), crate::magic::CastCheck::Ok))
+            .filter(|(id, _)| matches!(ready(*id), crate::magic::CastCheck::Ok))
             .collect()
     }
 

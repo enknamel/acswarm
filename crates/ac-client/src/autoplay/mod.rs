@@ -234,6 +234,8 @@ pub struct Autoplay {
     /// The fight's fastest kill of its target and when it was worked out (`Client::best_kill`).
     kill_kept:
         std::cell::RefCell<Option<(u32, Instant, Option<crate::autoplay::fight::kill::Kill>)>>,
+    /// Skills by id, worked out once while a pass that cannot change them holds them ([`SkillsHeld`]).
+    skills_held: std::cell::RefCell<Option<std::collections::HashMap<u32, u32>>>,
     /// The kill last said for a target, `(target, wand, attack, vuln, yield)`: said again on a change.
     kill_said: Option<crate::autoplay::fight::kill::KillSaid>,
     last_buff: Option<Instant>,
@@ -603,6 +605,21 @@ impl Autoplay {
     }
 }
 
+/// Skills held at their first reading ([`Client::hold_skills`]); let go when dropped, by the
+/// guard that began the hold only.
+pub(crate) struct SkillsHeld<'a> {
+    client: &'a Client,
+    owns: bool,
+}
+
+impl Drop for SkillsHeld<'_> {
+    fn drop(&mut self) {
+        if self.owns {
+            *self.client.autoplay.skills_held.borrow_mut() = None;
+        }
+    }
+}
+
 impl Client {
     /// Run the rules for this moment. Call it once a frame; it does at
     /// most one thing.
@@ -829,13 +846,31 @@ impl Client {
     }
 
     /// A skill as it stands right now, 0 when the sheet lacks it.
-    fn skill_now(&self, id: u32) -> u32 {
+    pub(crate) fn skill_now(&self, id: u32) -> u32 {
+        if let Some(v) = (self.autoplay.skills_held.borrow().as_ref()).and_then(|m| m.get(&id)) {
+            return *v;
+        }
         let stats = &self.world.stats;
         let Some(sk) = stats.skill(id) else {
             return 0;
         };
         let table = self.assets.skill_table().ok();
-        stats.skill_current(sk, table.as_ref().and_then(|t| t.get(id)))
+        let v = stats.skill_current(sk, table.as_ref().and_then(|t| t.get(id)));
+        if let Some(m) = self.autoplay.skills_held.borrow_mut().as_mut() {
+            m.insert(id, v);
+        }
+        v
+    }
+
+    /// Hold each skill at its first reading while the guard lives: it borrows the client, so
+    /// nothing can change the sheet meanwhile, and a ranking pass reads a skill thousands of times.
+    pub(crate) fn hold_skills(&self) -> SkillsHeld<'_> {
+        let mut held = self.autoplay.skills_held.borrow_mut();
+        let owns = held.is_none();
+        if owns {
+            *held = Some(std::collections::HashMap::new());
+        }
+        SkillsHeld { client: self, owns }
     }
 
     /// Claim the bodies a creature this character summoned killed.
