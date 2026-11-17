@@ -5698,3 +5698,33 @@ fn two_pyreal_motes_are_combined_one_on_the_other_and_one_is_never_used_on_itsel
     assert_eq!(c.autoplay.growth.unlock_with, 6353);
     assert!([MOTE, OTHER].contains(&target));
 }
+
+#[test]
+fn a_finished_pursuits_hunt_is_walked_to_no_more_and_an_ordinary_ground_is_kept() {
+    // Diamond Scarab 9/10 handed in for 3 more: done, yet he went on "going to hunt Diamond
+    // Golem" for 40 s, the pursuit's ground walk outliving the pursuit.
+    let mut c = crate::testkit::offline_client();
+    let now = Instant::now();
+    let golems = Place {
+        at: Vec3::new(100.0, 100.0, 0.0),
+        cell: 0x0116_0422,
+    };
+    c.autoplay.growth.pursuit_grounds = vec![(0x0116, golems)];
+    c.autoplay.growth.bound = Some((
+        0x0116,
+        glam::Vec2::new(100.0, 100.0),
+        "Diamond Golem".into(),
+    ));
+    c.autoplay.growth.hunting_at = Some(0x0116);
+    c.refresh_pursuit(&facts(121, &[]), &[], now);
+    assert_eq!(
+        c.autoplay.growth.bound, None,
+        "the pursuit's walk ended with it"
+    );
+    assert_eq!(c.autoplay.growth.hunting_at, None);
+
+    // An ordinary ground's walk is no pursuit's to end.
+    c.autoplay.growth.bound = Some((0xA9B2, glam::Vec2::new(10.0, 10.0), "Drudge".into()));
+    c.refresh_pursuit(&facts(121, &[]), &[], now);
+    assert!(c.autoplay.growth.bound.is_some());
+}

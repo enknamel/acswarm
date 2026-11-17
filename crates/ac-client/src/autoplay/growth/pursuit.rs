@@ -837,6 +837,15 @@ impl Client {
         st.unlock_tried.expire(now, UNLOCK_RETRY);
         st.sources_dropped.expire(now, PURSUIT_RETRY);
         if chained.is_empty() {
+            // The last pursued hunt's walk and ground end with it: else its creature is walked to
+            // and hunted on after the quest is done (Diamond Scarab 12/10, still off to the golems).
+            let lbs: Vec<u32> = st.pursuit_grounds.iter().map(|(l, _)| *l).collect();
+            if st.bound.as_ref().is_some_and(|(lb, ..)| lbs.contains(lb)) {
+                st.drop_ground_walk();
+            }
+            if st.hunting_at.is_some_and(|lb| lbs.contains(&lb)) {
+                st.hunting_at = None;
+            }
             self.pursuit.clear();
             st.pursuit_grounds.clear();
             st.pursuit_paces.clear();
