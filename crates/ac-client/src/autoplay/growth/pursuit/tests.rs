@@ -5670,3 +5670,31 @@ fn the_guardian_of_the_high_matriarch_feeds_each_level_band_its_own_crypt() {
         why.words(0)
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn two_pyreal_motes_are_combined_one_on_the_other_and_one_is_never_used_on_itself() {
+    // Blargerton, carrying one Pyreal Mote for the Diamond Scarab, used it on itself three times:
+    // "The Pyreal Mote cannot be combined with itself."
+    const MOTE: u32 = 0x8000_0411;
+    const OTHER: u32 = 0x8000_0412;
+    let source = ac_world::quests::sources_of(&ac_world::quests::Want::Item(6355))
+        .find(|s| s.kind == Yield::Combine)
+        .expect("two motes combined");
+    let (mut c, line) = fetching(|_| PursuitStep::Combine {
+        source,
+        with: 6353,
+        on: 6353,
+    });
+    carrying(&mut c, MOTE, 6353, "Pyreal Mote");
+    let now = Instant::now();
+    c.combat = false;
+    c.magic = false;
+    c.grow_fetch(&line, now);
+    assert_eq!(c.last_used, None, "one mote used on itself");
+    carrying(&mut c, OTHER, 6353, "Pyreal Mote");
+    assert_eq!(c.grow_fetch(&line, now), Some(true));
+    let target = c.last_used.expect("one used on the other");
+    assert_eq!(c.autoplay.growth.unlock_with, 6353);
+    assert!([MOTE, OTHER].contains(&target));
+}

@@ -223,7 +223,12 @@ impl Ask<'_> {
                         let missing: Vec<_> = s
                             .keys
                             .iter()
-                            .filter(|k| (self.asking.carried)(k.0) == 0)
+                            .filter(|k| {
+                                // One item used on another of its kind is two of it, never one on
+                                // itself (ACE: "cannot be combined with itself").
+                                let twice = s.keys.iter().filter(|o| o.0 == k.0).count();
+                                (self.asking.carried)(k.0) < twice as u32
+                            })
                             .collect();
                         match (missing.is_empty(), s.keys.as_slice()) {
                             (true, [with, on, ..]) => PursuitStep::Combine {
@@ -582,7 +587,7 @@ impl Client {
                 let held = self
                     .world
                     .inventory()
-                    .find(|o| o.weenie_class_id == with && o.wielder.is_none())?
+                    .find(|o| o.weenie_class_id == with && o.wielder.is_none() && o.guid != guid)?
                     .guid;
                 self.autoplay.growth.unlock_with = with;
                 self.use_on(held, guid).then_some(Act::Use)
