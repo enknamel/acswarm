@@ -12,6 +12,7 @@ pub mod profile;
 pub mod quest_wants;
 pub mod run;
 pub mod sale;
+pub mod text_match;
 pub mod weapons;
 
 pub use corpse::{Lying, Open, Verdict, REACH};
