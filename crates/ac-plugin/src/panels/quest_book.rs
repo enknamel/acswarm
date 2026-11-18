@@ -259,6 +259,11 @@ pub(crate) fn draw(egui: &egui::Context, v: &BookView, st: &mut BookState) -> Op
             {
                 cfg.check_all();
             }
+            ui.checkbox(&mut cfg.keep_pursuing, "keep pursuing")
+                .on_hover_text(
+                "Debug: a pursued quest is never given up. Stuck, the character waits where it \
+                 stands and tries again every 30 s, until you take the quest off the list",
+            );
             caption(
                 ui,
                 format!(

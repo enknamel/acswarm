@@ -2,14 +2,14 @@
 //! section (`section`), picked up off the floor, or taken out of a chest, a locked one opened with
 //! its key first (UseWithTarget: `Key.cs:54-79`, `Lock.cs:119-193`), then emptied by the loot rules
 //! as a corpse is, or made by using a carried item on a placed object (`RecipeManager.cs:43-145`).
-//! A refused act drops that source for [`PURSUIT_RETRY`]; the next is worked.
+//! A refused act drops that source for [`super::PURSUIT_RETRY`]; the next is worked.
 
 use std::time::{Duration, Instant};
 
 use ac_world::quests::{Source, Want, Yield};
 use ac_world::Place;
 
-use super::{Ask, PursuitLine, PursuitStep, PURSUIT_RETRY};
+use super::{Ask, PursuitLine, PursuitStep};
 use crate::autoplay::hands::weapon::STANCE_CHANGE;
 use crate::autoplay::Doing;
 use crate::Client;
@@ -333,7 +333,7 @@ fn fetch_key(step: &PursuitStep) -> Option<(u32, u32)> {
 }
 
 impl Client {
-    /// Whether a step at source `s` was refused within [`PURSUIT_RETRY`] of `now`.
+    /// Whether a step at source `s` was refused within [`Self::pursuit_retry`] of `now`.
     pub(crate) fn is_source_dropped(&self, s: &Source, now: Instant) -> bool {
         // A give is dropped by the item it is handed, as `fetch_key` keys it.
         let w = match s.want {
@@ -342,10 +342,10 @@ impl Client {
             _ => return false,
         };
         let dropped = &self.autoplay.growth.sources_dropped;
-        dropped.within(&(w, s.wcid), now, PURSUIT_RETRY)
+        dropped.within(&(w, s.wcid), now, self.pursuit_retry())
     }
 
-    /// Leave the source `key` (wanted item, source class) out for [`PURSUIT_RETRY`], saying `why`;
+    /// Leave the source `key` (wanted item, source class) out for [`Self::pursuit_retry`], saying `why`;
     /// the board is worked out again at once, so the next source takes its turn.
     pub(crate) fn drop_source(&mut self, key: (u32, u32), why: String, now: Instant) {
         tracing::info!("pursuit: source {} of {} dropped: {why}", key.1, key.0);
@@ -356,15 +356,13 @@ impl Client {
         self.quest_board_at = None;
     }
 
-    /// Leave `source`'s spot `place`, with no journey to it, out for [`PURSUIT_RETRY`]: true, the
+    /// Leave `source`'s spot `place`, with no journey to it, out for [`Self::pursuit_retry`]: true, the
     /// board worked out again, when another of its spots is left to try.
     fn drop_place(&mut self, source: u32, place: Place, now: Instant) -> bool {
+        let retry = self.pursuit_retry();
         let st = &mut self.autoplay.growth;
         st.places_dropped.mark((source, place.cell), now);
-        let open = |p: &Place| {
-            !st.places_dropped
-                .within(&(source, p.cell), now, PURSUIT_RETRY)
-        };
+        let open = |p: &Place| !st.places_dropped.within(&(source, p.cell), now, retry);
         let mut theirs = ac_world::quests::sources()
             .iter()
             .filter(|s| s.wcid == source);

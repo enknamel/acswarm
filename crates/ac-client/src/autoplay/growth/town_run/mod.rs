@@ -501,7 +501,7 @@ impl Client {
         let needs = self.needs_now(now, cfg);
         // The player's rule: a pursued quest is left only when it cannot go on -- its own buy, a
         // pack the server lets take nothing more, or a supply its spells burn run out.
-        if self.is_pursuing() && quest_buy.is_none() {
+        if (self.is_pursuing() || self.kept_waiting().is_some()) && quest_buy.is_none() {
             // The wall only once Strength is known: no capacity is no burden known yet.
             let walled = self.burden().1 > 0 && self.burden_room() == 0;
             let packed = self.packs().for_a_take() == 0 || walled;

@@ -28,6 +28,7 @@ mod field;
 mod flag_way;
 mod gem_way;
 mod item_goal;
+mod keeping;
 mod kept;
 pub(crate) mod pace;
 mod portal_way;
@@ -38,6 +39,7 @@ pub(crate) use fastest::{Choice, Journeys, Leg};
 pub(crate) use fetch::Fetching;
 pub(crate) use field::Using;
 pub(crate) use gem_way::GemWanted;
+pub use keeping::KEEP_RETRY;
 pub(crate) use portal_way::PortalWanted;
 
 /// A pursued quest that could not go on is passed over this long before it is tried again (guess).
@@ -833,12 +835,13 @@ impl Client {
         self.see_events(now);
         self.see_watches(now);
         self.forget_unseen_portals(now);
+        let retry = self.pursuit_retry();
         let st = &mut self.autoplay.growth;
         st.pursuit_held
-            .retain(|_, (_, at)| now.duration_since(*at) < PURSUIT_RETRY);
+            .retain(|_, (_, at)| now.duration_since(*at) < retry);
         st.unlock_tried.expire(now, UNLOCK_RETRY);
-        st.sources_dropped.expire(now, PURSUIT_RETRY);
-        st.places_dropped.expire(now, PURSUIT_RETRY);
+        st.sources_dropped.expire(now, retry);
+        st.places_dropped.expire(now, retry);
         if chained.is_empty() {
             // The last pursued hunt's walk and ground end with it: else its creature is walked to
             // and hunted on after the quest is done (Diamond Scarab 12/10, still off to the golems).
@@ -926,9 +929,10 @@ impl Client {
             .then(|| self.followed_leader().map(|m| m.name.clone()))
             .flatten();
         let dropped = |s: &Source| self.is_source_dropped(s, now);
+        let retry = self.pursuit_retry();
         let place_dropped = |source: u32, cell: u32| {
             let places = &self.autoplay.growth.places_dropped;
-            places.within(&(source, cell), now, PURSUIT_RETRY)
+            places.within(&(source, cell), now, retry)
         };
         // Or its key sent and the answer not yet in: the key leaves the pack before the server says
         // it unlocked, and the board, asked between, went for another key (test:
@@ -1106,8 +1110,8 @@ impl Client {
         }
     }
 
-    /// Pass the pursued quest `id` over for [`PURSUIT_RETRY`], saying `why`; the board is worked
-    /// out again at once, so the next pursued quest takes its turn.
+    /// Pass the pursued quest `id` over for [`Self::pursuit_retry`], saying `why`; the board is
+    /// worked out again at once, so the next pursued quest takes its turn.
     pub(crate) fn hold_pursuit(&mut self, id: &str, why: String, now: Instant) {
         tracing::info!("pursuit: {id} passed over: {why}");
         self.autoplay

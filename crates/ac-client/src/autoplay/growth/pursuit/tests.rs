@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::quest_log::{considered_rows, quest_board};
 
+mod keeping;
 mod ranking;
 
 const NOW: u64 = 1_000_000;

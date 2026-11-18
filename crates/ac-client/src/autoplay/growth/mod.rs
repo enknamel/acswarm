@@ -520,6 +520,17 @@ impl Client {
         // the character is left to find grounds of its own: with that
         // off, a character that had cleared the Holtburg field it was
         // given stood in the middle of it for good.
+        // Quests kept: a stuck pursuit is waited on here, nothing else taking the legs off.
+        if let Some(why) = self.kept_waiting() {
+            self.autoplay.growth.drop_ground_walk();
+            if self.traveling() {
+                self.cancel_travel();
+            }
+            let secs = pursuit::KEEP_RETRY.as_secs();
+            let words = format!("quest kept, {why}; trying again within {secs} s");
+            self.autoplay.say(crate::autoplay::Doing::Idle, words);
+            return true;
+        }
         let roams_an_area = self.autoplay.config.fight.area.is_some();
         (cfg.hunt_grounds || roams_an_area || self.is_pursuing())
             && mode.hunting()
