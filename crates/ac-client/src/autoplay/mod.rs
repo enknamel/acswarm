@@ -246,8 +246,6 @@ pub struct Autoplay {
     /// Enchantments put on items: `(item, category, when, seconds it lasts, pieces worn then)`. An
     /// item's enchantments are not reported the way the character's own are, so the cast is kept.
     item_buffs: Vec<(u32, u32, Instant, f32, Vec<u32>)>,
-    /// When the worn pieces were last appraised for the enchantments on them (`look_at_armour`).
-    armour_looked: Option<Instant>,
     /// The item buff cast and not yet answered, `(item, category, when, seconds it lasts, fizzled)`:
     /// kept as up only once the cast ends unrefused and unfizzled (`hear_buff_answer`).
     item_buff_sent: Option<(u32, u32, Instant, f32, bool)>,

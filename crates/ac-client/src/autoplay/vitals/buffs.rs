@@ -62,12 +62,6 @@ const BUFFED_TO_LEAVE: Duration = Duration::from_secs(300);
 /// How often each buff pass, urgent and top-up, and the rearm work out what is due.
 pub(crate) const BUFF_CHECK_EVERY: Duration = Duration::from_millis(1000);
 
-/// How often the worn pieces are appraised for the enchantments on them.
-const ARMOUR_LOOKS: Duration = Duration::from_secs(300);
-/// How long the answers to those appraisals are waited for before an item buff counts as due.
-const ARMOUR_ANSWERS: Duration = Duration::from_secs(3);
-/// The bit ACE sets on a spell book entry that is an enchantment on the item (AppraiseInfo.cs:21).
-const ENCHANTMENT_BIT: u32 = 0x8000_0000;
 /// An item buff unanswered this long is taken for one that never landed, and cast again.
 const ITEM_BUFF_ANSWER: Duration = Duration::from_secs(10);
 /// WeenieError YourSpellFizzled: sent ahead of the cast's plain UseDone (Player_Magic.cs:916-918).
@@ -141,11 +135,9 @@ impl Client {
             })
     }
 
-    /// Seconds left on an enchantment of `category` at `power` or more on an item: from when we
-    /// cast it and how long the spell lasts. An appraisal lists an item's enchantments with no time
-    /// left on them (AppraiseInfo.cs:494-502), so one put on before this session is due; only a
-    /// stronger one listed keeps a weaker cast off, which it would "surpass" for nothing.
-    fn item_buff_left(&self, item: u32, category: u32, power: u32, now: Instant) -> Option<f32> {
+    /// Seconds left on our cast of `category` on an item, from when it was cast and how long it
+    /// lasts; none known is due, whatever the pieces carry of their own (the player's rule).
+    fn item_buff_left(&self, item: u32, category: u32, now: Instant) -> Option<f32> {
         let cast = self
             .autoplay
             .item_buffs
@@ -167,19 +159,7 @@ impl Client {
             .is_some_and(|(g, c, when, _, _)| {
                 g == item && c == category && now.duration_since(when) < ITEM_BUFF_ANSWER
             });
-        if awaited {
-            return Some(f32::INFINITY);
-        }
-        // The answers to a look just sent are still on their way: nothing is due until they land.
-        (self.is_armour_answering(now) || self.is_worn_above(category, power))
-            .then_some(f32::INFINITY)
-    }
-
-    /// Whether the answers to the last look at the worn pieces are still on their way.
-    fn is_armour_answering(&self, now: Instant) -> bool {
-        self.autoplay
-            .armour_looked
-            .is_some_and(|t| now.duration_since(t) < ARMOUR_ANSWERS)
+        awaited.then_some(f32::INFINITY)
     }
 
     /// Whether a buff cast at `item` over the pieces `over` covers every piece worn now: one cast
@@ -235,43 +215,6 @@ impl Client {
             if let Some(sent) = self.autoplay.item_buff_sent.as_mut() {
                 sent.4 = true;
             }
-        }
-    }
-
-    /// Whether an appraisal of a worn piece lists an enchantment of `category` above `power`:
-    /// ACE puts each one on an item in its spell book with the top bit set (AppraiseInfo.cs:494-502).
-    fn is_worn_above(&self, category: u32, power: u32) -> bool {
-        let Ok(table) = self.assets.spell_table() else {
-            return false;
-        };
-        self.worn_pieces().iter().any(|g| {
-            self.appraisals.get(g).is_some_and(|a| {
-                a.spells
-                    .iter()
-                    .filter(|id| *id & ENCHANTMENT_BIT != 0)
-                    .filter_map(|id| table.get(*id & !ENCHANTMENT_BIT))
-                    .any(|sp| sp.category == category && sp.power > power)
-            })
-        })
-    }
-
-    /// Appraise the worn pieces, for the enchantments on them, every [`ARMOUR_LOOKS`]: a stronger
-    /// one put on before is known only so, and a weaker cast under it is "surpassed" for nothing.
-    fn look_at_armour(&mut self, now: Instant) {
-        if self
-            .autoplay
-            .armour_looked
-            .is_some_and(|t| now.duration_since(t) < ARMOUR_LOOKS)
-        {
-            return;
-        }
-        let pieces = self.worn_pieces();
-        if pieces.is_empty() {
-            return;
-        }
-        self.autoplay.armour_looked = Some(now);
-        for g in pieces {
-            self.appraise(g);
         }
     }
 
@@ -407,9 +350,6 @@ impl Client {
         let cfg = self.autoplay.config.buffs.clone();
         if cfg.spells.is_empty() && !cfg.auto {
             return false;
-        }
-        if cfg.auto {
-            self.look_at_armour(now);
         }
         let fighting = self.has_target();
         // At a counter every cast waits, urgent or not, for the reason
@@ -656,7 +596,7 @@ impl Client {
         for want in wants {
             let left = match want.target {
                 Target::Me => self.category_left(want.category, want.power),
-                Target::Item(g) => self.item_buff_left(g, want.category, want.power, now),
+                Target::Item(g) => self.item_buff_left(g, want.category, now),
             };
             if left.is_some_and(|l| l > top_up) {
                 continue;
@@ -684,13 +624,6 @@ impl Client {
     pub(crate) fn buff_down(&self, now: Instant) -> Option<String> {
         if !self.has_buff_clock() {
             return Some("every buff (the server's clock not in yet)".into());
-        }
-        // Item buffs read as up while the worn pieces' answers are on their way: not yet known.
-        let items = || {
-            (self.auto_buffs().iter()).any(|w| matches!(w.target, crate::buffs::Target::Item(_)))
-        };
-        if self.is_armour_answering(now) && items() {
-            return Some("the item buffs (the worn pieces not yet answered)".into());
         }
         let (spell, _, _, name, _) = self.due_buff(0.0, now)?;
         let no_caster = matches!(self.can_cast(spell), crate::magic::CastCheck::NoCaster);
@@ -820,7 +753,7 @@ impl Client {
         for want in wants {
             let left = match want.target {
                 Target::Me => self.category_left(want.category, want.power),
-                Target::Item(g) => self.item_buff_left(g, want.category, want.power, now),
+                Target::Item(g) => self.item_buff_left(g, want.category, now),
             };
             offer(left, want.spell, want.target, want.category);
         }
