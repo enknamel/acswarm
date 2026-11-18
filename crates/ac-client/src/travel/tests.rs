@@ -1,4 +1,5 @@
 use super::*;
+use ac_world::trip;
 
 /// A journey's goal: `place` to within [`ARRIVE`].
 fn within_reach(place: Place) -> Goal {
