@@ -101,6 +101,7 @@ impl Client {
         }
         tracing::info!("travel: step {}: {why}; flown", self.travel.step);
         self.travel.state.flown = true;
+        self.forget_foot_refusals();
         true
     }
 
@@ -117,15 +118,19 @@ impl Client {
             self.travel.step
         );
         self.travel.state.flown = true;
-        // The walk refused on foot is flown now: its refusal no longer stands, as `fly_journey`'s
-        // (Kivik Lir's Odd Looking Vine refused at once after its stretch was flown).
+        self.forget_foot_refusals();
+        true
+    }
+
+    /// The walk refused on foot is flown now: its refusal no longer stands, as `fly_journey`'s
+    /// (Kivik Lir's Odd Looking Vine; Hizk Ri's Guardian past the Pillar, refused 19 ms on).
+    fn forget_foot_refusals(&mut self) {
         if let Some(owner) = self.travel.owner {
             self.forget_refusals(owner);
             if !matches!(owner, Owner::Step(_)) {
                 self.forget_refusals(Owner::Journey);
             }
         }
-        true
     }
 
     /// A walk step, or the walk to an NPC that opens the way, with no way on foot (`why`), not to

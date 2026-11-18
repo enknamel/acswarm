@@ -2850,3 +2850,50 @@ fn an_npc_step_on_a_flown_journey_is_flown_to_not_walked_over_the_terrain() {
     assert_eq!(goal, Some(mouth), "not flown to the Pillar");
     assert!(c.travel.trip.is_some(), "the journey refused");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_step_flown_past_a_hop_forgets_its_walks_refusal_on_foot() {
+    // Through Hizk Ri's Pillar on a flown journey, the walk to the Guardian 24 m down was refused
+    // (Planner(Apart)) and the step flown; the walk's kept refusal answered 19 ms on, and the
+    // journey was refused.
+    let mut c = crate::testkit::standing_at(0x5C4C_039E, Vec3::new(70.0, 0.0, 0.01));
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    c.world.stats.level = 121;
+    let mouth = Place {
+        at: ac_world::landblock_origin(0x5C4C_0112) + Vec3::new(135.04, -120.0, -53.99),
+        cell: 0x5C4C_0112,
+    };
+    let exit = Place {
+        at: ac_world::landblock_origin(0x5C4F_0605) + Vec3::new(70.0, -73.04, 0.0),
+        cell: 0x5C4F_0605,
+    };
+    let step = Step::Npc {
+        npc: 27952,
+        name: "Guardian".into(),
+        item: None,
+        portal: None,
+        secs: 0.0,
+        first: Vec::new(),
+        mouth,
+        exit,
+    };
+    let trip = Trip {
+        steps: vec![step, Step::Walk(exit)],
+        seconds: 60.0,
+    };
+    let goal = within_reach(exit);
+    crate::testkit::set_out_on(&mut c, trip, goal);
+    c.flown_to_a_hop(goal);
+    let me = c.my_position().unwrap();
+    let owner = c.travel.owner.expect("the journey's owner");
+    let to = Goal::At {
+        place: mouth,
+        within: 1.5,
+    };
+    c.refuse(owner, to, me, mouth.at, "no way there: Planner(Apart)");
+    c.refuse_step("no way there: Planner(Apart)");
+    assert!(c.is_journey_flown(), "the step was not flown");
+    assert!(c.refusals.is_empty(), "the walk's refusal still stands");
+    assert!(c.travel.trip.is_some(), "the journey refused");
+}
