@@ -88,7 +88,7 @@ impl Client {
         }
         if first && me.distance(step.mouth.at) > crate::visit::REACH {
             if !self.is_in_region(step.mouth) {
-                return self.overland_goal(step.mouth.at.truncate());
+                return self.far_goal(step.mouth, NPC_STOP);
             }
             return Some(Goal::At {
                 place: step.mouth,
@@ -217,7 +217,7 @@ impl Client {
         let &(wcid, place) = step.first.iter().find(|(w, _)| !used.contains(w))?;
         if me.distance(place.at) > FIRST_REACH {
             if !self.is_in_region(place) {
-                return Some(self.overland_goal(place.at.truncate()));
+                return Some(self.far_goal(place, NPC_STOP));
             }
             return Some(Some(Goal::At {
                 place,

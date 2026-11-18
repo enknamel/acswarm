@@ -1286,13 +1286,16 @@ impl Client {
             };
             return Some(Goal::At { place, within });
         }
+        self.far_goal(end, ARRIVE)
+    }
+
+    /// Toward `place` past the region: straight there on a flown journey, else the terrain
+    /// corridor's stretch (none into the Hizk Ri Pillar's crater: an NPC step flown, refused).
+    pub(super) fn far_goal(&mut self, place: Place, within: f32) -> Option<Goal> {
         if self.is_journey_flown() {
-            return Some(Goal::At {
-                place: end,
-                within: ARRIVE,
-            });
+            return Some(Goal::At { place, within });
         }
-        self.overland_goal(end.at.truncate())
+        self.overland_goal(place.at.truncate())
     }
 
     /// The recall step, standing still: the cast sent once the character has settled, again when

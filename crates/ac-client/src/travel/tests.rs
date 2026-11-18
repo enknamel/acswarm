@@ -2813,3 +2813,40 @@ fn hizk_ris_temple_is_planned_on_through_the_strange_device_and_guardian() {
         "the device after its Eyes, then the sewer's Guardian"
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_npc_step_on_a_flown_journey_is_flown_to_not_walked_over_the_terrain() {
+    // Blargerton, landed by Primary Portal Recall 800 m off Hizk Ri's Pillar: the step was flown,
+    // then its walk planned over the terrain again (no corridor into the crater) and refused.
+    let mut c = crate::testkit::standing_at(0x2E43_000C, Vec3::new(33.0, 80.0, 7.5));
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    c.world.stats.level = 121;
+    let mouth = Place {
+        at: ac_world::landblock_origin(0x2A3F_010A) + Vec3::new(108.0, 27.0, -11.99),
+        cell: 0x2A3F_010A,
+    };
+    let exit = Place {
+        at: ac_world::landblock_origin(0x5C4C_039E) + Vec3::new(70.0, 0.0, 0.0),
+        cell: 0x5C4C_039E,
+    };
+    let step = Step::Npc {
+        npc: 27963,
+        name: "Pillar".into(),
+        item: Some(27926),
+        portal: None,
+        secs: 7.0,
+        first: Vec::new(),
+        mouth,
+        exit,
+    };
+    let trip = Trip {
+        steps: vec![step, Step::Walk(exit)],
+        seconds: 60.0,
+    };
+    crate::testkit::set_out_on(&mut c, trip, within_reach(exit));
+    c.travel.state.flown = true;
+    let goal = c.step_goal(Instant::now()).and_then(Goal::place);
+    assert_eq!(goal, Some(mouth), "not flown to the Pillar");
+    assert!(c.travel.trip.is_some(), "the journey refused");
+}
