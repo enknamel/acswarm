@@ -267,8 +267,9 @@ impl Client {
         use_radius.unwrap_or(DEFAULT_USE_RADIUS) + me + it
     }
 
-    /// The walk into `guid`'s use reach, landed, before it is used; `None` stood there, on the
-    /// floor: the server walks a body no further when it is flying (Xi Ru's Eyes, live).
+    /// The walk into `guid`'s use reach before it is used; `None` there, flying or not: the server
+    /// walks a flying body no further (Xi Ru's Eyes, live), and one landed in reach of an Eye up a
+    /// wall dropped out of it before the use went out (Hizk Ri's, live).
     pub(crate) fn approach_use(&mut self, guid: u32) -> Option<Goal> {
         let o = self.world.objects.get(&guid)?;
         let (at, cell) = (o.world_pos()?, o.position.as_ref()?.cell);
@@ -279,9 +280,6 @@ impl Client {
                 place: Place { at, cell },
                 within: reach * 0.8,
             });
-        }
-        if self.noclip() && self.set_noclip(false) {
-            tracing::info!("travel: landing to use {guid:#010x}");
         }
         None
     }

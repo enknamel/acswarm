@@ -505,8 +505,8 @@ impl Client {
                 .say(Doing::Looting, format!("looking for {label}"));
             return Some(true);
         };
-        // An event's starter is used stood in its reach and landed, as a journey's NPC step's
-        // objects are: the server walks a flying body no further (Xi Ru's Eyes, live).
+        // An event's starter is used stood in its reach, as a journey's NPC step's objects are: the
+        // server walks a flying body no further (Xi Ru's Eyes, live).
         let starts =
             matches!(line.step, PursuitStep::AskFor { source, .. } if source.kind == Yield::Start);
         if let Some(crate::Goal::At { place, within }) =

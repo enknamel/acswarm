@@ -2897,3 +2897,41 @@ fn a_step_flown_past_a_hop_forgets_its_walks_refusal_on_foot() {
     assert!(c.refusals.is_empty(), "the walk's refusal still stands");
     assert!(c.travel.trip.is_some(), "the journey refused");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_eye_flown_up_to_is_used_in_the_air_not_landed_first() {
+    // Hizk Ri's four Eyes, some up the walls: flown into reach, the body landed first and dropped
+    // out of reach before the use went out; the server did nothing and the Strange Device stayed
+    // silent. Used flying, by hand, each took.
+    let mut c = crate::testkit::standing_at(0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
+    c.world.player_guid = Some(crate::testkit::ME);
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    let me = c.my_position().unwrap();
+    let spot = me + Vec3::new(1.0, 0.0, 0.0);
+    let mut eye = crate::testkit::creature(0x7000_0001, "Eye of the Watcher");
+    eye.weenie_class_id = 27941;
+    eye.use_radius = Some(1.0);
+    eye.position = crate::testkit::placed(0xA9B4_0019, spot);
+    c.world.objects.insert(eye.guid, eye);
+    let mut device = crate::testkit::creature(0x7000_0003, "Strange Device");
+    device.weenie_class_id = 27936;
+    device.position = crate::testkit::placed(0xA9B4_0019, me + Vec3::new(0.0, 10.0, 0.0));
+    c.world.objects.insert(device.guid, device);
+    let step = Step::Npc {
+        npc: 27936,
+        name: "Strange Device".into(),
+        item: None,
+        portal: None,
+        secs: 0.0,
+        first: vec![(27941, c.place_at(spot))],
+        mouth: c.place_at(me + Vec3::new(0.0, 10.0, 0.0)),
+        exit: c.place_at(me),
+    };
+    assert!(c.set_noclip(true), "flying");
+    let _ = c.travel_npc_wait(&step, Instant::now());
+    assert_eq!(c.travel.state.firsts_used, [27941], "not used");
+    assert!(c.noclip(), "landed to use it");
+}
