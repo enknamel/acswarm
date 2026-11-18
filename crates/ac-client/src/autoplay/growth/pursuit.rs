@@ -1363,7 +1363,18 @@ impl Client {
                     self.hold_pursuit(&line.id, why, now);
                     return Some(false);
                 }
-                if let Some(gem) = self.gem_way(&every, &quests) {
+                let gem = match self.gem_way(&every, &quests) {
+                    gem_way::GemWay::Found(gem) => Some(gem),
+                    gem_way::GemWay::Nothing => None,
+                    // Stood still meanwhile, not passed over: the onward plans go on next board.
+                    gem_way::GemWay::Working => {
+                        let why = format!("for {}: working out a way to {creature}", line.title);
+                        self.autoplay.say(Doing::Traveling, why);
+                        self.quest_board_at = None;
+                        return Some(true);
+                    }
+                };
+                if let Some(gem) = gem {
                     let why = format!(
                         "for {}: {} first, to reach {creature}",
                         line.title, gem.name

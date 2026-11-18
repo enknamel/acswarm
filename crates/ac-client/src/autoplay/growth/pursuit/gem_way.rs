@@ -17,6 +17,35 @@ use crate::Client;
 
 /// How long an onward plan from a gem's exit is kept (guess): the map does not change.
 const ONWARD_KEEP: std::time::Duration = std::time::Duration::from_secs(600);
+/// Onward plans made a call, the rest on the next: 300 at once froze the window 7.6 s (Hizk Ri,
+/// live); 6-24 ms each (release, measured), so a frame waits at most about 100 ms.
+pub(crate) const ONWARD_PLANS: u32 = 4;
+
+#[cfg(test)]
+thread_local! {
+    /// The onward plans a call in this test thread: unbounded unless a test asks for
+    /// [`ONWARD_PLANS`], so a test stepping a pursuit has its gem in one board.
+    pub(crate) static ONWARD_BUDGET: std::cell::Cell<u32> = const { std::cell::Cell::new(u32::MAX) };
+}
+
+/// The onward plans a call may make.
+fn onward_budget() -> u32 {
+    #[cfg(test)]
+    return ONWARD_BUDGET.with(std::cell::Cell::get);
+    #[cfg(not(test))]
+    ONWARD_PLANS
+}
+
+/// What [`Client::gem_way`] found.
+#[derive(Debug, PartialEq)]
+pub(crate) enum GemWay {
+    /// This item opens the way, had first.
+    Found(GemWanted),
+    /// None does.
+    Nothing,
+    /// Its onward plans are not all made yet: asked again, it goes on.
+    Working,
+}
 
 /// The gem `quest`'s pursuit has first, since only its exit leads on to the ground.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,12 +62,12 @@ impl Client {
     /// of `grounds` and that something gives: one a shop this character reaches sells first, then
     /// one hunted or fetched, each the one landing nearest in time; `None` when none does. An NPC
     /// way's time counts the journey to its NPC too.
-    pub(super) fn gem_way(
-        &mut self,
-        grounds: &[(u32, Place)],
-        quests: &[String],
-    ) -> Option<GemWanted> {
-        let here = self.my_position()?.truncate();
+    pub(super) fn gem_way(&mut self, grounds: &[(u32, Place)], quests: &[String]) -> GemWay {
+        let Some(here) = self.my_position().map(|p| p.truncate()) else {
+            return GemWay::Nothing;
+        };
+        let mut fresh = 0;
+        let mut unplanned = false;
         // The onward plans walk between buildings (`trip::shut_in`) before any journey is planned.
         self.tell_building_cells();
         let level = self.world.stats.level.max(1) as u32;
@@ -81,6 +110,14 @@ impl Client {
             if best.is_some() {
                 break;
             }
+            // The onward ways, sifted once a pass: sifted per way, every shop and source was read
+            // for every NPC way's item, and the board froze the window 7.6 s (Hizk Ri, live).
+            let open: Vec<&ac_world::portals::NpcWay> = all
+                .iter()
+                .filter(|w| w.item.is_none_or(|i| chained && can_be_had(i)))
+                .filter(|w| w.usable_by(level, quests))
+                .filter(|w| !self.is_npc_way_refused(w.npc))
+                .collect();
             // The cheap checks and the onward plan come before the journey to an NPC: planned for
             // every NPC way first, a quest board took 15 s and froze the window.
             for (wcid, name, exit, npc) in ways.iter().cloned() {
@@ -102,18 +139,19 @@ impl Client {
                 let prefs: Prefs = self.travel_prefs().in_dungeon(exit.is_indoors());
                 let onward = ac_world::trip::Ways {
                     portals: Vec::new(),
-                    npcs: all
-                        .iter()
-                        .filter(|w| w.item.is_none_or(|i| chained && i != wcid && can_be_had(i)))
-                        .filter(|w| w.usable_by(level, quests))
-                        .filter(|w| !self.is_npc_way_refused(w.npc))
-                        .cloned()
+                    npcs: (open.iter())
+                        .filter(|w| w.item != Some(wcid))
+                        .map(|w| (*w).clone())
                         .collect(),
                 };
-                let on = goals
-                    .iter()
-                    .filter_map(|goal| self.onward_seconds(exit, *goal, quests, prefs, &onward))
-                    .min_by(f32::total_cmp);
+                let mut on: Option<f32> = None;
+                for goal in &goals {
+                    match self.onward_seconds(exit, *goal, quests, prefs, &onward, &mut fresh) {
+                        Some(Some(s)) => on = Some(on.map_or(s, |o: f32| o.min(s))),
+                        Some(None) => {}
+                        None => unplanned = true,
+                    }
+                }
                 let Some(on) = on else {
                     continue;
                 };
@@ -161,11 +199,16 @@ impl Client {
                 best = Some((key, wanted));
             }
         }
-        best.map(|(_, g)| g)
+        match best {
+            _ if unplanned => GemWay::Working,
+            Some((_, g)) => GemWay::Found(g),
+            None => GemWay::Nothing,
+        }
     }
 
-    /// Seconds from `exit` to `goal` by walking and `onward`, kept [`ONWARD_KEEP`] for the same
-    /// level, flags, preferences and NPC ways.
+    /// Seconds from `exit` to `goal` by walking and `onward` (`Some(None)`: no way), kept
+    /// [`ONWARD_KEEP`] for the same level, flags, preferences and NPC ways; `None` when not kept
+    /// and `fresh` plans have been made, [`ONWARD_PLANS`] a call.
     fn onward_seconds(
         &mut self,
         exit: Place,
@@ -173,7 +216,8 @@ impl Client {
         quests: &[String],
         prefs: Prefs,
         onward: &ac_world::trip::Ways,
-    ) -> Option<f32> {
+        fresh: &mut u32,
+    ) -> Option<Option<f32>> {
         use std::hash::{Hash, Hasher};
         let level = self.world.stats.level.max(1) as u32;
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -187,9 +231,13 @@ impl Client {
         let memo = &mut self.autoplay.growth.onward_memo;
         if let Some((secs, at)) = memo.get(&key) {
             if now.saturating_duration_since(*at) < ONWARD_KEEP {
-                return *secs;
+                return Some(*secs);
             }
         }
+        if *fresh >= onward_budget() {
+            return None;
+        }
+        *fresh += 1;
         let secs = ac_world::trip::plan_with_ways(
             exit,
             goal,
@@ -206,7 +254,7 @@ impl Client {
         let memo = &mut self.autoplay.growth.onward_memo;
         memo.retain(|_, (_, at)| now.saturating_duration_since(*at) < ONWARD_KEEP);
         memo.insert(key, (secs, now));
-        secs
+        Some(secs)
     }
 
     /// The weenie classes of the gems the pursuit wants, had or not.

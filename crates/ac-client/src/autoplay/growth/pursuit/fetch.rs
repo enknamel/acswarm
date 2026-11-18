@@ -866,13 +866,23 @@ impl Client {
         // flag first; else a gem's exit (the Mistress' Chest on Ithaenc's island); else an event.
         let quests = self.travel.quests_done.clone();
         let place = [(goal.cell >> 16, goal)];
-        let first = if let Some(flag) = self.flag_way(&place, &quests) {
+        use super::gem_way::GemWay;
+        let flag = self.flag_way(&place, &quests);
+        let gem = match flag {
+            Some(_) => GemWay::Nothing,
+            None => self.gem_way(&place, &quests),
+        };
+        let first = if let Some(flag) = flag {
             self.autoplay.growth.want_flag(id, flag.clone());
             format!("the {flag} flag")
-        } else if let Some(gem) = self.gem_way(&place, &quests) {
+        } else if let GemWay::Found(gem) = gem {
             let name = gem.name.clone();
             self.autoplay.growth.want_gem(id, gem);
             name
+        } else if gem == GemWay::Working {
+            // Its onward plans go on next board: wanted, nothing yet.
+            self.quest_board_at = None;
+            return true;
         } else if let Some(e) = self.event_way(&place, &quests, now) {
             self.autoplay.growth.want_event(id, e.clone());
             format!("the {e} event")

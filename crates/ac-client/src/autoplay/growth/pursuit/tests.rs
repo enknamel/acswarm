@@ -1918,6 +1918,19 @@ fn an_npc_is_not_asked_for_an_item_with_no_room_in_the_pack_for_it() {
     );
 }
 
+/// [`Client::gem_way`] asked until its onward plans are all made, as boards in turn ask it.
+fn gem_way_done(c: &mut Client, grounds: &[(u32, Place)]) -> Option<super::gem_way::GemWanted> {
+    use super::gem_way::GemWay;
+    for _ in 0..200 {
+        match c.gem_way(grounds, &[]) {
+            GemWay::Found(g) => return Some(g),
+            GemWay::Nothing => return None,
+            GemWay::Working => {}
+        }
+    }
+    panic!("gem_way still working after 200 asks");
+}
+
 /// A level 58 mage in Holtburg's field, named and with a profile of its own, pursuing `quest`.
 fn mage_pursuing(quest: &str, profile: &str) -> Client {
     let holtburg = 0xA9B4_0011;
@@ -2748,12 +2761,12 @@ fn a_gem_whose_pickup_stamp_waits_is_not_wanted_as_a_way() {
         })
         .expect("the Adjanite Gem");
     let goal = [(landing.cell >> 16, landing)];
-    let gem = c.gem_way(&goal, &[]);
+    let gem = gem_way_done(&mut c, &goal);
     assert_eq!(gem.map(|g| g.wcid), Some(adjanite));
     let limit = ac_world::quests::pickup_limit(adjanite).expect("its pickup stamp");
     c.quest_log
         .note_wait(limit.stamp, crate::holdings::unix_now() + 21_000);
-    let other = c.gem_way(&goal, &[]);
+    let other = gem_way_done(&mut c, &goal);
     assert!(
         other.as_ref().is_none_or(|g| g.wcid != adjanite),
         "{other:?}"
@@ -4649,7 +4662,7 @@ fn a_crystal_reached_only_by_a_teleport_gem_has_the_gem_wanted_first() {
         at: ac_world::landblock_origin(0x02DF_0000) + glam::Vec3::new(131.8, -60.0, -48.0),
         cell: 0x02DF_028E,
     };
-    let gem = c.gem_way(&[(0x02DF, crystal)], &[]);
+    let gem = gem_way_done(&mut c, &[(0x02DF, crystal)]);
     assert_eq!(gem.map(|g| g.wcid), Some(8115), "the Caulnalain Portal Gem");
     let made =
         ac_world::quests::sources_of(&ac_world::quests::Want::Item(8115)).any(|s| s.wcid == 8016);
@@ -4664,7 +4677,13 @@ fn a_wanted_gems_key_is_kept() {
     let mut c = mage_pursuing("give:8111:28324", "chained-quests");
     let now = std::time::Instant::now();
     again(&mut c, now);
-    let _ = c.grow_hunt(now, &crate::autoplay::growth::Growth::default());
+    // Its onward plans made a few a call, as boards in turn would.
+    for _ in 0..200 {
+        let _ = c.grow_hunt(now, &crate::autoplay::growth::Growth::default());
+        if !c.autoplay.growth.pursuit_gems.is_empty() {
+            break;
+        }
+    }
     let gems: Vec<u32> = c
         .autoplay
         .growth
@@ -4999,7 +5018,7 @@ fn the_water_skins_have_qin_xikits_crown_wanted_first() {
         at: ac_world::landblock_origin(0x0160_0000) + glam::Vec3::new(16.52, -113.22, -11.9),
         cell: 0x0160_0120,
     };
-    let gem = c.gem_way(&[(0x0160, skins)], &[]);
+    let gem = gem_way_done(&mut c, &[(0x0160, skins)]);
     assert_eq!(gem.map(|g| g.wcid), Some(29591), "Qin Xikit's Crown");
 }
 
@@ -5830,7 +5849,16 @@ fn hizk_ris_plate_is_wanted_first_then_the_phial_past_it() {
         cell: 0x5C4F_077B,
     };
     let grounds = [(0x5F51, zixki)];
-    let wanted = |c: &mut Client| c.gem_way(&grounds, &[]).map(|g| g.wcid);
+    // Hundreds of onward plans: made a few a board, the first ask says it is working.
+    let budget = &super::gem_way::ONWARD_BUDGET;
+    budget.with(|b| b.set(super::gem_way::ONWARD_PLANS));
+    let first = c.gem_way(&grounds, &[]);
+    assert_eq!(
+        first,
+        super::gem_way::GemWay::Working,
+        "planned all at once"
+    );
+    let wanted = |c: &mut Client| gem_way_done(c, &grounds).map(|g| g.wcid);
     assert_eq!(wanted(&mut c), Some(27926), "the plate first");
     in_the_pack(&mut c, 0x8000_0700, 27926, "A Carved Plate", 1);
     assert!(
@@ -5876,7 +5904,12 @@ fn hizk_ris_plate_landing_lifts_the_pass_over_and_the_phial_is_wanted_next_the_p
         "still passed over: {:?}",
         c.autoplay.growth.pursuit_held
     );
-    c.grow_pursuit(now);
+    for _ in 0..200 {
+        c.grow_pursuit(now);
+        if c.autoplay.growth.pursuit_gems.len() > 1 || !c.autoplay.growth.pursuit_held.is_empty() {
+            break;
+        }
+    }
     assert!(
         c.autoplay.growth.pursuit_held.is_empty(),
         "passed over: {:?}",
@@ -5925,7 +5958,8 @@ fn a_philter_copy_with_no_way_to_it_leaves_the_others_to_try_not_the_whole_sourc
         gem(27923, "A Phial of Bloody Tears", false),
     );
     let mut cells = Vec::new();
-    for _ in 0..4 {
+    // A few onward plans a board: each spot is worked at for a while before it is dropped.
+    for _ in 0..200 {
         let PursuitStep::PickUp {
             wcid: 27915, at, ..
         } = settled(&mut c, now)
@@ -5938,6 +5972,7 @@ fn a_philter_copy_with_no_way_to_it_leaves_the_others_to_try_not_the_whole_sourc
             break;
         }
     }
+    cells.dedup();
     assert_eq!(cells.last(), Some(&0x5C4F), "tried {cells:x?}");
     assert!(c.traveling(), "set off for none: {cells:x?}");
     assert!(
