@@ -340,6 +340,9 @@ impl ItemStats {
         if self.shield > 0 {
             out.push(format!("Shield {}", self.shield));
         }
+        if let Some((label, slots)) = slot_line(self.valid_locations) {
+            out.push(format!("{label}: {slots}"));
+        }
         if !self.spells.is_empty() {
             out.push(format!("Spells: {}", self.spells.join(", ")));
         }
@@ -594,6 +597,63 @@ pub mod slot {
     pub const LOWER_LEGS: u32 = LOWER_LEG_WEAR | LOWER_LEG_ARMOR;
     pub const ARMS: u32 = UPPER_ARMS | LOWER_ARMS;
     pub const LEGS: u32 = UPPER_LEGS | LOWER_LEGS;
+}
+
+/// Slot names in body order, each with the `valid_locations` bits that put an item there
+/// (EquipMask.cs:12-42); either wrist or finger, and any sigil, are named once.
+const SLOT_NAMES: [(&str, u32); 20] = [
+    ("Head", slot::HEAD),
+    ("Chest", slot::CHEST),
+    ("Abdomen", slot::ABDOMEN),
+    ("Upper arms", slot::UPPER_ARMS),
+    ("Lower arms", slot::LOWER_ARMS),
+    ("Hands", slot::HANDS),
+    ("Upper legs", slot::UPPER_LEGS),
+    ("Lower legs", slot::LOWER_LEGS),
+    ("Feet", slot::FEET),
+    ("Neck", slot::NECK),
+    ("Wrist", slot::WRIST),
+    ("Finger", slot::FINGER),
+    ("Trinket", slot::TRINKET),
+    ("Cloak", slot::CLOAK),
+    ("Aetheria", slot::SIGIL),
+    ("Melee weapon", ac_world::equip::MELEE_WEAPON),
+    ("Missile weapon", ac_world::equip::MISSILE_WEAPON),
+    ("Two-handed weapon", ac_world::equip::TWO_HANDED),
+    ("Caster", ac_world::equip::HELD),
+    ("Shield", ac_world::equip::SHIELD),
+];
+
+/// The under-layer bits of the torso and limbs (EquipMask.cs:13-19): shirts and trousers.
+const UNDER_LAYER: u32 = slot::CHEST_WEAR
+    | slot::ABDOMEN_WEAR
+    | slot::UPPER_ARM_WEAR
+    | slot::LOWER_ARM_WEAR
+    | slot::UPPER_LEG_WEAR
+    | slot::LOWER_LEG_WEAR;
+
+/// The slots `valid` names, as an appraisal line's (label, value): "Covers" and the body areas
+/// for clothing and armour, else "Slot"; `None` for an item worn nowhere.
+pub fn slot_line(valid: u32) -> Option<(&'static str, String)> {
+    let ammo = (valid & ac_world::equip::MISSILE_AMMO != 0).then_some("Ammunition");
+    let names: Vec<&str> = SLOT_NAMES
+        .iter()
+        .filter(|(_, m)| valid & m != 0)
+        .map(|(n, _)| *n)
+        .chain(ammo)
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
+    let mut value = names.join(", ");
+    if valid & !ac_world::equip::COVERAGE != 0 {
+        return Some(("Slot", value));
+    }
+    // A shirt's chest is not a breastplate's: the two layers are worn together.
+    if valid & !UNDER_LAYER == 0 {
+        value.push_str(" (under clothes)");
+    }
+    Some(("Covers", value))
 }
 
 /// The slot words a query may use (`slot:ring`), with their bits.
@@ -1651,6 +1711,43 @@ mod tests {
             value: 9000,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn the_slots_an_item_takes_are_named_one_or_many() {
+        assert_eq!(
+            slot_line(slot::CHEST_ARMOR),
+            Some(("Covers", "Chest".to_string()))
+        );
+        let coat =
+            slot::CHEST_ARMOR | slot::ABDOMEN_ARMOR | slot::UPPER_ARM_ARMOR | slot::LOWER_ARM_ARMOR;
+        assert_eq!(
+            slot_line(coat),
+            Some((
+                "Covers",
+                "Chest, Abdomen, Upper arms, Lower arms".to_string()
+            ))
+        );
+        let shirt = slot::CHEST_WEAR | slot::UPPER_ARM_WEAR;
+        assert_eq!(
+            slot_line(shirt),
+            Some(("Covers", "Chest, Upper arms (under clothes)".to_string()))
+        );
+        assert_eq!(slot_line(slot::FEET), Some(("Covers", "Feet".to_string())));
+        assert_eq!(
+            slot_line(slot::FINGER),
+            Some(("Slot", "Finger".to_string()))
+        );
+        assert_eq!(
+            slot_line(ac_world::equip::MISSILE_AMMO),
+            Some(("Slot", "Ammunition".to_string()))
+        );
+        assert_eq!(slot_line(0), None);
+        let lines = hauberk(&[]).summary();
+        assert!(
+            lines.contains(&"Covers: Chest, Abdomen, Upper arms".to_string()),
+            "{lines:?}"
+        );
     }
 
     #[test]
