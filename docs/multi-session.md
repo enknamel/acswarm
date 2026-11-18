@@ -314,7 +314,10 @@ same):
 - **slots** from where the item is worn: `slot:ring`, `slot:neck`,
   `slot:bracelet`, `slot:head`, `slot:chest`, `slot:abdomen`, `arms`,
   `hands`, `legs`, `feet`, `trinket`, `cloak`, `sigil`, `melee`,
-  `shield`, `missile`, `ammo`, `wand`, `twohanded`;
+  `shield`, `missile`, `ammo`, `wand`, `twohanded`; `covers:` is the
+  same key, and `upperarm`, `lowerarm`, `upperleg`, `lowerleg` name one
+  part of a limb (`covers:lowerarm shirt`; the Shops window searches
+  every vendor's stock this way);
 - one field: `spell:blood`, `type:armor`, `mat:iron`, `skill:sword`;
   flags `wielded`, `unappraised`;
 - **lists** with `|` mean any of them: `type:armor|jewelry`,

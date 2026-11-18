@@ -53,6 +53,7 @@ fn ware(wcid: u32, name: &str, value: u32) -> ac_world::shops::Ware {
         name: name.into(),
         item_type: ac_world::item_type::SPELL_COMPONENTS,
         value,
+        slots: 0,
     }
 }
 

@@ -29,6 +29,8 @@ pub struct Ware {
     /// The item's base worth. What the vendor charges is this times the
     /// shop's [`Shop::sell_rate`].
     pub value: u32,
+    /// Where it is worn or held (`crate::equip` bits, ValidLocations), 0 for nowhere.
+    pub slots: u32,
 }
 
 /// What stands between a character and a counter.
@@ -172,10 +174,15 @@ const BUYS: &str = include_str!("../data/vendor_buys.csv");
 const GATES: &str = include_str!("../data/gates.csv");
 
 fn rows(text: &str, fields: usize) -> impl Iterator<Item = Vec<&str>> {
+    rows_between(text, fields, fields)
+}
+
+/// The rows with `least` to `most` fields: a file a column was added to reads old and new.
+fn rows_between(text: &str, least: usize, most: usize) -> impl Iterator<Item = Vec<&str>> {
     text.lines()
         .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
         .map(|l| l.split(',').collect::<Vec<&str>>())
-        .filter(move |f| f.len() == fields)
+        .filter(move |f| (least..=most).contains(&f.len()))
 }
 
 fn parse(sells: &str, buys: &str) -> Vec<Shop> {
@@ -232,7 +239,7 @@ fn parse(sells: &str, buys: &str) -> Vec<Shop> {
             shop.gate = Some(gate);
         }
     }
-    for f in rows(sells, 10) {
+    for f in rows_between(sells, 10, 11) {
         let (Some(vendor), Some(cell), Some(wcid)) = (int(f[0]), hex(f[2]), int(f[6])) else {
             continue;
         };
@@ -245,6 +252,7 @@ fn parse(sells: &str, buys: &str) -> Vec<Shop> {
             name: crate::data_name(f[7]),
             item_type,
             value: int(f[9]).unwrap_or(0),
+            slots: f.get(10).and_then(|s| hex(s)).unwrap_or(0),
         });
     }
     shops.into_values().collect()
@@ -732,6 +740,7 @@ mod tests {
             name: "Prismatic Taper".into(),
             item_type: crate::item_type::SPELL_COMPONENTS,
             value: 25,
+            slots: 0,
         };
         let shop = &all()[0];
         assert!(shop.sell_rate >= 1.0, "{} undercuts value", shop.name);
@@ -754,6 +763,21 @@ mod tests {
         assert_eq!(orphan.len(), 1);
         assert!(orphan[0].sells.is_empty());
     }
+
+    #[test]
+    fn a_wares_slots_are_read_and_a_row_without_them_is_worn_nowhere() {
+        let buys = "7,Sam,A9B40019,1.0,2.0,3.0,4,0,1000,0.5,2.0\n";
+        let sells = "7,Sam,A9B40019,1.0,2.0,3.0,130,Shirt,4,15,1E\n\
+                     7,Sam,A9B40019,1.0,2.0,3.0,99,Nail,4,10\n";
+        let v = parse(sells, buys);
+        let slots: Vec<(&str, u32)> = v[0]
+            .sells
+            .iter()
+            .map(|w| (w.name.as_str(), w.slots))
+            .collect();
+        assert_eq!(slots, [("Shirt", 0x1E), ("Nail", 0)]);
+    }
+
     #[test]
     fn a_note_costs_more_than_it_is_worth() {
         // The server charges 1.15 times face however cheap the shop is.
