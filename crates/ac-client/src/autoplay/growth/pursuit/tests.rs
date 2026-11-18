@@ -226,6 +226,7 @@ fn work_in(
         led,
         chains: fake,
         dropped,
+        place_dropped: &|_, _| false,
         unlocked: &|_| false,
         ways: &BTreeMap::new(),
         gem_grounds: &Default::default(),
@@ -4034,6 +4035,7 @@ fn a_flag_a_standing_portal_stamps_is_had_by_going_through_it() {
         led: None,
         chains: &ChainData,
         dropped: &|_| false,
+        place_dropped: &|_, _| false,
         unlocked: &|_| false,
         ways: &BTreeMap::new(),
         gem_grounds: &Default::default(),
@@ -4966,6 +4968,7 @@ fn the_browerk_flag_is_had_from_the_watcher_a_generator_puts_out() {
         led: None,
         chains: &ChainData,
         dropped: &|_| false,
+        place_dropped: &|_, _| false,
         unlocked: &|_| false,
         ways: &BTreeMap::new(),
         gem_grounds: &Default::default(),
@@ -5052,6 +5055,7 @@ fn the_font_event_has_each_valve_used_then_the_font_guardian() {
             led: None,
             chains: &ChainData,
             dropped: &|_| false,
+            place_dropped: &|_, _| false,
             unlocked: &|_| false,
             ways: &BTreeMap::new(),
             gem_grounds: &Default::default(),
@@ -5885,5 +5889,59 @@ fn hizk_ris_plate_landing_lifts_the_pass_over_and_the_phial_is_wanted_next_the_p
         wanted,
         [(27926, true), (27923, false)],
         "the Phial, the plate kept"
+    );
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_philter_copy_with_no_way_to_it_leaves_the_others_to_try_not_the_whole_source() {
+    // From the Caul the nearest of the Philter's three temple copies (5C4D, 5C4E, 5C4F) by
+    // straight distance is a lower band's; no journey reached it, and all three were dropped.
+    let mut c = mage_pursuing("hizkrisarcophagus", "chained-quests");
+    c.world.stats.level = 121;
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    c.world.fellowship = Some(ac_world::Fellowship {
+        name: "acreborn".into(),
+        leader: crate::testkit::ME,
+        ..Default::default()
+    });
+    crate::testkit::stand(&mut c, 0x0905_000E, glam::Vec3::new(36.45, 121.85, 73.8));
+    in_the_pack(&mut c, 0x8000_0700, 27926, "A Carved Plate", 1);
+    let now = Instant::now();
+    c.refresh_quests(now);
+    let gem = |wcid: u32, name: &str, had| super::gem_way::GemWanted {
+        quest: String::new(),
+        wcid,
+        name: name.into(),
+        had,
+    };
+    c.autoplay
+        .growth
+        .want_gem("hizkrisarcophagus", gem(27926, "A Carved Plate", true));
+    c.autoplay.growth.want_gem(
+        "hizkrisarcophagus",
+        gem(27923, "A Phial of Bloody Tears", false),
+    );
+    let mut cells = Vec::new();
+    for _ in 0..4 {
+        let PursuitStep::PickUp {
+            wcid: 27915, at, ..
+        } = settled(&mut c, now)
+        else {
+            panic!("{:?}", c.pursuit[0].step);
+        };
+        cells.push(at.cell >> 16);
+        c.grow_pursuit(now);
+        if c.traveling() {
+            break;
+        }
+    }
+    assert_eq!(cells.last(), Some(&0x5C4F), "tried {cells:x?}");
+    assert!(c.traveling(), "set off for none: {cells:x?}");
+    assert!(
+        c.autoplay.growth.sources_dropped.is_empty(),
+        "the Philter dropped"
     );
 }

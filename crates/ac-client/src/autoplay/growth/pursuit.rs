@@ -301,6 +301,8 @@ pub(crate) struct Ask<'a> {
     pub(crate) chains: &'a dyn Chains,
     /// A source a step at it was refused lately ([`Client::drop_source`]): left out.
     pub(crate) dropped: &'a dyn Fn(&Source) -> bool,
+    /// A source's spot, `(source class, cell)`, with no journey to it lately: another is gone to.
+    pub(crate) place_dropped: &'a dyn Fn(u32, u32) -> bool,
     /// A chest this character unlocked within `fetch::UNLOCKED_FOR`: opened with no key.
     pub(crate) unlocked: &'a dyn Fn(&Source) -> bool,
     /// The portal gem each quest, by id, is had for first: no journey reaches its ground but
@@ -836,6 +838,7 @@ impl Client {
             .retain(|_, (_, at)| now.duration_since(*at) < PURSUIT_RETRY);
         st.unlock_tried.expire(now, UNLOCK_RETRY);
         st.sources_dropped.expire(now, PURSUIT_RETRY);
+        st.places_dropped.expire(now, PURSUIT_RETRY);
         if chained.is_empty() {
             // The last pursued hunt's walk and ground end with it: else its creature is walked to
             // and hunted on after the quest is done (Diamond Scarab 12/10, still off to the golems).
@@ -923,6 +926,10 @@ impl Client {
             .then(|| self.followed_leader().map(|m| m.name.clone()))
             .flatten();
         let dropped = |s: &Source| self.is_source_dropped(s, now);
+        let place_dropped = |source: u32, cell: u32| {
+            let places = &self.autoplay.growth.places_dropped;
+            places.within(&(source, cell), now, PURSUIT_RETRY)
+        };
         // Or its key sent and the answer not yet in: the key leaves the pack before the server says
         // it unlocked, and the board, asked between, went for another key (test:
         // a_chest_whose_key_is_out_is_opened_not_another_key_hunted).
@@ -949,6 +956,7 @@ impl Client {
             led: leader.as_deref(),
             chains: &ChainData,
             dropped: &dropped,
+            place_dropped: &place_dropped,
             unlocked: &unlocked,
             ways: &ways,
             gem_grounds: &gem_grounds,

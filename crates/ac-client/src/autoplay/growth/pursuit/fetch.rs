@@ -186,7 +186,10 @@ impl Ask<'_> {
                     cell: 0,
                 };
                 let combine = (s.kind == Yield::Combine).then_some(here);
-                let Some(at) = s.nearest(me).or(combine) else {
+                // A spot with no journey to it lately is passed for the next: straight distance
+                // between dungeons says nothing (Hizk Ri's Philter, in each band's copy).
+                let open = |p: &Place| !(self.place_dropped)(s.wcid, p.cell);
+                let Some(at) = s.nearest_open(me, open).or(combine) else {
                     continue;
                 };
                 // No way into its dungeon is in the game: no journey could ever end there.
@@ -353,6 +356,28 @@ impl Client {
         self.quest_board_at = None;
     }
 
+    /// Leave `source`'s spot `place`, with no journey to it, out for [`PURSUIT_RETRY`]: true, the
+    /// board worked out again, when another of its spots is left to try.
+    fn drop_place(&mut self, source: u32, place: Place, now: Instant) -> bool {
+        let st = &mut self.autoplay.growth;
+        st.places_dropped.mark((source, place.cell), now);
+        let open = |p: &Place| {
+            !st.places_dropped
+                .within(&(source, p.cell), now, PURSUIT_RETRY)
+        };
+        let mut theirs = ac_world::quests::sources()
+            .iter()
+            .filter(|s| s.wcid == source);
+        if !theirs.any(|s| s.places.iter().any(open)) {
+            return false;
+        }
+        let to = ac_world::quest_chain::place_name(place.cell);
+        tracing::info!("pursuit: source {source}: no way to it in {to}; another of its spots");
+        st.fetching = None;
+        self.quest_board_at = None;
+        true
+    }
+
     /// The working pursuit's walk to what it fetches and its act there, from `grow_pursuit`.
     pub(super) fn grow_fetch(&mut self, line: &PursuitLine, now: Instant) -> Option<bool> {
         let key = fetch_key(&line.step)?;
@@ -464,6 +489,9 @@ impl Client {
                 return Some(true);
             }
             if self.want_way_to((&line.id, &line.title), &label, goal, now) {
+                return Some(false);
+            }
+            if self.drop_place(key.1, place, now) {
                 return Some(false);
             }
             self.drop_source(key, format!("no way to {label}"), now);

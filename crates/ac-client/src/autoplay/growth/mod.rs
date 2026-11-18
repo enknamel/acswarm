@@ -272,6 +272,8 @@ pub struct State {
     pub(crate) pursuit_road: Vec<u32>,
     /// Quest item sources a step at was refused, by wanted item and source class, and since when.
     pub(crate) sources_dropped: Recent<(u32, u32)>,
+    /// A source's spot with no journey to it, `(source class, cell)`: its other spots are tried.
+    pub(crate) places_dropped: Recent<(u32, u32)>,
     /// The pursued fetch's act sent, waiting on its answer.
     pub(crate) fetching: Option<pursuit::Fetching>,
     /// The key class the next unlock uses, and the sends of it so far (`Fetching::tries`).
