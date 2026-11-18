@@ -512,6 +512,10 @@ impl Client {
         if let Some(crate::Goal::At { place, within }) =
             starts.then(|| self.approach_use(guid)).flatten()
         {
+            // In reach, still moving: stopped before the use.
+            if me.distance(place.at) <= within {
+                return Some(true);
+            }
             if self.journey_to(place, within) {
                 self.autoplay.say(
                     Doing::Traveling,

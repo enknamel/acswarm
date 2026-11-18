@@ -267,19 +267,20 @@ impl Client {
         use_radius.unwrap_or(DEFAULT_USE_RADIUS) + me + it
     }
 
-    /// The walk into `guid`'s use reach before it is used; `None` there, flying or not: the server
-    /// walks a flying body no further (Xi Ru's Eyes, live), and one landed in reach of an Eye up a
-    /// wall dropped out of it before the use went out (Hizk Ri's, live).
+    /// The walk into `guid`'s use reach before it is used, then stood still there (a goal already
+    /// reached); `None` stopped, flying or not. The server walks a flying body no further (Xi Ru's
+    /// Eyes), and a use sent the frame the walk arrived went out ahead of the position that stopped
+    /// it, judged from metres back (Player_Move.cs:127): it did nothing (Hizk Ri's Eyes 2-4, live).
     pub(crate) fn approach_use(&mut self, guid: u32) -> Option<Goal> {
         let o = self.world.objects.get(&guid)?;
         let (at, cell) = (o.world_pos()?, o.position.as_ref()?.cell);
         let reach = self.use_reach(guid);
         let me = self.my_position()?;
-        if me.distance(at) > reach {
-            return Some(Goal::At {
-                place: Place { at, cell },
-                within: reach * 0.8,
-            });
+        let place = Place { at, cell };
+        let moving = self.player.as_ref().is_some_and(|p| p.is_moving());
+        if me.distance(at) > reach || moving {
+            let within = if moving { reach } else { reach * 0.8 };
+            return Some(Goal::At { place, within });
         }
         None
     }

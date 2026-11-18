@@ -2900,10 +2900,11 @@ fn a_step_flown_past_a_hop_forgets_its_walks_refusal_on_foot() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
-fn an_eye_flown_up_to_is_used_in_the_air_not_landed_first() {
+fn an_eye_flown_up_to_is_used_in_the_air_once_stopped() {
     // Hizk Ri's four Eyes, some up the walls: flown into reach, the body landed first and dropped
-    // out of reach before the use went out; the server did nothing and the Strange Device stayed
-    // silent. Used flying, by hand, each took.
+    // out of reach; then, flying, each use went out the frame the walk arrived, ahead of the
+    // position that stopped it, and the server did nothing. Stopped and used flying, by hand,
+    // each took.
     let mut c = crate::testkit::standing_at(0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
     c.world.player_guid = Some(crate::testkit::ME);
     c.movement_rules = crate::player::MovementRules::Unrestricted;
@@ -2931,7 +2932,15 @@ fn an_eye_flown_up_to_is_used_in_the_air_not_landed_first() {
         exit: c.place_at(me),
     };
     assert!(c.set_noclip(true), "flying");
-    let _ = c.travel_npc_wait(&step, Instant::now());
+    // Just moved: the server has the body where it last reported, so the use waits a frame.
+    let t0 = Instant::now();
+    let goal = c.travel_npc_wait(&step, t0);
+    assert!(matches!(goal, Some(Goal::At { .. })), "{goal:?}");
+    assert!(c.travel.state.firsts_used.is_empty(), "used while moving");
+    // A still frame, its stop reported: used, flying.
+    let t1 = t0 + Duration::from_millis(50);
+    c.tick_player(crate::player::Input::default(), 0.05, t1);
+    let _ = c.travel_npc_wait(&step, t1);
     assert_eq!(c.travel.state.firsts_used, [27941], "not used");
     assert!(c.noclip(), "landed to use it");
 }
