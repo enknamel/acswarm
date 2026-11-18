@@ -234,7 +234,9 @@ impl Client {
             // Another row's journey elsewhere is no walk to the ground: this one is walked on.
             // A recall still going up carries the body off whatever became of the journey.
             let hopping = self.autoplay.is_hopping(now);
-            let broken_off = self.journey_broken_off() || self.traveling() || hopping;
+            // A way still worked out off the frame is no ground out of reach: it is walked on.
+            let routing = self.trip_planner.routing(now).is_some();
+            let broken_off = self.journey_broken_off() || self.traveling() || hopping || routing;
             // A pursued creature's room in a dungeon is reached at the room, not the way in; a
             // journey there that ended in its dungeon is there, wherever explore has walked since.
             let spawn_room = self.pursued_place(lb).filter(|p| p.is_indoors());

@@ -2660,6 +2660,41 @@ fn an_npc_way_with_no_walk_to_it_is_flown() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
+fn an_npc_step_flown_keeps_its_journey_while_planned() {
+    // In Hizk Ri's Test the walk to the Strange Device had no way on foot: the journey was
+    // cancelled for its flight, and the hunt read no journey while it was planned as no way.
+    let (mut c, step) = by_faladha();
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    c.world.stats.level = 200;
+    c.trip_planner.plan_in_place(false);
+    let Step::Npc { exit, .. } = step.clone() else {
+        unreachable!()
+    };
+    let trip = Trip {
+        steps: vec![step, Step::Walk(exit)],
+        seconds: 60.0,
+    };
+    crate::testkit::set_out_on(&mut c, trip, within_reach(exit));
+    c.refuse_step("no way there: Planner(Unreached)");
+    assert!(c.traveling(), "cancelled for its flight");
+    assert!(c.is_journey_flown(), "the step was not flown");
+    let until = Instant::now() + Duration::from_secs(30);
+    while c.travel.replan_due && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+        c.trip_planner.tick();
+        let did = c.walk_journey(Instant::now());
+        assert!(
+            c.traveling(),
+            "no journey while its flight was planned: {did:?}"
+        );
+    }
+    assert!(c.traveling(), "the flight never set off");
+    assert!(!c.travel.replan_due, "the flight never planned");
+    assert!(c.is_journey_flown(), "set off on foot");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
 fn a_corridor_stretch_with_no_way_on_foot_is_flown() {
     // The walk to the Halls of Metos portal met a stretch end the planner could not reach
     // (Planner(Unreached)), and the corridor was planned round it: 1.5 km became 3.5 km.
