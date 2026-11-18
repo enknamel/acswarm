@@ -216,7 +216,8 @@ impl Client {
     }
 
     /// Mark each wanted gem carried as had, and let one had and gone from the pack go: used. A
-    /// gem come to hand opens ways: every ground passed over for want of one is tried again.
+    /// gem come to hand opens ways: every ground, and its quest, passed over for want of one is
+    /// tried again (the plate landed a packet after its pickup's board passed Hizk Ri over).
     pub(super) fn keep_gem_ways(&mut self) {
         self.recall_gem_ways();
         let carried: Vec<bool> = self
@@ -227,7 +228,7 @@ impl Client {
             .map(|g| self.carried_count(g.wcid) > 0)
             .collect();
         let st = &mut self.autoplay.growth;
-        let mut came = false;
+        let mut came = Vec::new();
         let mut i = 0;
         st.pursuit_gems.retain_mut(|g| {
             let now_carried = carried[i];
@@ -236,12 +237,16 @@ impl Client {
                 tracing::info!("pursuit: {}: {} used", g.quest, g.name);
                 return false;
             }
-            came |= now_carried && !g.had;
+            if now_carried && !g.had {
+                came.push(g.quest.clone());
+            }
             g.had |= now_carried;
             true
         });
-        if came {
+        if !came.is_empty() {
             st.skip.retain(|_| false);
+            st.pursuit_held.retain(|id, _| !came.contains(id));
+            self.quest_board_at = None;
         }
     }
 }
@@ -276,8 +281,8 @@ impl Client {
                 continue;
             };
             let st = &self.autoplay.growth;
-            if r.name != format!("{}: {}", r.quest, gem.name)
-                || st.pursuit_gems.iter().any(|g| g.quest == r.quest)
+            let wanted = |g: &GemWanted| g.quest == r.quest && g.wcid == gem.wcid;
+            if r.name != format!("{}: {}", r.quest, gem.name) || st.pursuit_gems.iter().any(wanted)
             {
                 continue;
             }
@@ -294,9 +299,10 @@ impl Client {
 }
 
 impl State {
-    /// Have `quest`'s pursuit get `gem` first, in place of any gem it wanted before.
+    /// Have `quest`'s pursuit get `gem` first, in place of any gem it wanted and has not had: one
+    /// had stays wanted, kept until its way takes it.
     pub(super) fn want_gem(&mut self, quest: &str, gem: GemWanted) {
-        self.pursuit_gems.retain(|g| g.quest != quest);
+        self.pursuit_gems.retain(|g| g.quest != quest || g.had);
         self.pursuit_gems.push(GemWanted {
             quest: quest.to_string(),
             ..gem

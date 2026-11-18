@@ -1344,9 +1344,10 @@ impl Client {
                 // No way but from a gem's exit: the gem is had first, bought, hunted or fetched
                 // as any wanted item, and the next plan takes it (the Wedding Planner's
                 // invitation to Ithaenc; Captain Ramelle's Copper Ward gem to Corcima Castle).
-                // One gem a quest: the gem's own source out of reach is not looked past again.
+                // One gem not yet had a quest: its own source out of reach is not looked past
+                // again. Had, the next is sought (Hizk Ri's plate, then its Phial).
                 let wanted = self.autoplay.growth.pursuit_gems.iter();
-                if let Some(g) = wanted.clone().find(|g| g.quest == line.id) {
+                if let Some(g) = wanted.clone().find(|g| g.quest == line.id && !g.had) {
                     let why = format!(
                         "no journey reaches any place {creature} is found, {} wanted",
                         g.name

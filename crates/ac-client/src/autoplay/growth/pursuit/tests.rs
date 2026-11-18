@@ -5838,3 +5838,52 @@ fn hizk_ris_plate_is_wanted_first_then_the_phial_past_it() {
     assert!(c.journey_plan(zixki, &[]).is_some(), "then on to Zixki");
     assert_eq!(wanted(&mut c), None, "nothing more");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn hizk_ris_plate_landing_lifts_the_pass_over_and_the_phial_is_wanted_next_the_plate_kept() {
+    // Live: the plate's take went out, the board passed Hizk Ri over with the plate in the air
+    // ("A Carved Plate wanted"), and with it in the pack one gem a quest stopped any next.
+    let mut c = mage_pursuing("hizkrisarcophagus", "chained-quests");
+    c.world.stats.level = 121;
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    // In a fellowship as live: Jrvik's death stamps hizkrifinished on it.
+    c.world.fellowship = Some(ac_world::Fellowship {
+        name: "acreborn".into(),
+        leader: crate::testkit::ME,
+        ..Default::default()
+    });
+    let now = Instant::now();
+    c.refresh_quests(now);
+    let plate = super::gem_way::GemWanted {
+        quest: String::new(),
+        wcid: 27926,
+        name: "A Carved Plate".into(),
+        had: false,
+    };
+    c.autoplay.growth.want_gem("hizkrisarcophagus", plate);
+    c.hold_pursuit("hizkrisarcophagus", "A Carved Plate wanted".into(), now);
+    in_the_pack(&mut c, 0x8000_0700, 27926, "A Carved Plate", 1);
+    settled(&mut c, now);
+    assert!(
+        c.autoplay.growth.pursuit_held.is_empty(),
+        "still passed over: {:?}",
+        c.autoplay.growth.pursuit_held
+    );
+    c.grow_pursuit(now);
+    assert!(
+        c.autoplay.growth.pursuit_held.is_empty(),
+        "passed over: {:?}",
+        c.autoplay.growth.pursuit_held
+    );
+    let wanted: Vec<(u32, bool)> = (c.autoplay.growth.pursuit_gems.iter())
+        .map(|g| (g.wcid, g.had))
+        .collect();
+    assert_eq!(
+        wanted,
+        [(27926, true), (27923, false)],
+        "the Phial, the plate kept"
+    );
+}
