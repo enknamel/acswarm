@@ -865,10 +865,20 @@ impl Client {
         let quests = self.travel.quests_done.clone();
         let place = [(goal.cell >> 16, goal)];
         use super::gem_way::GemWay;
-        let flag = self.flag_way(&place, &quests);
+        // Each planned off the frame (`trip_planner`): while one is, wanted, nothing yet.
+        let Ok(flag) = self.flag_way(&place, &quests) else {
+            return true;
+        };
         let gem = match flag {
             Some(_) => GemWay::Nothing,
             None => self.gem_way(&place, &quests),
+        };
+        let event = match (&flag, &gem) {
+            (None, GemWay::Nothing) => self.event_way(&place, &quests, now),
+            _ => Ok(None),
+        };
+        let Ok(event) = event else {
+            return true;
         };
         let first = if let Some(flag) = flag {
             self.autoplay.growth.want_flag(id, flag.clone());
@@ -880,11 +890,12 @@ impl Client {
         } else if gem == GemWay::Working {
             // Its plans go on next tick: wanted, nothing yet.
             return true;
-        } else if let Some(e) = self.event_way(&place, &quests, now) {
+        } else if let Some(e) = event {
             self.autoplay.growth.want_event(id, e.clone());
             format!("the {e} event")
         } else {
-            return self.want_portal_way((id, title), label, &place, &quests, now);
+            let wanted = self.want_portal_way((id, title), label, &place, &quests, now);
+            return wanted.unwrap_or(true);
         };
         let why = format!("for {title}: {first} first, to reach {label}");
         tracing::info!("pursuit: {id}: {why}");

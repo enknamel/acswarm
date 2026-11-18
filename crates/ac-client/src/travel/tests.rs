@@ -70,6 +70,43 @@ fn a_walk_left_behind_by_a_recall_is_let_go() {
 }
 
 #[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_journey_planned_off_the_frame_is_waited_for_then_set_off_on() {
+    let mut c = crate::testkit::standing_at(0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
+    c.world.player_guid = Some(crate::testkit::ME);
+    c.trip_planner.plan_in_place(false);
+    let me = c.my_position().unwrap();
+    let far = c.place_at(me + Vec3::new(600.0, 300.0, 0.0));
+    let t0 = Instant::now();
+    assert!(
+        c.journey_to(far, 5.0),
+        "a journey being planned is no refusal"
+    );
+    assert!(
+        t0.elapsed() < Duration::from_millis(100),
+        "the frame waited {:?}",
+        t0.elapsed()
+    );
+    assert!(!c.traveling(), "set off before its plan was in");
+    assert!(
+        c.trip_planner.routing(Instant::now()).is_some(),
+        "no routing shown"
+    );
+    let until = Instant::now() + Duration::from_secs(30);
+    while !c.traveling() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+        c.trip_planner.tick();
+        assert!(c.journey_to(far, 5.0), "refused while planned");
+    }
+    assert!(c.traveling(), "never set off once the plan was in");
+    assert_eq!(
+        c.trip_planner.routing(Instant::now()),
+        None,
+        "routing shown once in"
+    );
+}
+
+#[test]
 fn a_building_is_planned_from_the_ground_outside_it() {
     let upstairs = 0xA9B4_011B;
     let local = Vec3::new(152.3, 132.5, 69.0);
@@ -1554,7 +1591,11 @@ fn the_mines_of_despair_are_reached_through_the_portal_in_a_building() {
         to(0x02AB_010A, Vec3::new(0.0, -180.0, -11.995)),
         to(0x0188_010D, Vec3::new(41.1, -95.8, -24.0)),
     ] {
-        let trip = c.plan_trip(goal, false).expect("no trip into the Mines");
+        let trip = c
+            .plan_trip(goal, false)
+            .ok()
+            .flatten()
+            .expect("no trip into the Mines");
         assert!(
             trip.steps
                 .iter()
@@ -2118,7 +2159,7 @@ fn a_walk_refused_after_a_recall_into_a_building_is_not_planned_again() {
         at: ac_world::landblock_origin(0x93CB_0000) + to,
         cell: ac_world::outdoor_cell(0x93CB_0000, to),
     };
-    let trip = c.plan_trip(goal, true).expect("a trip");
+    let trip = c.plan_trip(goal, true).ok().flatten().expect("a trip");
     let landing = trip
         .steps
         .iter()
@@ -2130,7 +2171,7 @@ fn a_walk_refused_after_a_recall_into_a_building_is_not_planned_again() {
         to: c.planning_place(goal),
     };
     c.travel.refused_walks.push(refused);
-    let again = c.plan_trip(goal, true);
+    let again = c.plan_trip(goal, true).ok().flatten();
     let walks_from_landing = again.iter().any(|t| {
         t.steps.windows(2).any(|w| {
             w[0].exit()
@@ -2736,7 +2777,11 @@ fn kivik_lirs_gallery_is_reached_through_the_haven_and_trial_devices() {
         (0x0272_0136, Vec3::new(60.0, -80.0, 0.005)),
     ] {
         let mut c = crate::testkit::standing_in_the_field(120, cell, local);
-        let trip = c.plan_trip(goal, false).expect("no trip to Coglock");
+        let trip = c
+            .plan_trip(goal, false)
+            .ok()
+            .flatten()
+            .expect("no trip to Coglock");
         assert!(trip.seconds < 3_600.0, "{} s", trip.seconds);
         let npcs: Vec<(u32, Vec<u32>, u32)> = trip
             .steps
@@ -2799,7 +2844,11 @@ fn hizk_ris_temple_is_planned_on_through_the_strange_device_and_guardian() {
     };
     let mut c =
         crate::testkit::standing_in_the_field(121, 0x5F4B_05A9, Vec3::new(80.0, -70.0, -5.99));
-    let trip = c.plan_trip(goal, false).expect("no trip on to Zixki");
+    let trip = c
+        .plan_trip(goal, false)
+        .ok()
+        .flatten()
+        .expect("no trip on to Zixki");
     let npcs: Vec<(u32, Vec<u32>)> = trip
         .steps
         .iter()

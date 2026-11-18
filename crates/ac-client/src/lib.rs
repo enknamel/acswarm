@@ -78,6 +78,7 @@ pub mod tally;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
 pub mod travel;
+pub mod trip_planner;
 pub mod visit;
 #[cfg(any(test, feature = "testkit"))]
 pub mod walk_trial;
@@ -254,6 +255,8 @@ pub struct Client {
     pub blows: tally::Blows,
     /// The region planner: graphs built on a thread, planned on from the frame (see `pathfinder`).
     pub pathfinder: pathfinder::Pathfinder,
+    /// The journey planner: plans made on its threads, read from the frame (see `trip_planner`).
+    pub trip_planner: trip_planner::TripPlanner,
     /// The overland route being walked, if any (see `travel`).
     pub travel: travel::Travel,
     /// Going to see someone, and the last use sent by hand (see `visit`).

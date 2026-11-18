@@ -13,28 +13,11 @@ use super::section::buy_line;
 use super::ChainData;
 use crate::items::{NumKey, Op, Term};
 use crate::profile::{Ask, Buy, LootAction, Mine, Rule, QUESTS};
+use crate::trip_planner::TripAsk;
 use crate::Client;
 
 /// How long an onward plan from a gem's exit is kept (guess): the map does not change.
 const ONWARD_KEEP: std::time::Duration = std::time::Duration::from_secs(600);
-/// Onward plans made a call, the rest on the next: 300 at once froze the window 7.6 s (Hizk Ri,
-/// live); 6-24 ms each (release, measured), so a frame waits at most about 100 ms.
-pub(crate) const ONWARD_PLANS: u32 = 4;
-
-#[cfg(test)]
-thread_local! {
-    /// The onward plans a call in this test thread: unbounded unless a test asks for
-    /// [`ONWARD_PLANS`], so a test stepping a pursuit has its gem in one board.
-    pub(crate) static ONWARD_BUDGET: std::cell::Cell<u32> = const { std::cell::Cell::new(u32::MAX) };
-}
-
-/// The onward plans a call may make.
-fn onward_budget() -> u32 {
-    #[cfg(test)]
-    return ONWARD_BUDGET.with(std::cell::Cell::get);
-    #[cfg(not(test))]
-    ONWARD_PLANS
-}
 
 /// What [`Client::gem_way`] found.
 #[derive(Debug, PartialEq)]
@@ -66,7 +49,6 @@ impl Client {
         let Some(here) = self.my_position().map(|p| p.truncate()) else {
             return GemWay::Nothing;
         };
-        let mut fresh = 0;
         let mut unplanned = false;
         // The onward plans walk between buildings (`trip::shut_in`) before any journey is planned.
         self.tell_building_cells();
@@ -150,7 +132,7 @@ impl Client {
                 };
                 let mut on: Option<f32> = None;
                 for goal in &goals {
-                    match self.onward_seconds(exit, *goal, quests, prefs, &onward, &mut fresh) {
+                    match self.onward_seconds(exit, *goal, quests, prefs, &onward) {
                         Some(Some(s)) => on = Some(on.map_or(s, |o: f32| o.min(s))),
                         Some(None) => {}
                         None => unplanned = true,
@@ -169,7 +151,7 @@ impl Client {
                     None => 0.0,
                     Some(npc) => {
                         let flags = Some(super::flag_way::FLAG_SECONDS);
-                        match self.kept_journey(npc, quests, flags, &mut fresh) {
+                        match self.kept_journey(npc, quests, flags) {
                             Some(Some(s)) => s,
                             Some(None) => continue,
                             None => {
@@ -187,7 +169,7 @@ impl Client {
                         at: shop.at,
                         cell: shop.cell,
                     };
-                    match self.kept_journey(counter, quests, None, &mut fresh) {
+                    match self.kept_journey(counter, quests, None) {
                         Some(s) => bought = s.is_some(),
                         None => {
                             unplanned = true;
@@ -222,14 +204,12 @@ impl Client {
     }
 
     /// [`Client::journey_plan_with`]'s seconds to `goal` from this landblock (`Some(None)`: no
-    /// way), kept [`ONWARD_KEEP`]; `None` when not kept and a plan was made this call. One from
-    /// here takes 150-450 ms (sampled live: three a frame, made again every frame, froze it).
+    /// way), kept [`ONWARD_KEEP`]; `None` while it is planned off the frame (`trip_planner`).
     fn kept_journey(
         &mut self,
         goal: Place,
         quests: &[String],
         flags: Option<f32>,
-        fresh: &mut u32,
     ) -> Option<Option<f32>> {
         use std::hash::{Hash, Hasher};
         let level = self.world.stats.level.max(1) as u32;
@@ -261,23 +241,16 @@ impl Client {
                 return Some(*secs);
             }
         }
-        // Alone in its call: it weighs as a whole call's onward plans.
-        let budget = onward_budget();
-        if *fresh > 0 && budget != u32::MAX {
-            return None;
-        }
-        *fresh = fresh.saturating_add(ONWARD_PLANS);
-        let secs = self
-            .journey_plan_with(goal, quests, flags)
-            .map(|t| t.seconds);
+        let trip = self.journey_plan_with(goal, quests, flags).ok()?;
+        let secs = trip.map(|t| t.seconds);
         let memo = &mut self.autoplay.growth.onward_memo;
         memo.insert(key, (secs, now));
         Some(secs)
     }
 
     /// Seconds from `exit` to `goal` by walking and `onward` (`Some(None)`: no way), kept
-    /// [`ONWARD_KEEP`] for the same level, flags, preferences and NPC ways; `None` when not kept
-    /// and `fresh` plans have been made, [`ONWARD_PLANS`] a call.
+    /// [`ONWARD_KEEP`] for the same level, flags, preferences and NPC ways; `None` while it is
+    /// planned off the frame (`trip_planner`).
     fn onward_seconds(
         &mut self,
         exit: Place,
@@ -285,7 +258,6 @@ impl Client {
         quests: &[String],
         prefs: Prefs,
         onward: &ac_world::trip::Ways,
-        fresh: &mut u32,
     ) -> Option<Option<f32>> {
         use std::hash::{Hash, Hasher};
         let level = self.world.stats.level.max(1) as u32;
@@ -303,23 +275,12 @@ impl Client {
                 return Some(*secs);
             }
         }
-        if *fresh >= onward_budget() {
-            return None;
-        }
-        *fresh += 1;
-        let secs = ac_world::trip::plan_with_ways(
-            exit,
-            goal,
-            level,
-            quests,
-            &[],
-            &[],
-            &[],
-            &[],
-            prefs,
-            onward,
-        )
-        .map(|t| t.seconds);
+        let prefs = [prefs];
+        let ask = TripAsk {
+            ways: onward,
+            ..TripAsk::bare(exit, goal, level, quests, &prefs)
+        };
+        let secs = self.trip_planner.ask(&ask).ok()?.map(|t| t.seconds);
         let memo = &mut self.autoplay.growth.onward_memo;
         memo.retain(|_, (_, at)| now.saturating_duration_since(*at) < ONWARD_KEEP);
         memo.insert(key, (secs, now));

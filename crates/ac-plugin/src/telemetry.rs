@@ -175,6 +175,8 @@ fn sample(client: &Client) -> Value {
         "foe": client.foe_place().map(|(name, cell, at)| json!([name, format!("{cell:08X}"), at.to_array()])),
         "walk": walk,
         "trip": client.travel_progress(),
+        // Journeys being planned off the frame and for how long: [plans, s].
+        "routing": client.trip_planner.routing(Instant::now()).map(|r| json!([r.plans, r.for_secs.round()])),
         "wield": wield,
         // Totals this session: dealt, points dealt, taken, points taken, our misses, our evades.
         "blows": [b.dealt, b.dealt_points, b.taken, b.taken_points, b.missed, b.evaded],

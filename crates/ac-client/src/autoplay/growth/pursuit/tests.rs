@@ -798,7 +798,10 @@ fn a_kill_task_is_hunted_on_the_ground_reached_soonest_not_the_one_with_most_spa
         .into_iter()
         .filter_map(|(lb, at)| {
             let there = c.pursued_pace(lb)?.pace.soonest();
-            c.journey_plan(at, &quests).map(|t| (t.seconds + there, lb))
+            c.journey_plan(at, &quests)
+                .ok()
+                .flatten()
+                .map(|t| (t.seconds + there, lb))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, lb)| lb);
@@ -1922,14 +1925,25 @@ fn an_npc_is_not_asked_for_an_item_with_no_room_in_the_pack_for_it() {
 /// [`Client::gem_way`] asked until its onward plans are all made, as boards in turn ask it.
 fn gem_way_done(c: &mut Client, grounds: &[(u32, Place)]) -> Option<super::gem_way::GemWanted> {
     use super::gem_way::GemWay;
-    for _ in 0..200 {
+    for _ in 0..6000 {
         match c.gem_way(grounds, &[]) {
             GemWay::Found(g) => return Some(g),
             GemWay::Nothing => return None,
-            GemWay::Working => {}
+            GemWay::Working => std::thread::sleep(Duration::from_millis(10)),
         }
     }
-    panic!("gem_way still working after 200 asks");
+    panic!("gem_way still working after 60 s");
+}
+
+/// The journey from here to `at`, asked until the planner threads answer (60 s at most).
+fn planned(c: &mut Client, at: Place) -> Option<ac_world::trip::Trip> {
+    for _ in 0..6000 {
+        if let Ok(trip) = c.journey_plan(at, &[]) {
+            return trip;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the journey to {at:?} still planned after 60 s");
 }
 
 /// A level 58 mage in Holtburg's field, named and with a profile of its own, pursuing `quest`.
@@ -2032,7 +2046,9 @@ fn recall_the_sanctuary_is_had_by_the_ancient_key_bought_invitation_and_scroll_r
     );
     let quests = c.travel.quests_done.clone();
     let grounds = c.autoplay.growth.pursuit_grounds.clone();
-    let walks = grounds.iter().filter_map(|g| c.journey_plan(g.1, &quests));
+    let walks = grounds
+        .iter()
+        .filter_map(|g| c.journey_plan(g.1, &quests).ok().flatten());
     assert!(walks.count() > 0, "no walk over the shallows");
     invitation_wanted(&mut c);
     assert!(c.autoplay.growth.pursuit_held.is_empty(), "passed over");
@@ -2063,7 +2079,7 @@ fn recall_the_sanctuary_is_had_by_the_ancient_key_bought_invitation_and_scroll_r
     let grounds = c.autoplay.growth.pursuit_grounds.clone();
     let trips: Vec<_> = grounds
         .iter()
-        .map(|g| c.journey_plan(g.1, &quests))
+        .map(|g| c.journey_plan(g.1, &quests).ok().flatten())
         .collect();
     assert!(
         trips.iter().any(Option::is_some),
@@ -2073,7 +2089,7 @@ fn recall_the_sanctuary_is_had_by_the_ancient_key_bought_invitation_and_scroll_r
     crate::testkit::stand(&mut c, 0x7D64_014C, glam::Vec3::new(91.4, 35.7, 12.0));
     let trips: Vec<_> = grounds
         .iter()
-        .map(|g| c.journey_plan(g.1, &quests))
+        .map(|g| c.journey_plan(g.1, &quests).ok().flatten())
         .collect();
     assert!(
         trips.iter().any(Option::is_some),
@@ -2459,6 +2475,8 @@ fn the_sanatorium_chest_past_the_island_portal_has_virindiisland_had_first() {
     let quests = c.travel.quests_done.clone();
     let trip = c
         .journey_plan(chest, &quests)
+        .ok()
+        .flatten()
         .expect("a journey to the chest");
     assert!(trip.portals() > 8, "{:?}", trip.steps);
     assert!(
@@ -2501,7 +2519,11 @@ fn the_sacrificial_dagger_on_aerlinthe_is_reached_by_a_note_handed_to_an_emissar
         at: ac_world::landblock_origin(0x02EE_025B) + glam::Vec3::new(147.65, -77.56, -41.93),
         cell: 0x02EE_025B,
     };
-    let trip = c.plan_trip(dagger, false).expect("a journey to the dagger");
+    let trip = c
+        .plan_trip(dagger, false)
+        .ok()
+        .flatten()
+        .expect("a journey to the dagger");
     let by = trip.steps.iter().find_map(|s| match s {
         ac_world::trip::Step::Npc { name, item, .. } => Some((name.clone(), *item)),
         _ => None,
@@ -3306,7 +3328,7 @@ fn a_near_dungeon_of_low_chance_sure_spawns_beats_a_far_high_chance_ground() {
     let mut totals: Vec<(f32, u32)> = Vec::new();
     for (lb, at) in grounds {
         let there = c.pursued_pace(lb).expect("a pace").pace.soonest();
-        if let Some(t) = c.journey_plan(at, &quests) {
+        if let Some(t) = c.journey_plan(at, &quests).ok().flatten() {
             println!(
                 "{lb:04X}: {:.0} s there + {:.0} s on the road",
                 there, t.seconds
@@ -3534,7 +3556,7 @@ fn grounds_past_the_six_soonest_there_are_weighed_by_their_journey_too() {
     let mut totals: Vec<(f32, u32)> = Vec::new();
     for (lb, at) in held {
         let there = c.pursued_pace(lb).expect("a pace").pace.soonest();
-        if let Some(t) = c.journey_plan(at, &quests) {
+        if let Some(t) = c.journey_plan(at, &quests).ok().flatten() {
             totals.push((t.seconds + there, lb));
         }
     }
@@ -5036,18 +5058,25 @@ fn the_crown_has_the_browerk_flag_then_the_font_event_first() {
     let dais = [(0x00F2, crown.places[0])];
     // From Holtburg with no recall, the Portalling Device on the way asks RoadsJournal.
     let roads = ["RoadsJournal".to_string()];
-    assert_eq!(c.flag_way(&dais, &roads).as_deref(), Some("OnBrowerkQuest"));
+    assert_eq!(
+        c.flag_way(&dais, &roads).ok().flatten().as_deref(),
+        Some("OnBrowerkQuest")
+    );
     let held = ["RoadsJournal".to_string(), "OnBrowerkQuest".to_string()];
     let now = Instant::now();
     assert_eq!(
-        c.event_way(&dais, &held, now).as_deref(),
+        c.event_way(&dais, &held, now).ok().flatten().as_deref(),
         Some("eventfontbrowerkstopgap")
     );
     // Started: the journey goes through the portal where its generator puts it.
     c.note_event("eventfontbrowerkstopgap", now);
-    assert_eq!(c.event_way(&dais, &held, now), None);
+    assert_eq!(c.event_way(&dais, &held, now).ok().flatten(), None);
     c.travel.quests_done = held.to_vec();
-    assert!(c.journey_plan(crown.places[0], &held).is_some());
+    assert!(c
+        .journey_plan(crown.places[0], &held)
+        .ok()
+        .flatten()
+        .is_some());
 }
 
 #[test]
@@ -5850,25 +5879,35 @@ fn hizk_ris_plate_is_wanted_first_then_the_phial_past_it() {
         cell: 0x5C4F_077B,
     };
     let grounds = [(0x5F51, zixki)];
-    // Hundreds of onward plans: made a few a board, the first ask says it is working.
-    let budget = &super::gem_way::ONWARD_BUDGET;
-    budget.with(|b| b.set(super::gem_way::ONWARD_PLANS));
+    // Hundreds of onward plans, planned off the frame as live: the first ask says it is working,
+    // and asked again once they are in, the plate is found.
+    c.trip_planner.plan_in_place(false);
+    let t0 = Instant::now();
     let first = c.gem_way(&grounds, &[]);
+    assert!(
+        t0.elapsed() < Duration::from_millis(500),
+        "the frame waited {:?}",
+        t0.elapsed()
+    );
     assert_eq!(
         first,
         super::gem_way::GemWay::Working,
-        "planned all at once"
+        "planned on the frame"
+    );
+    assert!(
+        c.trip_planner.routing(Instant::now()).is_some(),
+        "no routing shown"
     );
     let wanted = |c: &mut Client| gem_way_done(c, &grounds).map(|g| g.wcid);
     assert_eq!(wanted(&mut c), Some(27926), "the plate first");
     in_the_pack(&mut c, 0x8000_0700, 27926, "A Carved Plate", 1);
     assert!(
-        c.journey_plan(philter, &[]).is_some(),
+        planned(&mut c, philter).is_some(),
         "the Philter, past the Pillar"
     );
     assert_eq!(wanted(&mut c), Some(27923), "then the Phial");
     in_the_pack(&mut c, 0x8000_0701, 27923, "A Phial of Bloody Tears", 1);
-    assert!(c.journey_plan(zixki, &[]).is_some(), "then on to Zixki");
+    assert!(planned(&mut c, zixki).is_some(), "then on to Zixki");
     assert_eq!(wanted(&mut c), None, "nothing more");
 }
 

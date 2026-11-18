@@ -883,14 +883,14 @@ impl Client {
         self.tell_building_cells();
         let underground = self.underground();
         let mut journeys = std::mem::take(&mut self.autoplay.growth.journeys);
-        journeys.start(now);
+        journeys.start(now, self.trip_planner.is_in_place());
         let journeys = std::cell::RefCell::new(journeys);
         let quests_held = self.travel.quests_done.clone();
         let journey = |p: Place, plan: bool| {
             let planner = || {
                 let goal = self.planning_place_seen(p);
                 let trip = self.plan_from_here(goal, &quests_held, None, underground);
-                trip.map(|t| t.seconds)
+                trip.map(|t| t.map(|t| t.seconds))
             };
             journeys.borrow_mut().leg(p, plan, now, planner)
         };
@@ -1268,9 +1268,10 @@ impl Client {
                         secs.push((there, g));
                         continue;
                     }
-                    let t = self
-                        .journey_plan(g.1, &quests)
-                        .map_or(f32::MAX, |t| t.seconds + there);
+                    let Ok(trip) = self.journey_plan(g.1, &quests) else {
+                        return self.work_out_way(&line.title, creature);
+                    };
+                    let t = trip.map_or(f32::MAX, |t| t.seconds + there);
                     best = best.min(t);
                     secs.push((t, g));
                 }
@@ -1303,7 +1304,10 @@ impl Client {
                 }
                 // No way but past a portal asking a flag (VirindiIsland, onto the Singularity Caul's
                 // island): the flag first, ahead of any gem, whose sources may lie past it too.
-                if let Some(flag) = self.flag_way(&every, &quests) {
+                let Ok(flag) = self.flag_way(&every, &quests) else {
+                    return self.work_out_way(&line.title, creature);
+                };
+                if let Some(flag) = flag {
                     let why = format!(
                         "for {}: the {flag} flag first, to reach {creature}",
                         line.title
@@ -1332,11 +1336,7 @@ impl Client {
                     gem_way::GemWay::Found(gem) => Some(gem),
                     gem_way::GemWay::Nothing => None,
                     // Stood still meanwhile, not passed over: the plans go on next tick.
-                    gem_way::GemWay::Working => {
-                        let why = format!("for {}: working out a way to {creature}", line.title);
-                        self.autoplay.say(Doing::Traveling, why);
-                        return Some(true);
-                    }
+                    gem_way::GemWay::Working => return self.work_out_way(&line.title, creature),
                 };
                 if let Some(gem) = gem {
                     let why = format!(
@@ -1354,8 +1354,11 @@ impl Client {
                     self.quest_board_at = None;
                     return Some(false);
                 }
-                if self.want_portal_way((&line.id, &line.title), creature, &every, &quests, now) {
-                    return Some(false);
+                match self.want_portal_way((&line.id, &line.title), creature, &every, &quests, now)
+                {
+                    Some(true) => return Some(false),
+                    None => return self.work_out_way(&line.title, creature),
+                    Some(false) => {}
                 }
                 // Ranked on journeys planned before a hop: worked out again from here first (the
                 // Hizk Ri temple's Jrvik, ranked above it, out of reach from Zixki's room below).

@@ -710,7 +710,11 @@ impl Client {
                 true => self.errands_for(cfg, &needs),
                 false => vec![Errand::Notes],
             };
-            let picked = self.choose_stop(cfg, &needs, &ways, &errands, &run.visited, now);
+            // Chosen once, leaving the counter, with no later tick to take an answer on: planned now.
+            let visited = &run.visited;
+            let picked =
+                self.planned_now(|c| c.choose_stop(cfg, &needs, &ways, &errands, visited, now));
+            let picked = picked.unwrap_or_default();
             if let Some((errand, vendor, at, look)) = picked {
                 let worth = look.worth_going() || errand == Errand::Notes;
                 if worth && self.grow_travel(counter_place(at), VENDOR_REACH) {

@@ -15,6 +15,7 @@ use super::{Errand, Phase, Run, Turn, VENDOR_REACH};
 use crate::autoplay::growth::Growth;
 use crate::autoplay::{Doing, QuestEnd};
 use crate::quest_log::{worth_detour, QuestLine, QuestState, SHORT_LEG};
+use crate::trip_planner::TripAsk;
 use crate::Client;
 
 /// A giver no journey reached is planned to again after this (a Warden's wait, hunt.rs).
@@ -295,29 +296,20 @@ impl Client {
             Vec::new()
         };
         let quests = &self.travel.quests_done;
-        let plan = |p| {
-            ac_world::trip::plan_with_recalls_and_gems(
-                from,
-                to,
-                level,
-                quests,
-                &[],
-                &[],
-                &recalls,
-                &gems,
-                p,
-            )
-        };
         let far = ac_world::trip::Prefs::far();
-        plan(prefs)
-            .or_else(|| {
-                plan(ac_world::trip::Prefs {
-                    walk_reach: far.walk_reach,
-                    portal_reach: far.portal_reach,
-                    ..prefs
-                })
-            })
-            .map(|t| t.seconds)
+        let far = ac_world::trip::Prefs {
+            walk_reach: far.walk_reach,
+            portal_reach: far.portal_reach,
+            ..prefs
+        };
+        let tried = [prefs, far];
+        let ask = TripAsk {
+            recalls: &recalls,
+            gems: &gems,
+            ..TripAsk::bare(from, to, level, quests, &tried)
+        };
+        // Priced once as the run starts, with no later tick to take an answer on.
+        self.trip_planner.plan_now(&ask).map(|t| t.seconds)
     }
 
     /// Price the legs between the start, `calls` and the ground the run goes back to.

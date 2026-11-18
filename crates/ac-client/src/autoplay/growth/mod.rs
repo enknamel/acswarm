@@ -241,7 +241,7 @@ pub struct State {
     /// (see `pursuit::gem_way`): planned afresh each board, they froze the window 15 s.
     onward_memo: std::collections::HashMap<u64, (Option<f32>, std::time::Instant)>,
     /// Journey seconds to each way's place a pursuit chose, as planned (`pursuit::fastest`).
-    journeys: pursuit::Journeys,
+    pub(crate) journeys: pursuit::Journeys,
     /// Kill seconds by creature class, kept from board to board while their inputs stand
     /// (`pursuit::pace::Kept`): a board's worth at level 121 is over a second of the frame.
     kills_kept: Option<pursuit::pace::Kept>,

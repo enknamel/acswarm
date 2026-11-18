@@ -705,6 +705,8 @@ fn a_run_buys_first_where_the_whole_list_is() {
     let ways = c.ways_out(Vec2::new(me.x, me.y));
     let (errand, vendor, _, look) = c
         .choose_stop(&cfg, &needs, &ways, &errands, &[], Instant::now())
+        .ok()
+        .flatten()
         .expect("no stop");
     assert_eq!(errand, Errand::Buy);
     let shop = shop_named(&vendor);

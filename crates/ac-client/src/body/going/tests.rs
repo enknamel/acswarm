@@ -520,7 +520,7 @@ fn a_spot_in_the_dungeon_is_named_by_its_room() {
     let legionary = c.place_at(Vec3::new(606.9, 23_635.9, -6.0));
     assert!(legionary.is_indoors(), "{:#010x}", legionary.cell);
     assert_eq!(legionary.cell & 0xFFFF_0000, 0x027C_0000);
-    let trip = c.plan_trip(legionary, true).expect("a way");
+    let trip = c.plan_trip(legionary, true).ok().flatten().expect("a way");
     let portals = trip
         .steps
         .iter()

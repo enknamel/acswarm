@@ -828,7 +828,7 @@ pub(crate) fn view(c: &Client) -> AutoplayView {
     AutoplayView {
         config: c.autoplay.config.clone(),
         doing: c.autoplay.doing.label().to_string(),
-        status: c.autoplay.status.clone(),
+        status: c.shown_status(),
         salvager: c.best_salvager().map(|(n, _)| n).unwrap_or_default(),
         profiles: c.profiles.names(),
         hunt_areas: Vec::new(),

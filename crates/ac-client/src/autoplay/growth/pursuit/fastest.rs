@@ -15,6 +15,7 @@ use ac_world::Place;
 use super::fetch::{ware_charge, Fetched};
 use super::flag_way::FLAG_SECONDS;
 use super::{stuck, Ask, Hunting, PursuitStep, OBTAIN_DEPTH};
+use crate::trip_planner::Working;
 
 /// Seconds one try at a fetched source takes once there: the walk up, the act, its answer (guess).
 const TRY_SECS: f32 = 20.0;
@@ -91,22 +92,26 @@ impl Choice {
 }
 
 /// Journey seconds to the places of the ways chosen, planned from where the body stood, at most
-/// [`JOURNEY_PLANS`] a board: what the ranking reads stays put while the body walks, so the
-/// choice does not turn round on the road.
+/// [`JOURNEY_PLANS`] a board when planned on the frame: what the ranking reads stays put while the
+/// body walks, so the choice does not turn round on the road.
 #[derive(Debug, Default)]
 pub(crate) struct Journeys {
     secs: BTreeMap<(u32, [i32; 3]), (Option<f32>, Instant)>,
-    /// Plans made this board, and those asked past [`JOURNEY_PLANS`].
+    /// Plans made this board, and those asked past [`JOURNEY_PLANS`] or still being planned.
     planned: u32,
     wanted: u32,
+    /// Plans are made on the frame (offline): [`JOURNEY_PLANS`] a board.
+    on_frame: bool,
 }
 
 impl Journeys {
-    /// Ready for a board worked out at `now`: one planned past [`JOURNEY_KEEP`] is forgotten.
-    pub(crate) fn start(&mut self, now: Instant) {
+    /// Ready for a board worked out at `now`, its plans made `on_frame` or off it: one planned
+    /// past [`JOURNEY_KEEP`] is forgotten.
+    pub(crate) fn start(&mut self, now: Instant, on_frame: bool) {
         (self.secs).retain(|_, (_, at)| now.saturating_duration_since(*at) < JOURNEY_KEEP);
         self.planned = 0;
         self.wanted = 0;
+        self.on_frame = on_frame;
     }
 
     /// As if the journey to `p` was planned at `at` and took `secs`.
@@ -128,14 +133,14 @@ impl Journeys {
         self.wanted > 0
     }
 
-    /// The journey to `p` as planned; with `plan`, planned now by `plan` unless this board's
-    /// plans are made.
+    /// The journey to `p` as planned; with `plan`, asked of `planner` unless this board's plans
+    /// are made, unplanned while it is [`Working`].
     pub(crate) fn leg(
         &mut self,
         p: Place,
         plan: bool,
         now: Instant,
-        planner: impl FnOnce() -> Option<f32>,
+        planner: impl FnOnce() -> Result<Option<f32>, Working>,
     ) -> Leg {
         // Ten metres: one generator's scatter.
         let key = (p.cell, p.at.to_array().map(|v| (v / 10.0).round() as i32));
@@ -145,12 +150,15 @@ impl Journeys {
         if !plan {
             return Leg::Unplanned;
         }
-        if self.planned >= JOURNEY_PLANS {
+        if self.on_frame && self.planned >= JOURNEY_PLANS {
             self.wanted += 1;
             return Leg::Unplanned;
         }
+        let Ok(secs) = planner() else {
+            self.wanted += 1;
+            return Leg::Unplanned;
+        };
         self.planned += 1;
-        let secs = planner();
         self.secs.insert(key, (secs, now));
         Leg::Planned(secs)
     }

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use ac_world::quests::{Source, Want, Yield};
 
+use crate::trip_planner::Working;
 use crate::Client;
 
 /// A hunted creature an event gates is waited for this many times its spawn wait by the data's
@@ -180,13 +181,10 @@ impl Client {
         grounds: &[(u32, ac_world::Place)],
         quests: &[String],
         now: Instant,
-    ) -> Option<String> {
-        let trip = grounds
-            .iter()
-            .filter_map(|g| {
-                self.journey_plan_with(g.1, quests, Some(super::flag_way::FLAG_SECONDS))
-            })
-            .min_by(|a, b| a.seconds.total_cmp(&b.seconds))?;
+    ) -> Result<Option<String>, Working> {
+        let Some(trip) = self.soonest_trip(grounds, quests)? else {
+            return Ok(None);
+        };
         let shut = trip.steps.iter().find_map(|s| {
             let ac_world::trip::Step::Portal { mouth, exit, .. } = s else {
                 return None;
@@ -194,8 +192,10 @@ impl Client {
             ac_world::portals::event_portals()
                 .iter()
                 .find(|e| e.way.from_cell == mouth.cell && e.way.to_cell == exit.cell)
-        })?;
-        (!self.is_event_on(&shut.event, now)).then(|| shut.event.clone())
+        });
+        Ok(shut
+            .filter(|s| !self.is_event_on(&s.event, now))
+            .map(|s| s.event.clone()))
     }
 
     /// An event portal taken for out but not standing where its generator puts it, once its

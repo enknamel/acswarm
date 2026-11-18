@@ -618,7 +618,11 @@ fn a_better_ground_further_off_is_chosen() {
     );
     // Tusker Guards killed: tier 4 survived, so the Tusker dungeons are in reach.
     c.autoplay.growth.proven_tier = 4;
-    let (best, _) = c.best_ground(37, &[], Instant::now()).expect("a ground");
+    let (best, _) = c
+        .best_ground(37, &[], Instant::now())
+        .ok()
+        .flatten()
+        .expect("a ground");
     println!("chose {} {:#06x}", best.name, best.landblock);
     assert_ne!(best.landblock, 0x0286, "the nearer Hea dungeon");
     let hea = ac_world::hunting::at(0x0286).expect("the Hea dungeon");
@@ -635,7 +639,11 @@ fn a_character_beside_a_warden_takes_no_flag_its_ground_does_not_need() {
     let cfg = Growth::default();
     let now = Instant::now();
     c.autoplay.growth.quiet_since = Some(now - std::time::Duration::from_secs(1));
-    let (g, earn) = c.best_ground(20, &[], now).expect("a ground");
+    let (g, earn) = c
+        .best_ground(20, &[], now)
+        .ok()
+        .flatten()
+        .expect("a ground");
     assert!(earn.is_none(), "{} asks for {earn:?}", g.name);
     assert!(c.grow_hunt(now, &cfg));
     assert!(c.visiting().is_none(), "{}", c.autoplay.status);
@@ -654,7 +662,11 @@ fn a_kill_task_taken_up_sends_the_character_to_hunt_its_creature() {
     let shreth = "killtaskbloodshreth";
     let mut c =
         crate::testkit::standing_in_the_field(15, 0xA9B4_0019, glam::Vec3::new(83.3, 14.04, 94.0));
-    let (plain, _) = c.best_ground(15, &[], Instant::now()).expect("a ground");
+    let (plain, _) = c
+        .best_ground(15, &[], Instant::now())
+        .ok()
+        .flatten()
+        .expect("a ground");
     let mut off: Vec<String> = ac_world::quests::all()
         .iter()
         .map(|r| r.id.to_string())
@@ -668,7 +680,11 @@ fn a_kill_task_taken_up_sends_the_character_to_hunt_its_creature() {
     };
     c.quest_log.note_kills(shreth, 0);
     c.refresh_quests(Instant::now());
-    let (drawn, _) = c.best_ground(15, &[], Instant::now()).expect("a ground");
+    let (drawn, _) = c
+        .best_ground(15, &[], Instant::now())
+        .ok()
+        .flatten()
+        .expect("a ground");
     let want = ac_world::quests::Want::Kill(shreth.into());
     let spawns_shreth = ac_world::quests::sources_of(&want)
         .any(|s| s.landblocks.iter().any(|&(lb, _)| lb == drawn.landblock));
@@ -708,10 +724,18 @@ fn the_banderling_blade_is_walked_into_through_a_cave_with_no_warden_flag() {
     let mut c =
         crate::testkit::standing_in_the_field(45, 0xA9B4_0019, glam::Vec3::new(84.0, 7.1, 94.0));
     let g = ac_world::hunting::at(0x018B).expect("the Banderling Blade ground");
-    let (_, earn) = c.journey_way(g.place()).expect("a way there");
+    let (_, earn) = c
+        .journey_way(g.place())
+        .ok()
+        .flatten()
+        .expect("a way there");
     assert!(earn.is_none(), "{earn:?} asked for");
     let held = c.travel.quests_done.clone();
-    let trip = c.journey_plan(g.place(), &held).expect("a trip");
+    let trip = c
+        .journey_plan(g.place(), &held)
+        .ok()
+        .flatten()
+        .expect("a trip");
     assert!(
         trip.steps
             .iter()
@@ -801,7 +825,7 @@ fn a_level_40_whose_ground_needs_no_flag_visits_no_warden() {
     let cfg = Growth::default();
     let t0 = Instant::now();
     c.autoplay.growth.quiet_since = Some(t0 - Duration::from_secs(1));
-    let (g, earn) = c.best_ground(40, &[], t0).expect("a ground");
+    let (g, earn) = c.best_ground(40, &[], t0).ok().flatten().expect("a ground");
     assert!(earn.is_none(), "{} asks for {earn:?}", g.name);
     assert!(c.grow_hunt(t0, &cfg), "stood about in town");
     assert_eq!(c.visiting(), None, "off to a Warden for {}", g.name);
@@ -908,7 +932,11 @@ fn a_mage_hunts_where_it_kills_fastest() {
     }
     c.world.stats.level = 50;
     c.autoplay.growth.proven_tier = 4;
-    let (best, _) = c.best_ground(50, &[], now).expect("a ground");
+    let (best, _) = c
+        .best_ground(50, &[], now)
+        .ok()
+        .flatten()
+        .expect("a ground");
     println!(
         "chose {} {:#06x}, tier {:?}",
         best.name,

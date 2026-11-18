@@ -305,9 +305,11 @@ impl Client {
         if self.is_planning_held(now) {
             return Did::waiting("in the air");
         }
+        // Planned off the frame (`trip_planner`): still going, as held in the air, till it is in.
         let trip = match self.plan_journey(goal) {
-            Ok(trip) => trip,
-            Err(why) => return Did::blocked(why),
+            Ok(Ok(trip)) => trip,
+            Ok(Err(why)) => return Did::blocked(why),
+            Err(_) => return Did::waiting("working out a way"),
         };
         if let Some(me) = self.my_position() {
             self.replace_walk(owner, me);
@@ -951,9 +953,18 @@ impl Client {
             self.travel.replan_due = true;
             return Did::waiting("in the air");
         }
+        // Planned off the frame (`trip_planner`): the journey stands till its new plan is in.
+        if goal
+            .place()
+            .is_some_and(|p| self.plan_trip(p, true).is_err())
+        {
+            self.travel.replan_due = true;
+            return Did::waiting("working out a way");
+        }
         let hopping = self.is_hopping();
         self.cancel_travel_keeping_refusals();
         let mut did = self.set_off(owner, goal, now);
+        self.travel.replan_due |= matches!(did, Did::Waiting(_));
         // Flown as a first plan is (`set_off_or_fly`): refused here, the flight would never be tried.
         if matches!(did, Did::Blocked(_)) && (hopping || self.is_flight_goal(goal)) {
             did = self.fly_journey(owner, goal, now);
