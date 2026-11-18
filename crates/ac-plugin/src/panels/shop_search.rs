@@ -420,4 +420,17 @@ mod tests {
         assert_eq!(distance_words(340.4), "340 m");
         assert_eq!(distance_words(1_249.0), "1.2 km");
     }
+
+    #[test]
+    fn every_shop_is_searched_and_a_lower_arm_shirt_is_on_sale() {
+        let cat = Catalogue::of(ac_world::shops::all());
+        let f = Filter {
+            search: "covers:lowerarm shirt".into(),
+            ..Default::default()
+        };
+        let rows = cat.found(&f, Sort::Price, false, None);
+        assert!(rows
+            .iter()
+            .any(|i| cat.wares[cat.shelves[*i].ware].name == "Shirt"));
+    }
 }

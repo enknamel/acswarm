@@ -779,6 +779,14 @@ mod tests {
     }
 
     #[test]
+    fn some_shirt_on_sale_covers_the_lower_arms() {
+        let lower_arm_wear = 0x10; // EquipMask.cs:16
+        let sold = all().iter().flat_map(|s| &s.sells);
+        assert!(sold
+            .filter(|w| w.slots & lower_arm_wear != 0)
+            .any(|w| w.name == "Shirt"));
+    }
+    #[test]
     fn a_note_costs_more_than_it_is_worth() {
         // The server charges 1.15 times face however cheap the shop is.
         assert_eq!(note_price(100), 115);
