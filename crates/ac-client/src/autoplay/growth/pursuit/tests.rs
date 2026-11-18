@@ -5945,3 +5945,60 @@ fn a_philter_copy_with_no_way_to_it_leaves_the_others_to_try_not_the_whole_sourc
         "the Philter dropped"
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn landed_in_zixkis_room_the_hunt_is_ranked_again_not_passed_over_for_jrvik() {
+    // Ranked in Hizk Ri's Test, Jrvik came first; landed in Zixki's room below, from which no
+    // way leads back up, the board still read the Test's journeys, found no way to Jrvik and
+    // passed the quest over: Blargerton recalled out with Zixki beside him.
+    let mut c = mage_pursuing("hizkrisarcophagus", "chained-quests");
+    c.world.stats.level = 121;
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    c.world.fellowship = Some(ac_world::Fellowship {
+        name: "acreborn".into(),
+        leader: crate::testkit::ME,
+        ..Default::default()
+    });
+    let now = Instant::now();
+    // The board ranked where Jrvik came first (live, from the Test above): its journeys kept.
+    crate::testkit::stand(&mut c, 0x5F4B_05A9, glam::Vec3::new(80.0, -70.0, -5.99));
+    settled(&mut c, now);
+    crate::testkit::stand(&mut c, 0x5F51_01B1, glam::Vec3::new(70.0, -80.0, 0.01));
+    let landed = now + Duration::from_secs(1);
+    c.teleported_at = Some(landed);
+    again(&mut c, landed);
+    // The step as live: Jrvik's, on Jrvik's ground.
+    let jrvik = Place {
+        at: glam::Vec3::new(18310.0, 15118.0, 0.0),
+        cell: 0x5F4F_01AE,
+    };
+    c.pursuit[0].step = PursuitStep::Hunt {
+        landblock: 0x5F4F,
+        creature: "Jrvik".into(),
+        place: "dungeon 5F4F".into(),
+        more: 1,
+    };
+    c.autoplay.growth.pursuit_grounds = vec![(0x5F4F, jrvik)];
+    // Its ranking's journeys as live: planned above, before the hop, none to the room below.
+    let room = Place {
+        at: ac_world::landblock_origin(0x5F51_01B1) + glam::Vec3::new(70.0, -80.0, 0.0),
+        cell: 0x5F51_01B1,
+    };
+    let journeys = &mut c.autoplay.growth.journeys;
+    journeys.planned_at(room, None, now);
+    c.grow_pursuit(landed);
+    assert!(
+        c.autoplay.growth.pursuit_held.is_empty(),
+        "passed over: {:?}",
+        c.autoplay.growth.pursuit_held
+    );
+    let here = settled(&mut c, landed);
+    let PursuitStep::Hunt { creature, .. } = &here else {
+        panic!("{here:?}");
+    };
+    // Any of the three stamps hizkrifinished; Jrvik, above, is out of reach.
+    assert_ne!(creature, "Jrvik", "{here:?}");
+}

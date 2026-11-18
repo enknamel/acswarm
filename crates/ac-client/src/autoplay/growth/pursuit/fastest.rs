@@ -109,6 +109,20 @@ impl Journeys {
         self.wanted = 0;
     }
 
+    /// As if the journey to `p` was planned at `at` and took `secs`.
+    #[cfg(test)]
+    pub(crate) fn planned_at(&mut self, p: Place, secs: Option<f32>, at: Instant) {
+        let key = (p.cell, p.at.to_array().map(|v| (v / 10.0).round() as i32));
+        self.secs.insert(key, (secs, at));
+    }
+
+    /// Forget every journey planned before `t`; whether any was.
+    pub(crate) fn forget_before(&mut self, t: Instant) -> bool {
+        let before = self.secs.len();
+        self.secs.retain(|_, (_, at)| *at >= t);
+        self.secs.len() != before
+    }
+
     /// Whether the last board left a chosen way's journey unplanned: the choice may change yet.
     pub(crate) fn is_planning(&self) -> bool {
         self.wanted > 0

@@ -1382,6 +1382,18 @@ impl Client {
                 if self.want_portal_way((&line.id, &line.title), creature, &every, &quests, now) {
                     return Some(false);
                 }
+                // Ranked on journeys planned before a hop: worked out again from here first (the
+                // Hizk Ri temple's Jrvik, ranked above it, out of reach from Zixki's room below).
+                let hopped = self.teleported_at;
+                let st = &mut self.autoplay.growth;
+                if hopped.is_some_and(|t| st.journeys.forget_before(t)) {
+                    tracing::info!(
+                        "pursuit: {}: no way to {creature} from here; ranked again",
+                        line.id
+                    );
+                    self.quest_board_at = None;
+                    return Some(false);
+                }
                 let why = format!("no journey reaches any place {creature} is found");
                 self.hold_pursuit(&line.id, why, now);
                 Some(false)
