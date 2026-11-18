@@ -1,7 +1,7 @@
 //! Journeys planned off the frame thread. A few threads a process take each question a session
-//! asks of [`ac_world::trip`]; the frame asks again until the answer is in ([`TripPlanner::ask`]),
+//! asks of [`ac_world::trip`]; the frame asks again until the answer is in (`TripPlanner::ask`),
 //! holding meanwhile and saying it is working out a way. An answer is kept by the question and
-//! where it was asked from, to within [`ANSWER_REACH`]: one planned from elsewhere is not followed.
+//! where it was asked from, to within `ANSWER_REACH`: one planned from elsewhere is not followed.
 
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
