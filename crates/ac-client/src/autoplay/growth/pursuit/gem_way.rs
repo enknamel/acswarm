@@ -131,7 +131,11 @@ impl Client {
                     continue;
                 }
                 let want = Want::Item(wcid);
-                let sold = ac_world::shops::selling_wcid(wcid, here).into_iter().next();
+                // Every shop's stock read only for what some shop sells: read for each of 776
+                // ways, every frame, it was the most of a board's 38 ms floor.
+                let sold = is_sold(wcid)
+                    .then(|| ac_world::shops::selling_wcid(wcid, here).into_iter().next())
+                    .flatten();
                 let given = ac_world::quests::sources_of(&want).any(|s| s.kind != Yield::Vendor);
                 if sold.is_none() && !given {
                     continue;
@@ -165,21 +169,32 @@ impl Client {
                     None => 0.0,
                     Some(npc) => {
                         let flags = Some(super::flag_way::FLAG_SECONDS);
-                        match self.journey_plan_with(npc, quests, flags) {
-                            Some(t) => t.seconds,
-                            None => continue,
+                        match self.kept_journey(npc, quests, flags, &mut fresh) {
+                            Some(Some(s)) => s,
+                            Some(None) => continue,
+                            None => {
+                                unplanned = true;
+                                continue;
+                            }
                         }
                     }
                 };
                 let secs = on + first;
                 // A shop reached buys it on a run; else it is hunted or fetched.
-                let bought = sold.is_some_and(|shop| {
+                let mut bought = false;
+                if let Some(shop) = sold {
                     let counter = Place {
                         at: shop.at,
                         cell: shop.cell,
                     };
-                    self.journey_plan(counter, quests).is_some()
-                });
+                    match self.kept_journey(counter, quests, None, &mut fresh) {
+                        Some(s) => bought = s.is_some(),
+                        None => {
+                            unplanned = true;
+                            continue;
+                        }
+                    }
+                }
                 if !bought && !given {
                     continue;
                 }
@@ -204,6 +219,60 @@ impl Client {
             Some((_, g)) => GemWay::Found(g),
             None => GemWay::Nothing,
         }
+    }
+
+    /// [`Client::journey_plan_with`]'s seconds to `goal` from this landblock (`Some(None)`: no
+    /// way), kept [`ONWARD_KEEP`]; `None` when not kept and a plan was made this call. One from
+    /// here takes 150-450 ms (sampled live: three a frame, made again every frame, froze it).
+    fn kept_journey(
+        &mut self,
+        goal: Place,
+        quests: &[String],
+        flags: Option<f32>,
+        fresh: &mut u32,
+    ) -> Option<Option<f32>> {
+        use std::hash::{Hash, Hasher};
+        let level = self.world.stats.level.max(1) as u32;
+        let here = self.player.as_ref().map_or(0, |p| p.cell >> 16);
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (
+            "from here",
+            here,
+            goal.cell,
+            goal.at.to_array().map(f32::to_bits),
+        )
+            .hash(&mut h);
+        (level, quests, flags.map(f32::to_bits)).hash(&mut h);
+        // What the planner reads that can change: gems, recalls and level (`journey_means`), and
+        // what an NPC way takes, carried (the plate the Pillar takes).
+        self.journey_means().hash(&mut h);
+        let mut taken: Vec<u32> = (ac_world::portals::npc_ways().iter())
+            .filter_map(|w| w.item)
+            .filter(|i| self.carried_count(*i) > 0)
+            .collect();
+        taken.sort_unstable();
+        taken.dedup();
+        taken.hash(&mut h);
+        let key = h.finish();
+        let now = self.frame_at;
+        let memo = &self.autoplay.growth.onward_memo;
+        if let Some((secs, at)) = memo.get(&key) {
+            if now.saturating_duration_since(*at) < ONWARD_KEEP {
+                return Some(*secs);
+            }
+        }
+        // Alone in its call: it weighs as a whole call's onward plans.
+        let budget = onward_budget();
+        if *fresh > 0 && budget != u32::MAX {
+            return None;
+        }
+        *fresh = fresh.saturating_add(ONWARD_PLANS);
+        let secs = self
+            .journey_plan_with(goal, quests, flags)
+            .map(|t| t.seconds);
+        let memo = &mut self.autoplay.growth.onward_memo;
+        memo.insert(key, (secs, now));
+        Some(secs)
     }
 
     /// Seconds from `exit` to `goal` by walking and `onward` (`Some(None)`: no way), kept
@@ -390,27 +459,40 @@ pub(super) fn gem_entries(gem: &GemWanted, who: &str) -> (Vec<Rule>, Option<Buy>
     (rules, buy)
 }
 
+/// Whether some shop sells `wcid`.
+fn is_sold(wcid: u32) -> bool {
+    static SOLD: std::sync::OnceLock<std::collections::HashSet<u32>> = std::sync::OnceLock::new();
+    let sold = SOLD.get_or_init(|| {
+        let shops = ac_world::shops::all().iter();
+        shops.flat_map(|s| &s.sells).map(|w| w.wcid).collect()
+    });
+    sold.contains(&wcid)
+}
+
 /// Whether some shop sells `wcid` or some quest source gives it.
 fn can_be_had(wcid: u32) -> bool {
-    let mut sold = ac_world::shops::all().iter().flat_map(|s| &s.sells);
-    sold.any(|w| w.wcid == wcid)
+    is_sold(wcid)
         || ac_world::quests::sources_of(&Want::Item(wcid))
             .next()
             .is_some()
 }
 
-/// An item's name, as a shop or a quest source has it.
+/// An item's name, as a shop or a quest source has it, read once.
 fn item_name(wcid: u32) -> Option<String> {
-    let sold = ac_world::shops::all()
-        .iter()
-        .flat_map(|s| &s.sells)
-        .find(|w| w.wcid == wcid)
-        .map(|w| w.name.clone());
-    sold.or_else(|| {
-        let want = Want::Item(wcid);
-        let named = ac_world::quests::all().iter().find(|r| r.want == want);
-        named
-            .and_then(|r| r.item.as_ref())
-            .map(|i| i.name.to_string())
-    })
+    static NAMES: std::sync::OnceLock<std::collections::HashMap<u32, String>> =
+        std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        // The first shop's name, else the first quest row's.
+        let mut m = std::collections::HashMap::new();
+        for w in ac_world::shops::all().iter().flat_map(|s| &s.sells) {
+            m.entry(w.wcid).or_insert_with(|| w.name.clone());
+        }
+        for r in ac_world::quests::all() {
+            if let (Want::Item(w), Some(i)) = (&r.want, r.item.as_ref()) {
+                m.entry(*w).or_insert_with(|| i.name.to_string());
+            }
+        }
+        m
+    });
+    names.get(&wcid).cloned()
 }

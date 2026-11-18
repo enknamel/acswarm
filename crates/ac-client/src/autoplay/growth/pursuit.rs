@@ -1366,11 +1366,10 @@ impl Client {
                 let gem = match self.gem_way(&every, &quests) {
                     gem_way::GemWay::Found(gem) => Some(gem),
                     gem_way::GemWay::Nothing => None,
-                    // Stood still meanwhile, not passed over: the onward plans go on next board.
+                    // Stood still meanwhile, not passed over: the plans go on next tick.
                     gem_way::GemWay::Working => {
                         let why = format!("for {}: working out a way to {creature}", line.title);
                         self.autoplay.say(Doing::Traveling, why);
-                        self.quest_board_at = None;
                         return Some(true);
                     }
                 };

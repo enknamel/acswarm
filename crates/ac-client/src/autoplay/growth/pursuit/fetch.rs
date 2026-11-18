@@ -880,8 +880,7 @@ impl Client {
             self.autoplay.growth.want_gem(id, gem);
             name
         } else if gem == GemWay::Working {
-            // Its onward plans go on next board: wanted, nothing yet.
-            self.quest_board_at = None;
+            // Its plans go on next tick: wanted, nothing yet.
             return true;
         } else if let Some(e) = self.event_way(&place, &quests, now) {
             self.autoplay.growth.want_event(id, e.clone());
