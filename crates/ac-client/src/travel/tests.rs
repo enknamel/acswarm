@@ -3071,3 +3071,22 @@ fn liazk_itzis_halls_are_planned_on_through_a_strange_device_and_its_eyes() {
         "{npcs:?}"
     );
 }
+
+#[test]
+fn a_way_asking_a_fellowship_quest_is_open_once_the_fellowship_holds_it() {
+    // The Defender of Liazk Itzi's Crypt sends a fellowship that beat a Halls boss into the
+    // crypt (fellow:liazkbeaten): only the character's own flags were read, so it never was.
+    let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 121);
+    let defenders = |c: &Client| {
+        let ways = c.standing_ways();
+        ways.npcs.iter().filter(|w| w.npc == 27169).count()
+    };
+    c.world.fellowship = Some(ac_world::Fellowship {
+        name: "acreborn".into(),
+        leader: crate::testkit::ME,
+        ..Default::default()
+    });
+    assert_eq!(defenders(&c), 0, "no boss beaten, no sending");
+    c.autoplay.growth.fellow_earned = vec!["liazkbeaten".into()];
+    assert_eq!(defenders(&c), 4, "each of the four Defenders sends him in");
+}

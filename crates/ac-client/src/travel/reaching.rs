@@ -265,10 +265,12 @@ impl Client {
             .collect();
         let portals = portals.chain(opened);
         let level = self.world.stats.level.max(1) as u32;
-        let quests = &self.travel.quests_done;
+        // A `fellow:` need is the fellowship's: the Defender's sending into Liazk Itzi's crypt.
+        let mut quests = self.travel.quests_done.clone();
+        quests.extend(self.fellow_quests().iter().map(|q| format!("fellow:{q}")));
         let npcs = ac_world::portals::npc_ways()
             .iter()
-            .filter(|w| w.usable_by(level, quests) && !self.is_npc_way_refused(w.npc))
+            .filter(|w| w.usable_by(level, &quests) && !self.is_npc_way_refused(w.npc))
             .filter(|w| w.item.is_none_or(|i| self.carried_count(i) > 0));
         trip::Ways {
             portals: portals.collect(),
