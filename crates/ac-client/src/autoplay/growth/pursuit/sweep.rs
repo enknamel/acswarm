@@ -618,6 +618,19 @@ impl Client {
             .min_by(|a, b| a.at.distance(me).total_cmp(&b.at.distance(me)))
     }
 
+    /// Whether `lb`'s round of spawn spots is under way: a spot left to go to and no wait held
+    /// there. Mid-round the character is between spots, not stood waiting at one.
+    pub(crate) fn is_going_round(&self, lb: u32, now: Instant) -> bool {
+        let st = &self.autoplay.growth;
+        let held = st.staying.is_some_and(|(l, until)| l == lb && now < until);
+        let Some(me) = self.my_position().filter(|_| !held) else {
+            return false;
+        };
+        self.spawn_spots(lb).iter().any(|r| {
+            !st.spawns_walked.contains(&r.cell) && r.at.distance(me) > super::super::hunt::ROOM_HELD
+        })
+    }
+
     /// Start the round of `lb`'s spawn spots again, the one stood at counted as gone round.
     pub(super) fn start_spawn_round(&mut self, lb: u32) {
         let Some(me) = self.my_position() else {

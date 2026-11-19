@@ -1319,3 +1319,73 @@ fn a_ground_whose_plan_comes_in_between_ticks_is_walked_to() {
     );
     assert!(c.traveling(), "the plan in was not taken");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_boss_absent_from_its_room_is_looked_for_in_its_others_under_blows() {
+    // Blargerton stood in the Liazk Itzi Overseer's first room fighting Adherents for minutes; the
+    // Overseer spawns in one of three rooms, as do the three other bosses whose kill counts.
+    let room = glam::Vec3::new(72.1, -328.2, -24.0);
+    let mut c = crate::testkit::standing_in_the_field(121, 0x6246_0102, room);
+    c.autoplay.config.enabled = true;
+    let me = c.my_position().unwrap();
+    pursuing_the_jaw(
+        &mut c,
+        0x6246,
+        Place {
+            at: me,
+            cell: 0x6246_0102,
+        },
+    );
+    c.autoplay.growth.pursuit_sought = vec![27131, 27132, 27133, 27134];
+    let rooms: Vec<Place> = ac_world::spawns::in_block(0x6246_0000)
+        .iter()
+        .filter(|s| c.autoplay.growth.pursuit_sought.contains(&s.wcid))
+        .map(|s| Place {
+            at: s.at,
+            cell: s.cell,
+        })
+        .collect();
+    let others = |at: glam::Vec3| {
+        rooms
+            .iter()
+            .filter(|r| r.cell != 0x6246_0102)
+            .map(|r| r.at.distance(at))
+            .fold(f32::MAX, f32::min)
+    };
+    let start = others(me);
+    let dt = 0.05;
+    let t0 = Instant::now();
+    let mut fought = 0;
+    let mut nearest = start;
+    for frame in 0..120 * 20 {
+        let now = t0 + Duration::from_secs_f32(frame as f32 * dt);
+        // An Adherent at his heels, hitting him, all the way.
+        let pl = c.player.as_ref().unwrap();
+        let (cell, at) = (pl.cell, pl.world_position());
+        let mut adherent = crate::testkit::creature(0x8000_0002, "Burun Ruuk Adherent");
+        adherent.weenie_class_id = 27130;
+        adherent.object_desc_flags = ac_world::object_desc_flags::ATTACKABLE;
+        adherent.position = Some(ac_world::object::Position::new_flat(
+            cell,
+            at + glam::Vec3::new(2.0, 0.0, 0.0) - ac_world::landblock_origin(cell),
+        ));
+        c.world.objects.insert(adherent.guid, adherent);
+        crate::testkit::appraised_as(&mut c, 0x8000_0002, Some(110), 900);
+        c.autoplay.attacked_by("Burun Ruuk Adherent", now);
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt, now);
+        if c.autoplay.step == Some("fight") {
+            fought += 1;
+        }
+        nearest = nearest.min(others(c.my_position().unwrap()));
+    }
+    // Unfixed he fought it 22 s, till "no damage in a while" let go one that never dies; in the
+    // Halls each dies and the next comes.
+    assert_eq!(fought, 0, "stood fighting an Adherent with rooms left");
+    assert!(
+        nearest < 8.0,
+        "no other room reached: {start:.0} m -> {nearest:.0} m, {}",
+        c.autoplay.status
+    );
+}
