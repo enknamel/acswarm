@@ -1018,21 +1018,36 @@ def event_starters(data, events, cell):
 
 def use_stampers(data, never):
     """Whose use stamps each flag, {flag: {obj}} (lower case), on a path asking nothing but the
-    flag's own wait: Kivik Lir's Eyes of the Watcher, each its EyeKivikLirTrial flag."""
+    flag's own wait: Kivik Lir's Eyes of the Watcher, each its EyeKivikLirTrial flag; and whose
+    use stamps a quest on the fellowship, as fellow:QUEST, when every path asking the fellowship
+    of that quest stamps it and asks nothing else: the Liazk Itzi temple's Eyes, either answer
+    stamping (not Kivik Lir's Guardian of the Trials, whose yes runs the trials' checks)."""
     out = defaultdict(set)
     objs = {s["obj"] for s in data.sets.values()
-            if any(a["type"] == STAMP and a["msg"] for a in s["acts"])}
+            if any(a["type"] in (STAMP, STAMP_FELLOW) and a["msg"] for a in s["acts"])}
     for obj in sorted(objs & set(data.placed)):
         for root in data.by_obj[obj]:
             if root["cat"] != USE:
                 continue
+            paths = []
             for branches, effects in walk(data, root):
                 r = read_path(data, root, branches, effects, never)
+                fellow = {qname(a["msg"]) for a in effects
+                          if a["type"] == STAMP_FELLOW and a["msg"]}
+                paths.append((r, fellow))
                 if r["unread"] or r["kill"] or r["items"] or r["needs"] or r.get("waiting"):
                     continue
                 for a in effects:
                     if a["type"] == STAMP and a["msg"]:
                         out[qname(a["msg"])].add(obj)
+            for q in set().union(*(f for _, f in paths)):
+                asked, unasked = "fellow:" + q, "a fellowship without %s" % q
+                tied = [(r, f) for r, f in paths
+                        if asked in r["needs"] or unasked in r["unread"]]
+                if tied and all(q in f and not (r["kill"] or r["items"] or r.get("waiting"))
+                                and set(r["needs"]) <= {asked} and set(r["unread"]) <= {unasked}
+                                for r, f in tied):
+                    out[asked].add(obj)
     return out
 
 

@@ -3029,3 +3029,45 @@ fn an_eye_flown_up_to_is_used_in_the_air_once_stopped() {
     assert_eq!(c.travel.state.firsts_used, [27941], "not used");
     assert!(c.noclip(), "landed to use it");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn liazk_itzis_halls_are_planned_on_through_a_strange_device_and_its_eyes() {
+    // Blargerton (level 121), in Hizk Ri's crypt, passed over receivedliazkarmor: "no journey
+    // reaches any place Burun Ruuk Adherent Overseer is found". The devices into the Halls (0x6246)
+    // ask TempleLiazkA-C on the fellowship, which each Eye's use stamps whatever it holds.
+    let goal = Place {
+        at: ac_world::landblock_origin(0x6246_0102) + Vec3::new(70.0, -330.0, 0.0),
+        cell: 0x6246_0102,
+    };
+    let mut c =
+        crate::testkit::standing_in_the_field(121, 0x5C4C_03A8, Vec3::new(150.0, -0.56, 0.005));
+    // Out of the crypt by /lifestone: Blargerton's recalls stand in for the cast ones.
+    let holtburg = ac_world::landmarks::nearest_lifestone(Vec2::new(32532.0, 34567.0))
+        .expect("Holtburg's lifestone");
+    c.world.stats.set_recall_position(
+        ac_world::recalls::position_type::SANCTUARY,
+        ac_world::object::Position::new_flat(
+            holtburg.cell,
+            holtburg.at - ac_world::landblock_origin(holtburg.cell),
+        ),
+    );
+    let trip = c
+        .plan_trip(goal, false)
+        .ok()
+        .flatten()
+        .expect("no trip on to the Overseer");
+    let npcs: Vec<(u32, Vec<u32>)> = trip
+        .steps
+        .iter()
+        .filter_map(|s| match s {
+            Step::Npc { npc, first, .. } => Some((*npc, first.iter().map(|f| f.0).collect())),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        npcs.iter()
+            .any(|(n, f)| (27170..=27173).contains(n) && f == &[27157, 27158, 27159]),
+        "{npcs:?}"
+    );
+}
