@@ -158,14 +158,16 @@ fn merged(mut v: Vec<Stretch>) -> Vec<Stretch> {
     out
 }
 
-/// The point `s` metres along the polyline `ends`, with the cell of the leg end nearer it.
-fn point_at(ends: &[(Vec3, u32)], s: f32) -> (Vec3, u32) {
+/// The point `s` metres along `route` (its polyline `ends`) on the floor its leg was walked on
+/// ([`Waypoint::floor_at`]), with the cell of the leg end nearer it: a line up a stair is under it.
+fn point_at(route: &Route, ends: &[(Vec3, u32)], s: f32) -> (Vec3, u32) {
     let mut left = s;
-    for leg in ends.windows(2) {
+    for (leg, w) in ends.windows(2).zip(&route.waypoints) {
         let len = leg[0].0.distance(leg[1].0);
         if left <= len {
             let t = if len > 1e-6 { left / len } else { 1.0 };
-            let at = leg[0].0.lerp(leg[1].0, t);
+            let flat = leg[0].0.lerp(leg[1].0, t);
+            let at = flat.truncate().extend(w.floor_at(leg[0].0, t));
             let cell = if t < 0.5 { leg[0].1 } else { leg[1].1 };
             return (at, cell);
         }
@@ -197,13 +199,13 @@ fn rebuilt(route: &Route, ends: &[(Vec3, u32)], stretches: &[Stretch]) -> Route 
             }
             if st.s0 > s_in + 1e-3 {
                 out.push(Waypoint {
-                    place: place(point_at(ends, st.s0)),
+                    place: place(point_at(route, ends, st.s0)),
                     kind: w.kind,
                     floor: None,
                 });
             }
-            let (from, from_cell) = point_at(ends, st.s0);
-            let (to, to_cell) = point_at(ends, st.s1);
+            let (from, from_cell) = point_at(route, ends, st.s0);
+            let (to, to_cell) = point_at(route, ends, st.s1);
             let high = st.above.max(from.z).max(to.z);
             out.push(flown(Vec3::new(from.x, from.y, high), from_cell));
             out.push(flown(Vec3::new(to.x, to.y, high), to_cell));

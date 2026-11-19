@@ -980,3 +980,48 @@ fn a_corridor_of_hotspots_is_flown_with_no_step_off() {
     }
     panic!("not there: {:?}", c.my_position().map(|p| p - origin));
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn the_sewer_ramp_is_flown_up_at_any_frame_rate_with_no_fall_through_it() {
+    // Hizk Ri's sewer, up the ramp in 0x5F4E0338 to the Guardian's corridor: a crossing landed
+    // under the ramp's floor (a straight line up it), and a landing's next step was flown into
+    // its rise. Live, Blargerton dropped to the level below (-4.3) and was flown back by turns.
+    let origin = ac_world::landblock_origin(0x5F4E_0000);
+    let start = Vec3::new(51.8, -99.5, 28.1);
+    for hz in [30.0, 15.0, 8.0, 4.0] {
+        let mut c = testkit::standing_in_the_field(121, 0x5F4E_030F, start);
+        let (at, cell) = crate::walk_trial::on_floor(&mut c, origin + start);
+        testkit::stand(&mut c, cell, at - origin);
+        c.world.player_guid = Some(ME);
+        c.autoplay.config.enabled = true;
+        let goal = Goal::At {
+            place: Place {
+                at: origin + Vec3::new(90.0, -3.75, 36.01),
+                cell: 0x5F4E_0331,
+            },
+            within: 2.0,
+        };
+        let (t0, dt) = (Instant::now(), 1.0 / hz);
+        let mut there = false;
+        for frame in 0..(hz as usize * 90) {
+            let now = t0 + Duration::from_secs_f32(frame as f32 * dt);
+            c.frame_at = now;
+            let _ = c.autoplay_leave_trap(now);
+            if c.go(crate::Owner::Hand, goal, now) == Did::Done {
+                there = true;
+                break;
+            }
+            let p = c.my_position().unwrap() - origin;
+            assert!(p.z > 25.0, "{hz} Hz: fell through at {p:?}");
+            c.world.tick(dt);
+            c.tick_player(crate::player::Input::default(), dt, now);
+            c.pathfinder.settle(Duration::from_millis(50));
+        }
+        assert!(
+            there,
+            "{hz} Hz: not there: {:?}",
+            c.my_position().map(|p| p - origin)
+        );
+    }
+}
