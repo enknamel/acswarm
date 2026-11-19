@@ -250,6 +250,7 @@ impl Client {
         // passed over (a_pursued_quest_leaves_the_area).
         if self.autoplay.growth.town_run_under_way()
             || self.working_pursuit().is_some()
+            || self.kept_waiting().is_some()
             || self.is_muling()
             || (self.visiting().is_some() && !self.is_own_visit())
         {

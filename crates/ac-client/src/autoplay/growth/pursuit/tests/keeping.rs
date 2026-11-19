@@ -42,3 +42,23 @@ fn a_quest_not_kept_passed_over_is_left_for_ten_minutes() {
     assert_eq!(c.pursuit_retry(), PURSUIT_RETRY);
     assert_eq!(c.kept_waiting(), None);
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_kept_quest_waited_on_is_not_walked_back_to_the_area() {
+    // Blargerton, the Philter not there in 5C4F, recalled to his area "test2" 20 ms after.
+    for keep in [true, false] {
+        let (mut c, now) = passed_over(keep);
+        let me = c.player.as_ref().unwrap().world_position();
+        let (x, y) = (me.x + 40.0, me.y);
+        let fight = &mut c.autoplay.config.fight;
+        fight.enabled = true;
+        fight.area = Some(crate::hunt::HuntArea {
+            name: "the field".into(),
+            shape: crate::hunt::Shape::Outline {
+                points: vec![[x, y], [x + 30.0, y], [x + 30.0, y + 30.0], [x, y + 30.0]],
+            },
+        });
+        assert_eq!(c.autoplay_keep_to_area(now), !keep, "kept {keep}");
+    }
+}
