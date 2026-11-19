@@ -12,6 +12,9 @@ use crate::routing::{Route, Waypoint};
 
 /// Kept between the body's capsule and a plate's sphere on the flat, and above its top (metres).
 pub const TRAP_BERTH: f32 = 0.5;
+/// A crossing rises and lands this far outside a plate's reach (metres, flat): a flown waypoint
+/// is reached within `FLY_ARRIVE`'s flat, and feet set down on the reach's edge stood on it.
+const LAND_CLEAR: f32 = crate::steering::FLY_ARRIVE.0;
 /// A capsule's floor-to-crown height: a leg this far below a sphere's bottom still touches it.
 const BODY_HEIGHT: f32 = 2.0;
 /// A walk the graph has no way for is flown this far above its goal, or from higher (metres).
@@ -60,6 +63,12 @@ pub fn is_over_trap(p: Place, radius: f32) -> bool {
     near_trap(p, radius, f32::NEG_INFINITY)
 }
 
+/// Whether `p` lies under a crossing's flown stretch: within a plate's reach or `LAND_CLEAR`
+/// past it, where a crossing still rises, flies or lands (never set down short of its landing).
+pub fn is_under_crossing(p: Place, radius: f32) -> bool {
+    near_trap(p, radius + LAND_CLEAR, f32::NEG_INFINITY)
+}
+
 /// Whether a body of capsule `radius` standing at `p` would touch a plate's sphere, kept
 /// [`TRAP_BERTH`] off: never a place to stand.
 pub fn is_on_trap(p: Place, radius: f32) -> bool {
@@ -99,7 +108,8 @@ fn stretches_near(ends: &[(Vec3, u32)], traps: &[&Trap], radius: f32) -> Vec<Str
             if i == 0 && fa.length() >= r + radius && fa.dot(d) >= 0.0 {
                 continue;
             }
-            if let Some((t0, t1)) = within_circle(a.truncate(), b.truncate(), c.truncate(), reach) {
+            let flown = reach + LAND_CLEAR;
+            if let Some((t0, t1)) = within_circle(a.truncate(), b.truncate(), c.truncate(), flown) {
                 out.push(Stretch {
                     s0: s + t0 * len,
                     s1: s + t1 * len,

@@ -737,12 +737,15 @@ impl Client {
         if self.is_aloft() || !ac_nav::fly_over::is_on_trap(here, cap.radius) {
             return false;
         }
-        // Spots on a trap are never standable (`routing::standable_near`): the nearest is off it.
+        // Spots on a trap are never standable (`routing::standable_near`); one clear of it by less
+        // than AT_STAND is reached on it, the walk Done each tick (a_body_at_a_traps_edge_steps_clear_of_it).
         let spots = self
             .standable_near(here.at, OFF_TRAP_LOOK)
             .unwrap_or_default();
         let near = |p: &Place| p.at.distance(here.at);
-        let Some(spot) = spots.into_iter().min_by(|a, b| near(a).total_cmp(&near(b))) else {
+        let clear = |p: &Place| !ac_nav::fly_over::is_on_trap(*p, cap.radius + AT_STAND);
+        let spots = spots.into_iter().filter(clear);
+        let Some(spot) = spots.min_by(|a, b| near(a).total_cmp(&near(b))) else {
             return false;
         };
         let goal = Goal::At {

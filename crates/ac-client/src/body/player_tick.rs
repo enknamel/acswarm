@@ -80,7 +80,7 @@ impl Client {
             // over a trap plate it flies on to the crossing's landing first, nothing else steered.
             let mut crossing = None;
             if self.steering.flying && !self.steering.is_flying_leg(me) {
-                let over = ac_nav::fly_over::is_over_trap(
+                let over = ac_nav::fly_over::is_under_crossing(
                     ac_world::Place {
                         at: me,
                         cell: pl.cell,
