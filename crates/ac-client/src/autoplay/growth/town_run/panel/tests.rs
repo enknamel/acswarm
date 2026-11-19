@@ -673,3 +673,32 @@ fn the_hold_is_let_go_by_a_pass_that_left_early() {
         "the flag outlived the counter"
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_counter_done_with_holds_no_buffs() {
+    // Blargerton finished at Sedor Wystan's counter, sold out, and stood there 2.5 min: the run's
+    // window, left open, read as the player's own, held the buffs, and setting off waited on them.
+    let holtburg = 0xA9B4_0019;
+    let mut c = standing_at(holtburg, glam::Vec3::new(84.0, 7.1, 94.0));
+    c.world.stats.level = 20;
+    c.world.player_guid = Some(0x5000_0001);
+    let now = Instant::now();
+    let rakk = 0x8000_0002;
+    vendor_beside(
+        &mut c,
+        rakk,
+        "Rakk the Peddler",
+        glam::Vec3::new(1.0, 0.0, 0.0),
+    );
+    c.world.open_vendor = Some(window_of(rakk));
+    c.town_run_by_hand(now).expect("no run was started");
+    assert_eq!(c.town_run_step_by_hand(now), Turn::Acted);
+    assert!(c.counter_holding_casts().is_some(), "held while used");
+    // Autoplay's own run, not the panel's.
+    c.autoplay.growth.by_hand = false;
+    let run = c.autoplay.growth.run.take().expect("a run");
+    let cfg = c.autoplay.config.growth.clone();
+    c.end_run(run, now, &cfg, &[], false, None);
+    assert_eq!(c.counter_holding_casts(), None, "held once done with");
+}

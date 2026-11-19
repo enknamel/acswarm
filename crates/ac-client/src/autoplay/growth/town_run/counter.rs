@@ -813,6 +813,11 @@ impl Client {
         st.needs.clear();
         st.skip_vendors.tidy(now);
         let by_hand = std::mem::take(&mut st.by_hand);
+        // Done with, the counter's window is shut: left open, it read as the player's own and held
+        // the buffs, which setting off waits on (a_counter_done_with_holds_no_buffs).
+        if !by_hand {
+            self.close_vendor();
+        }
         let sold = run.sold;
         let full = if still_full { ", pack still full" } else { "" };
         let leaving = left.map_or(String::new(), |why| format!("; {why}"));
