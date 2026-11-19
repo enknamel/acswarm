@@ -188,6 +188,8 @@ pub struct Travel {
     row_aside: bool,
     /// Why the last journey was refused, for [`Client::set_off`] to answer with.
     why_refused: Option<String>,
+    /// A journey asked for whose plan is still out (`trip_planner`): no journey yet, none refused.
+    planning: Option<Goal>,
     /// The last journey was broken off by something else the character went to do -- a corpse,
     /// a fight, a dodge -- or put down as its row stood aside, rather than arriving, giving up or
     /// being cancelled. Cleared when the next one sets off (see [`Client::journey_broken_off`]).
@@ -308,8 +310,14 @@ impl Client {
         // Planned off the frame (`trip_planner`): still going, as held in the air, till it is in.
         let trip = match self.plan_journey(goal) {
             Ok(Ok(trip)) => trip,
-            Ok(Err(why)) => return Did::blocked(why),
-            Err(_) => return Did::waiting("working out a way"),
+            Ok(Err(why)) => {
+                self.travel.planning = None;
+                return Did::blocked(why);
+            }
+            Err(_) => {
+                self.travel.planning = Some(goal);
+                return Did::waiting("working out a way");
+            }
         };
         if let Some(me) = self.my_position() {
             self.replace_walk(owner, me);
@@ -332,6 +340,7 @@ impl Client {
         self.travel.goal = Some(goal);
         self.travel.owner = Some(owner);
         self.travel.broken_off = false;
+        self.travel.planning = None;
         self.travel.replan_due = false;
         self.travel.held = false;
         self.travel.row_aside = false;
@@ -507,6 +516,12 @@ impl Client {
         !self.traveling() && (self.travel.broken_off || self.autoplay.buffing_to_leave.is_some())
     }
 
+    /// Whether a journey to `goal` was asked for and its plan is not in yet: its asker is on the
+    /// way, and takes the plan by asking again (a_ground_whose_plan_comes_in_between_ticks_is_walked_to).
+    pub(crate) fn is_planning_journey(&self, goal: Goal) -> bool {
+        !self.traveling() && self.travel.planning.is_some_and(|g| g.is_same(goal))
+    }
+
     /// Where the journey is going (world xy), while one is under way.
     pub fn travel_goal_xy(&self) -> Option<Vec2> {
         self.journey_goal()
@@ -664,6 +679,7 @@ impl Client {
         self.end_trip();
         // Cancelled is meant: nothing picks this journey up again.
         self.travel.broken_off = false;
+        self.travel.planning = None;
     }
 
     /// End the journey and nothing else: it arrived, it gave up, or it is

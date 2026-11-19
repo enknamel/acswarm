@@ -234,9 +234,10 @@ impl Client {
             // Another row's journey elsewhere is no walk to the ground: this one is walked on.
             // A recall still going up carries the body off whatever became of the journey.
             let hopping = self.autoplay.is_hopping(now);
-            // A way still worked out off the frame is no ground out of reach: it is walked on.
-            let routing = self.trip_planner.routing(now).is_some();
-            let broken_off = self.journey_broken_off() || self.traveling() || hopping || routing;
+            // A plan still out is no ground out of reach: asked again each tick, so its answer,
+            // in between ticks, is taken at once (a_ground_whose_plan_comes_in_between_ticks_is_walked_to).
+            let planning = self.is_planning_journey(ground);
+            let broken_off = self.journey_broken_off() || self.traveling() || hopping || planning;
             // A pursued creature's room in a dungeon is reached at the room, not the way in; a
             // journey there that ended in its dungeon is there, wherever explore has walked since.
             let spawn_room = self.pursued_place(lb).filter(|p| p.is_indoors());
@@ -261,7 +262,7 @@ impl Client {
                 .growth
                 .bound_walked_on
                 .is_some_and(|t| now.duration_since(t) < WALK_ON_EVERY);
-            match on_the_way(there, broken_off, busy || hopping, lately) {
+            match on_the_way(there, broken_off, busy || hopping, lately && !planning) {
                 OnTheWay::Wait => return true,
                 OnTheWay::WalkOn => {
                     if self.grow_travel(place, self.ground_reach(lb)) {

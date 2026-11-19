@@ -1288,3 +1288,34 @@ fn a_walk_to_a_ground_held_for_a_buff_is_no_ground_out_of_reach() {
     assert!(c.autoplay.growth.bound.is_some());
     assert!(c.autoplay.growth.skip.is_empty(), "the ground was skipped");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_ground_whose_plan_comes_in_between_ticks_is_walked_to() {
+    // Blargerton in Hizk Ri's sewer: the plan to Jrvik's ground came in off the frame between two
+    // ticks, the next look found no journey, none broken off and none planning, and struck the
+    // ground off as out of reach; every ground went so, and the quest went back for the Philter.
+    let mut c = standing_at(0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    c.autoplay.config.enabled = true;
+    c.trip_planner.plan_in_place(false);
+    let cfg = Growth::default();
+    let me = c.player.as_ref().unwrap().world_position();
+    let at = Vec2::new(me.x + 250.0, me.y);
+    let lb = (((at.x / 192.0) as u32) << 8) | (at.y / 192.0) as u32;
+    assert!(c.grow_travel(ground_place(lb, at), c.ground_reach(lb)));
+    assert!(!c.traveling(), "planned on the frame");
+    c.autoplay.growth.bound = Some((lb, at, "Jrvik".into()));
+    // The answer in, taken off the line by the frame's tick before the hunt looks again.
+    let asked = Instant::now();
+    while c.trip_planner.routing(Instant::now()).is_some() {
+        assert!(asked.elapsed() < Duration::from_secs(30), "no plan came");
+        std::thread::sleep(Duration::from_millis(5));
+        c.trip_planner.tick();
+    }
+    assert!(c.grow_hunt(Instant::now(), &cfg), "gave the ground up");
+    assert!(
+        c.autoplay.growth.skip.is_empty(),
+        "the ground was struck off"
+    );
+    assert!(c.traveling(), "the plan in was not taken");
+}

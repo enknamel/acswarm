@@ -506,9 +506,14 @@ impl Client {
         let near = it.distance(me) <= radius * 0.8;
         // Its journey over (arrived or refused, not put down for a fight) and it still out of
         // reach: given up as one with no way is, or a Done short of it is set off again each tick.
+        let goal = crate::Goal::At {
+            place: self.place_at(it),
+            within: radius * 0.5,
+        };
         let ended = self.autoplay.growth.chased == Some(guid)
             && !self.traveling()
             && !self.journey_broken_off()
+            && !self.is_planning_journey(goal)
             && !self.is_planning_held(now);
         if near || (!ended && self.grow_travel(self.place_at(it), radius * 0.5)) {
             self.autoplay.growth.looking = None;
