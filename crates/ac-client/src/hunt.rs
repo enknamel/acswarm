@@ -284,6 +284,11 @@ impl Client {
                 self.keep_journey();
                 self.mark_road_walk();
             }
+            // Its own visit is ticked here, as the row acts: from the player's tick no row runs, and
+            // one held for the buffs never set off (a_way_into_the_area_held_for_buffs_sets_off_after).
+            if self.is_own_visit() {
+                self.tick_visit(now);
+            }
             return true;
         }
         match &area.shape {
@@ -499,5 +504,38 @@ mod tests {
         // Nothing pursued: back to the field.
         c.pursuit.clear();
         assert!(c.autoplay_keep_to_area(now));
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn a_way_into_the_area_held_for_buffs_sets_off_after() {
+        // Blargerton at the Holtburg lifestone, his area Matron Hive East: the visit to its portal
+        // waited for his buffs, they went up, and he stood a minute and more going nowhere.
+        let t0 = Instant::now();
+        let (mut c, _) = crate::testkit::a_caster_with_a_buff_due(t0);
+        c.autoplay.config.enabled = true;
+        c.autoplay.config.fight.enabled = true;
+        c.autoplay.config.fight.area = Some(HuntArea {
+            name: "matron".into(),
+            shape: Shape::Dungeon {
+                landblock: 0x6146_0000,
+                rooms: vec![],
+            },
+        });
+        // As the step table runs it: the visit is the row's own.
+        c.autoplay.running = Some("keep to the area");
+        assert!(c.autoplay_keep_to_area(t0), "set off for the area");
+        assert!(
+            c.visiting().is_some() && !c.traveling(),
+            "held for the buff"
+        );
+        // The buff is up (none wanted now): the next turns set off.
+        c.autoplay.config.buffs.spells.clear();
+        for i in 1..20u64 {
+            let now = t0 + std::time::Duration::from_millis(i * 50);
+            c.autoplay_keep_to_area(now);
+            c.pathfinder.settle(std::time::Duration::from_secs(5));
+        }
+        assert!(c.traveling(), "still standing, visiting {:?}", c.visiting());
     }
 }
