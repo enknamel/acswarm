@@ -71,6 +71,7 @@ pub mod reconnect;
 pub mod recovery;
 mod refused;
 mod session;
+pub mod suit;
 pub(crate) use session::apply::YOURE_TOO_BUSY;
 pub mod shopping;
 mod sight;

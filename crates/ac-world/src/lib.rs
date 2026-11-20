@@ -321,6 +321,8 @@ pub struct WorldObject {
     pub wielder: Option<u32>,
     pub valid_locations: u32,
     pub wielded_location: u32,
+    /// `ClothingPriority` (see `ObjectCreate::coverage`), 0 for anything not worn by coverage.
+    pub coverage: u32,
     /// Health fraction, once the server has told us (UpdateHealth).
     pub health: Option<f32>,
     pub palette_id: u32,
@@ -1624,6 +1626,27 @@ mod tests {
         // Another player's is not ours.
         assert_eq!(world.apply(&update(3, 0x5000_0002, 7)), Applied::Ignored);
         assert_eq!(world.stats.int_prop(322), Some(3));
+    }
+
+    #[test]
+    fn a_reduction_tool_rewrites_coverage_and_locations() {
+        let mut world = world_with_stack(0x8000_0010, 1);
+        let update = |seq: u8, property: u32, value: i32| {
+            let mut w = Writer::new();
+            w.u32(opcode::PUBLIC_UPDATE_PROPERTY_INT)
+                .u8(seq)
+                .u32(0x8000_0010)
+                .u32(property)
+                .i32(value);
+            w.finish()
+        };
+        // Leggings cut to the lower legs (Tailoring.cs:432, 459).
+        let valid = update(1, object::property_int::VALID_LOCATIONS, 0x4000);
+        assert_eq!(world.apply(&valid), Applied::Inventory);
+        let cover = update(2, object::property_int::CLOTHING_PRIORITY, 0x200);
+        assert_eq!(world.apply(&cover), Applied::Inventory);
+        let o = &world.objects[&0x8000_0010];
+        assert_eq!((o.valid_locations, o.coverage), (0x4000, 0x200));
     }
 
     #[test]

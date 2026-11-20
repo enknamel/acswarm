@@ -65,6 +65,15 @@ impl World {
                 o.wielded_location = value;
                 Applied::Inventory
             }
+            // A reduction tool rewrites both on the piece it cut.
+            object::property_int::CLOTHING_PRIORITY => {
+                o.coverage = value;
+                Applied::Inventory
+            }
+            object::property_int::VALID_LOCATIONS => {
+                o.valid_locations = value;
+                Applied::Inventory
+            }
             // Broadcast when a player (or the projectile they
             // fired) changes PK status: the description flags
             // follow ACE's UpdateObjectDescriptionFlag.

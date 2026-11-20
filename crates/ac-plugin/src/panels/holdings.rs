@@ -728,6 +728,7 @@ impl Holdings {
             guid: 0x5000_0001,
             taken_at: now,
             online: true,
+            sheet: None,
             items: vec![
                 record(
                     0x8000_0001,
@@ -781,6 +782,7 @@ impl Holdings {
             guid: 0x5000_0002,
             taken_at: now - 3 * 86_400,
             online: false,
+            sheet: None,
             items: vec![
                 record(
                     0x8000_0011,
@@ -820,6 +822,7 @@ impl Holdings {
             guid: 0x5000_0003,
             taken_at: now - 1800,
             online: false,
+            sheet: None,
             items: vec![record(
                 0x8000_0021,
                 ItemStats {
@@ -1247,6 +1250,7 @@ mod tests {
             guid: 1,
             taken_at: now - 600,
             online: false,
+            sheet: None,
             items: vec![HoldingRecord {
                 guid: 0x8000_0101,
                 name: "Filed Dagger".into(),
@@ -1264,6 +1268,7 @@ mod tests {
             guid: 2,
             taken_at: now,
             online: true,
+            sheet: None,
             items: vec![HoldingRecord {
                 guid: 0x8000_0202,
                 name: "Heard Sword".into(),

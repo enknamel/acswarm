@@ -116,6 +116,24 @@ pub struct ItemStats {
     /// The server will not buy it: `IsSellable` false (quest items, Academy bread, tokens),
     /// or `Retained` true, the flag a player sets to stop exactly this.
     pub unsellable: bool,
+    /// `Retained` alone (bool 91): also refuses a reduction tool (Tailoring.cs:125-130).
+    pub retained: bool,
+    /// `ClothingPriority` from the header, the CoverageMask; 0 for anything not worn by coverage.
+    pub coverage: u32,
+    /// The spell ids behind `spells`; names are not unique, ids are.
+    pub spell_ids: Vec<u32>,
+    /// Gear ratings by `PropertyInt` (370-389), as appraised.
+    pub ratings: Vec<(u32, i32)>,
+    /// `EquipmentSetId` (int 265), 0 for none.
+    pub set_id: u32,
+    /// Item magic's limits: `ItemDifficulty` (Arcane Lore), `ItemSkillLimit` with
+    /// `ItemSkillLevelLimit`, `HeritageGroup`; 0 for none (WorldObject_Use.cs:204-228, 315-322).
+    pub arcane_lore: u32,
+    pub skill_limit: u32,
+    pub skill_level_limit: u32,
+    pub heritage: u32,
+    /// `HeritageSpecificArmor` (int 324), 0 for any heritage.
+    pub heritage_armor: u32,
 }
 
 /// Damage type bits as words ("Slashing, Fire").
@@ -173,6 +191,7 @@ impl ItemStats {
             ammo_type: o.ammo_type,
             combat_use: o.combat_use,
             spell_id: o.spell_id,
+            coverage: o.coverage,
             ..Default::default()
         }
         .with_launcher_guess()
@@ -321,6 +340,21 @@ impl ItemStats {
             .bools
             .iter()
             .any(|(k, v)| (*k == 69 && !*v) || (*k == 91 && *v));
+        self.retained = a.bool(91).unwrap_or(false);
+        self.ratings = a
+            .ints
+            .iter()
+            .filter(|(k, v)| (370..=389).contains(k) && *v != 0)
+            .map(|&(k, v)| (k, v))
+            .collect();
+        let int = |key: u32| a.int(key).unwrap_or(0).max(0) as u32;
+        self.set_id = int(265);
+        self.arcane_lore = int(109);
+        self.skill_level_limit = int(115);
+        self.heritage = int(188);
+        self.heritage_armor = int(324);
+        self.skill_limit = a.dids.iter().find(|(k, _)| *k == 37).map_or(0, |d| d.1);
+        self.spell_ids = a.spells.clone();
         self.spells = a.spells.iter().map(|s| spell_name(*s)).collect();
         self.with_launcher_guess()
     }
@@ -1870,6 +1904,7 @@ mod tests {
             wielder: None,
             valid_locations: 0,
             wielded_location: 0,
+            coverage: 0,
             icon_overlay: 0,
             icon_underlay: 0,
             spell_id: 0,

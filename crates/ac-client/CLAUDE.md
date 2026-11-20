@@ -187,7 +187,7 @@ target covers its submodules, and a rule's own status line (`note`, `say`) comes
 | `magic.rs` | spellbook, spell bars, enchantments, components, cast checks |
 | `items.rs` | appraisal requests and answers; the item vocabulary is `ac_loot::items` |
 | `profile.rs`, `weapons.rs`, `daytime.rs`, `augmentations.rs` | shims re-exporting `ac_loot::profile` and `ac_loot::weapons`; Dereth's time of day; augmentation gems |
-| `holdings.rs` | every character's inventory snapshots, for the Items window |
+| `holdings.rs`, `suit.rs` | every character's inventory snapshots, for the Items window; their gear, a sheet and the spell table as the Suit Builder's inputs (`ac_suit`) |
 | `reconnect.rs`, `logoff.rs`, `options.rs`, `emotes.rs`, `position.rs` | whether and when a dropped session logs back in; logging every session off on exit; character option bits; soul emotes; `my_position()`: the character's world position |
 | `tally.rs`, `advance.rs` | what the character did lately, for telemetry: this frame's walk (`WalkFrame`), blows traded (`Blows`), supplies short (`SupplyLine`); experience costs and raise messages |
 | `recalls.rs`, `quest_flags.rs`, `quest_log.rs` | recall spells the journey planner can use; the portal quest flags it may plan through, earned by talking to whoever stamps one; each character's quest log |

@@ -180,6 +180,27 @@ pub struct HoldingRecord {
     pub bonded: bool,
     #[serde(skip_serializing_if = "is_false")]
     pub attuned: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub retained: bool,
+    /// The Suit Builder's facts (see [`ItemStats`]); absent in a snapshot older than them.
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub coverage: u32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub spell_ids: Vec<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ratings: Vec<(u32, i32)>,
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub set_id: u32,
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub arcane_lore: u32,
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub skill_limit: u32,
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub skill_level_limit: u32,
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub heritage: u32,
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub heritage_armor: u32,
     /// What this was picked up for, when the character that holds it
     /// wrote it down (`ac_loot::Ledger`). Absent for anything bought,
     /// traded, or in the pack from before there was a profile.
@@ -289,6 +310,16 @@ impl From<&ItemStats> for HoldingRecord {
             tinks: s.tinks,
             bonded: s.bonded,
             attuned: s.attuned,
+            retained: s.retained,
+            coverage: s.coverage,
+            spell_ids: s.spell_ids.clone(),
+            ratings: s.ratings.clone(),
+            set_id: s.set_id,
+            arcane_lore: s.arcane_lore,
+            skill_limit: s.skill_limit,
+            skill_level_limit: s.skill_level_limit,
+            heritage: s.heritage,
+            heritage_armor: s.heritage_armor,
             took: None,
         }
     }
@@ -345,6 +376,16 @@ impl HoldingRecord {
             tinks: self.tinks,
             bonded: self.bonded,
             attuned: self.attuned,
+            retained: self.retained,
+            coverage: self.coverage,
+            spell_ids: self.spell_ids.clone(),
+            ratings: self.ratings.clone(),
+            set_id: self.set_id,
+            arcane_lore: self.arcane_lore,
+            skill_limit: self.skill_limit,
+            skill_level_limit: self.skill_level_limit,
+            heritage: self.heritage,
+            heritage_armor: self.heritage_armor,
             ..Default::default()
         }
     }
@@ -368,6 +409,10 @@ pub struct CharacterHoldings {
     /// [`CharacterHoldings::online_at`]).
     pub online: bool,
     pub items: Vec<HoldingRecord>,
+    /// The character's sheet as the Suit Builder reads it ([`Client::suit_wearer`]), so an
+    /// offline character can be dressed; absent in a snapshot older than it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet: Option<ac_suit::Wearer>,
 }
 
 /// Unix seconds now.
@@ -708,6 +753,7 @@ impl Client {
                     r
                 })
                 .collect(),
+            sheet: self.suit_wearer(),
         })
     }
 
@@ -719,7 +765,8 @@ impl Client {
     /// when it moves.
     pub fn holdings_fingerprint(&self) -> u64 {
         use std::hash::{Hash, Hasher};
-        let mut items: Vec<(u32, u32, u32, u32, bool)> = self
+        // A cut changes only the coverage, so it is in the print too.
+        let mut items: Vec<(u32, u32, u32, u32, u32, bool)> = self
             .world
             .wielded()
             .chain(self.world.inventory())
@@ -729,6 +776,7 @@ impl Client {
                     o.container.unwrap_or(0),
                     o.wielder.unwrap_or(0),
                     o.stack_size,
+                    o.coverage,
                     self.appraisals.contains_key(&o.guid),
                 )
             })
@@ -865,6 +913,7 @@ mod tests {
             guid: 1,
             taken_at: now,
             online: false,
+            sheet: None,
             items: vec![HoldingRecord {
                 guid: 10,
                 name: "Old Dagger".into(),
@@ -919,6 +968,7 @@ mod tests {
             guid: 1,
             taken_at: now,
             online: false,
+            sheet: None,
             items: vec![HoldingRecord {
                 guid: 10,
                 name: "Diamond Scarab".into(),
@@ -1023,6 +1073,7 @@ mod tests {
             guid: 0x5000_0001,
             taken_at: unix_now(),
             online: true,
+            sheet: None,
             items: vec![taper, HoldingRecord::from(&sword())],
         });
         let hits = store.search("one.example", &Query::parse("taper"), unix_now());
@@ -1046,6 +1097,7 @@ mod tests {
             guid: 0x5000_0001,
             taken_at: now,
             online: true,
+            sheet: None,
             items: vec![
                 HoldingRecord::from(&sword()),
                 HoldingRecord {
@@ -1066,6 +1118,7 @@ mod tests {
             guid: 0x5000_0002,
             taken_at: now - 1000,
             online: true,
+            sheet: None,
             items: vec![HoldingRecord::from(&tunic(0x5000_0002))],
         };
         HoldingsStore::save_to(&dir, &alice).unwrap();

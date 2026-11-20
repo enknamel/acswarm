@@ -65,6 +65,7 @@ impl World {
                     wielder: oc.wielder,
                     valid_locations: oc.valid_locations,
                     wielded_location: oc.wielded_location,
+                    coverage: oc.coverage,
                     health: previous.as_ref().and_then(|o| o.health),
                     palette_id: oc.palette_id,
                     sub_palettes: oc.sub_palettes,
