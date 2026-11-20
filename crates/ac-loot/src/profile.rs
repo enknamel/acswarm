@@ -1126,7 +1126,26 @@ pub fn quest_rule() -> Rule {
     }
 }
 
+/// The profile a squad member loots by (docs/squad-design.md section 9, rule 7).
+pub const SQUAD: &str = "Squad";
+
 impl Profile {
+    /// [`SQUAD`]'s: what its quests want and nothing else. It fights nothing, so it buys, salvages
+    /// and drains nothing, and a quest item needs no appraisal.
+    pub fn squad() -> Profile {
+        Profile {
+            name: SQUAD.into(),
+            rules: vec![quest_rule()],
+            looting: Looting {
+                appraise: false,
+                salvage: false,
+                mana_junk: false,
+                ..Looting::default()
+            },
+            ..Default::default()
+        }
+    }
+
     /// Put [`quest_rule`] first, for a profile loaded without one ([`Library::reload`]); false
     /// when a rule already asks for quest items, wherever the player put it.
     pub fn add_quest_rule(&mut self) -> bool {
@@ -2350,6 +2369,27 @@ mod tests {
             rules: above.into_iter().chain([quest_rule(), cheap]).collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_squad_member_takes_what_its_quests_want_and_nothing_else() {
+        let p = Profile::squad();
+        let keep = Verdict::Decided(LootAction::Keep, "quest items".into());
+        assert_eq!(
+            p.judge_test(&tail(), &questing(Some(1)), "Squad A", 0),
+            keep
+        );
+        assert_eq!(
+            p.judge_test(&tail(), &questing(Some(1)), "Squad A", 1),
+            Verdict::None,
+            "one is all its quest asks"
+        );
+        let blade = item("Ornate Sword", item_type::MELEE_WEAPON, 9000);
+        assert_eq!(
+            p.judge_test(&blade, &questing(None), "Squad A", 0),
+            Verdict::None
+        );
+        assert!(!p.looting.salvage && !p.looting.mana_junk);
     }
 
     #[test]
