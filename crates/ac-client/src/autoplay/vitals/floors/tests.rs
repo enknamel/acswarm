@@ -172,3 +172,33 @@ fn a_healer_heals_a_fellow_under_its_own_mana_slider() {
     // Paced as every autoplay cast: in the air, it holds the busy slot for the other rows.
     assert!(c.autoplay.cast_in_flight(now), "Heal Other sent unpaced");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_heals_the_worst_hurt_of_its_squad() {
+    // Rule 5 (docs/squad-design.md section 9): as a healer does, before it fights.
+    let now = Instant::now();
+    let (mut c, _) = testkit::a_caster_knowing(now, &["Heal Other I"]);
+    bars_at(&mut c, 200, 1.0, 1.0, 1.0);
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = crate::autoplay::Role::Escort;
+    team.fellowship = false;
+    team.share_supplies = false;
+    for (guid, name, health) in [(0x5000_0002, "Squad A", 0.6), (0x5000_0003, "Squad B", 0.2)] {
+        let mut m = testkit::mate(guid, name);
+        m.health = health;
+        c.autoplay.team.mates.push(m);
+        let seen = testkit::creature(guid, name);
+        c.world.objects.insert(seen.guid, seen);
+    }
+    assert!(c.autoplay_team(now), "no heal: {}", c.autoplay.status);
+    assert!(
+        c.autoplay.status.contains("healing Squad B"),
+        "{}",
+        c.autoplay.status
+    );
+    c.autoplay.config.team.role = crate::autoplay::Role::Fighter;
+    let later = now + std::time::Duration::from_secs(10);
+    assert!(!c.autoplay_team(later), "a fighter healed");
+}

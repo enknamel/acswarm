@@ -394,6 +394,7 @@ fn describe_as(client: &ac_client::Client, session: usize, with_supplies: bool) 
         opened_first: client.autoplay.opened_first(Instant::now()),
         opens_bodies: client.opens_bodies(),
         hit_by: client.attackers_lately(),
+        squad: client.squad_word(),
     })
 }
 

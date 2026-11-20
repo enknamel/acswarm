@@ -659,3 +659,54 @@ fn a_fight_is_let_go_for_the_pursued_source_come_in_reach() {
         "the Stockpile first"
     );
 }
+
+#[test]
+fn an_escort_on_a_job_fights_only_at_its_source_and_a_members_attacker_first() {
+    // Rule 1 as the user put it, 2026-11-20: on the road nothing is fought; at the source the
+    // sought creature and what is after the squad, the attacker first; the rest left alone.
+    let now = Instant::now();
+    let cfg = Fight::default();
+    let mut c = in_the_field();
+    c.autoplay.config.team.enabled = true;
+    c.autoplay.config.team.role = crate::autoplay::Role::Escort;
+    let me = c.my_position().expect("on its feet");
+    let cell = c.player.as_ref().unwrap().cell;
+    let near = testkit::standing_by(&mut c, 0x8000_0001, "Drudge Skulker", 3.0).guid;
+    let biter = testkit::standing_by(&mut c, 0x8000_0002, "Mosswart", 12.0).guid;
+    let source = testkit::standing_by(&mut c, 0x8000_0003, "Engorged Eater", 16.0).guid;
+    c.world.objects.get_mut(&source).unwrap().weenie_class_id = 28849;
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = me + glam::vec3(14.0, 0.0, 0.0);
+    a.hit_by = vec!["Mosswart".into()];
+    a.squad.errand = Some(crate::autoplay::JobPlace {
+        cell,
+        at: me,
+        hunt: vec![28849],
+    });
+    c.autoplay.team = testkit::view_of(vec![a]);
+    // No job yet: what hit one of the squad, as rule 1 has it.
+    assert_eq!(c.pick_target(&cfg, now), Some(biter), "what hit Squad A");
+    c.autoplay.job = Some(crate::autoplay::EscortJob {
+        quest: "eater".into(),
+        squad: vec!["Squad A".into()],
+        stage: crate::autoplay::JobStage::Work,
+    });
+    assert_eq!(
+        c.pick_target(&cfg, now),
+        Some(biter),
+        "at the source: the attacker"
+    );
+    c.autoplay.team.mates[0].hit_by.clear();
+    assert_eq!(
+        c.pick_target(&cfg, now),
+        Some(source),
+        "then the sought, not the nearer"
+    );
+    // The errand a landblock away: on the road, nothing at all.
+    c.autoplay.team.mates[0].squad.errand.as_mut().unwrap().cell = 0xA9B5_0019;
+    assert_eq!(c.pick_target(&cfg, now), None, "it fought on the road");
+    c.autoplay.job = None;
+    assert_eq!(c.pick_target(&cfg, now), Some(near), "no job: the nearest");
+}

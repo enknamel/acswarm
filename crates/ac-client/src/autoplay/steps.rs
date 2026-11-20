@@ -90,6 +90,16 @@ impl Step {
 /// What a step's scorer returns when it has no opinion.
 const UNDECIDED: f32 = f32::NEG_INFINITY;
 
+/// What an escort's job is worth: its place while the stage moves him or he stands by his squad;
+/// nothing at the job's source with a fight to have there (`Client::escort_due`).
+fn worth_escorting(client: &Client, now: Instant) -> f32 {
+    if client.escort_due(now) {
+        UNDECIDED
+    } else {
+        0.0
+    }
+}
+
 /// The scorer for a step that has nothing to say about its own worth.
 fn by_place(_: &Client, _: Instant) -> f32 {
     UNDECIDED
@@ -492,6 +502,14 @@ pub const STEPS: &[Step] = &[
         run: claimed!(Client::autoplay_read_scrolls),
     },
     Step {
+        name: "escort",
+        layer: Layer::Goal,
+        base: 96.0,
+        why: "an escort on a job takes its squad where the job is, stands for one more than 20 m behind and fights nothing on the way; above a town run, its own grounds and any fight but one at the job's source",
+        worth: worth_escorting,
+        run: claimed!(Client::autoplay_escort),
+    },
+    Step {
         name: "town run",
         layer: Layer::Goal,
         base: TOWN_RUN,
@@ -606,6 +624,16 @@ impl Housekeeping {
 }
 
 pub const HOUSEKEEPING: &[Housekeeping] = &[
+    Housekeeping {
+        name: "move the escort's job on",
+        // What the squad says moves the job on before any row reads it (`team::escort`).
+        run: Client::autoplay_escort_job,
+    },
+    Housekeeping {
+        name: "take up the escort's job",
+        // A squad member pursues its escort's quest once sworn, and lets it go when it parks.
+        run: Client::autoplay_take_job,
+    },
     Housekeeping {
         name: "take up a weapon",
         run: Client::autoplay_pending_wield,

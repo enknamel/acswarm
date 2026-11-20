@@ -1,0 +1,267 @@
+use std::time::Instant;
+
+use glam::Vec3;
+
+use super::*;
+use crate::testkit;
+
+/// Two quests with timers of their own, from the data.
+fn two_timed() -> (String, String) {
+    let mut ids: Vec<&str> = Vec::new();
+    for r in ac_world::quests::all() {
+        let fresh = ids.iter().all(|i| timers_of(i) != timers_of(r.id));
+        if !r.timer.is_empty() && fresh && !ids.contains(&r.id) {
+            ids.push(r.id);
+        }
+        if ids.len() == 2 {
+            break;
+        }
+    }
+    (ids[0].to_string(), ids[1].to_string())
+}
+
+fn waiting_on(id: &str, until: u64) -> Vec<(String, u64)> {
+    timers_of(id)
+        .into_iter()
+        .map(|t| (t.to_string(), until))
+        .collect()
+}
+
+#[test]
+fn a_job_is_taken_only_when_it_is_due_for_every_member() {
+    // The user, 2026-11-20: the squad does every quest together, so its timers stay in step.
+    let (first, second) = two_timed();
+    let jobs = vec![first.clone(), second.clone()];
+    let now = 1_000_000;
+    let fresh: Vec<(String, u64)> = Vec::new();
+    let busy = waiting_on(&first, now + 3600);
+    assert_eq!(
+        choose_job(&jobs, &[&fresh, &fresh], now),
+        Some(first.as_str())
+    );
+    assert_eq!(
+        choose_job(&jobs, &[&fresh, &busy], now),
+        Some(second.as_str()),
+        "one member's timer runs: the next job"
+    );
+    let over = waiting_on(&first, now - 1);
+    assert_eq!(choose_job(&jobs, &[&over], now), Some(first.as_str()));
+    let both: Vec<(String, u64)> = busy
+        .iter()
+        .cloned()
+        .chain(waiting_on(&second, now + 60))
+        .collect();
+    assert_eq!(choose_job(&jobs, &[&fresh, &both], now), None);
+}
+
+#[test]
+fn the_squad_is_led_to_a_hunt_first_then_to_the_first_members_visit() {
+    let hunt = JobPlace {
+        cell: 1,
+        hunt: vec![28849],
+        ..Default::default()
+    };
+    let giver = JobPlace {
+        cell: 2,
+        ..Default::default()
+    };
+    let other = JobPlace {
+        cell: 3,
+        ..Default::default()
+    };
+    assert_eq!(
+        errand_of(&[("B", &giver), ("C", &hunt)]),
+        Some(&hunt),
+        "one still hunts"
+    );
+    assert_eq!(errand_of(&[("C", &other), ("B", &giver)]), Some(&giver));
+    assert_eq!(errand_of(&[]), None);
+}
+
+#[test]
+fn the_squad_parks_at_a_town_lifestone() {
+    let holtburg = ac_world::towns::find("Holtburg").unwrap().world_xy();
+    let stone = town_lifestone(holtburg + glam::Vec2::new(300.0, 0.0)).expect("a lifestone");
+    assert!(stone.at.truncate().distance(holtburg) < 500.0, "{stone:?}");
+}
+
+/// A level-120 escort in the Holtburg field leading `squad`, each following and alive beside him.
+fn escort_of(squad: &[&str]) -> Client {
+    let mut c = testkit::character_of_level(testkit::no_data(), 120);
+    testkit::stand(&mut c, 0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    let me = c.my_position().unwrap();
+    let mates = (0x5000_0002..)
+        .zip(squad)
+        .map(|(guid, name)| {
+            let mut m = testkit::mate(guid, name);
+            m.following = true;
+            m.health = 1.0;
+            m.world = me + Vec3::new(3.0, 0.0, 0.0);
+            m.squad.sworn = true;
+            m
+        })
+        .collect();
+    c.autoplay.team = testkit::view_of(mates);
+    c.autoplay.team.leader = true;
+    c
+}
+
+#[test]
+fn a_sworn_squad_is_gathered_for_a_job_due_and_parked_with_none() {
+    let (first, _) = two_timed();
+    let now = Instant::now();
+    let mut c = escort_of(&["Squad A", "Squad B"]);
+    c.autoplay_escort_job(now);
+    assert!(
+        matches!(
+            c.autoplay.job.as_ref().unwrap().stage,
+            JobStage::Park { .. }
+        ),
+        "no jobs listed: parked"
+    );
+    c.autoplay.config.team.jobs = vec![first.clone()];
+    c.autoplay.team.mates[1].squad.sworn = false;
+    c.autoplay_escort_job(now);
+    assert!(
+        matches!(
+            c.autoplay.job.as_ref().unwrap().stage,
+            JobStage::Park { .. }
+        ),
+        "one unsworn: rule 9"
+    );
+    c.autoplay.team.mates[1].squad.sworn = true;
+    c.autoplay_escort_job(now);
+    let job = c.autoplay.job.clone().unwrap();
+    assert_eq!(job.quest, first);
+    assert!(matches!(job.stage, JobStage::Gather { .. }), "{job:?}");
+    assert_eq!(
+        job.squad,
+        vec!["Squad A".to_string(), "Squad B".to_string()]
+    );
+    c.autoplay_escort_job(now);
+    assert_eq!(
+        c.autoplay.job.as_ref().unwrap().stage,
+        JobStage::Work,
+        "gathered"
+    );
+}
+
+#[test]
+fn a_member_dead_is_gone_back_for_and_one_gone_from_the_board_halts_the_job() {
+    // The user, 2026-11-20: the group recovers its own, or returns and waits for a human.
+    let (first, _) = two_timed();
+    let now = Instant::now();
+    let mut c = escort_of(&["Squad A", "Squad B"]);
+    c.autoplay.job = Some(EscortJob {
+        quest: first.clone(),
+        squad: vec!["Squad A".into(), "Squad B".into()],
+        stage: JobStage::Work,
+    });
+    c.autoplay.team.mates[1].health = 0.0;
+    c.autoplay_escort_job(now);
+    assert_eq!(
+        c.autoplay.job.as_ref().unwrap().stage,
+        JobStage::Fetch {
+            who: "Squad B".into()
+        }
+    );
+    c.autoplay.team.mates[1].health = 1.0;
+    c.autoplay_escort_job(now);
+    assert_eq!(
+        c.autoplay.job.as_ref().unwrap().stage,
+        JobStage::Work,
+        "fetched"
+    );
+    c.autoplay.team.mates.pop();
+    c.autoplay_escort_job(now);
+    let stage = &c.autoplay.job.as_ref().unwrap().stage;
+    assert!(
+        matches!(stage, JobStage::Halt { why, .. } if why.contains("Squad B")),
+        "{stage:?}"
+    );
+    c.autoplay
+        .team
+        .mates
+        .push(testkit::mate(0x5000_0003, "Squad B"));
+    c.autoplay_escort_job(now);
+    assert!(
+        matches!(
+            c.autoplay.job.as_ref().unwrap().stage,
+            JobStage::Halt { .. }
+        ),
+        "a halt waits for a human"
+    );
+}
+
+#[test]
+fn a_job_every_member_handed_in_parks_the_squad_when_nothing_else_is_due() {
+    let (first, _) = two_timed();
+    let now = Instant::now();
+    let unix = crate::holdings::unix_now();
+    let mut c = escort_of(&["Squad A"]);
+    c.autoplay.config.team.jobs = vec![first.clone()];
+    c.autoplay.job = Some(EscortJob {
+        quest: first.clone(),
+        squad: vec!["Squad A".into()],
+        stage: JobStage::Work,
+    });
+    c.autoplay_escort_job(now);
+    assert_eq!(
+        c.autoplay.job.as_ref().unwrap().stage,
+        JobStage::Work,
+        "not handed in"
+    );
+    c.autoplay.team.mates[0].squad.waits = waiting_on(&first, unix + 72_000);
+    c.autoplay_escort_job(now);
+    assert!(matches!(
+        c.autoplay.job.as_ref().unwrap().stage,
+        JobStage::Park { .. }
+    ));
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_puts_a_protection_on_a_member_whose_own_is_running_out() {
+    // Rule 4: by what the member says of its enchantments, before they lapse; one already up for
+    // longer than the top-up window is left.
+    let now = Instant::now();
+    let (mut c, known) = testkit::a_caster_knowing(now, &["Armor Other I"]);
+    for v in c.world.stats.vitals.iter_mut() {
+        v.base = 200;
+        v.current = 200;
+    }
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    let me = c.my_position().unwrap();
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = me + Vec3::new(3.0, 0.0, 0.0);
+    c.autoplay.team = testkit::view_of(vec![a]);
+    let seen = testkit::creature(0x5000_0002, "Squad A");
+    c.world.objects.insert(seen.guid, seen);
+    c.autoplay.job = Some(EscortJob {
+        quest: "sword".into(),
+        squad: vec!["Squad A".into()],
+        stage: JobStage::Work,
+    });
+    let category = c
+        .assets
+        .spell_table()
+        .unwrap()
+        .get(known[0])
+        .unwrap()
+        .category;
+    let lead = c.autoplay.config.buffs.top_up_within;
+    c.autoplay.team.mates[0].squad.buffs = vec![(category, lead + 60.0)];
+    assert!(!c.autoplay_buff_squad(now), "cast on one well covered");
+    c.autoplay.team.mates[0].squad.buffs = vec![(category, lead - 60.0)];
+    assert!(c.autoplay_buff_squad(now), "{}", c.autoplay.status);
+    assert!(c.autoplay.status.contains("protecting Squad A"));
+}

@@ -283,6 +283,12 @@ impl Role {
             Role::Escort => "escort",
         }
     }
+
+    /// Whether it heals the worst hurt mate before it fights: a healer, and an escort its squad
+    /// (docs/squad-design.md section 9, rule 5).
+    pub fn heals_mates(self) -> bool {
+        matches!(self, Role::Healer | Role::Escort)
+    }
 }
 
 /// Hunting with the other characters being played.
@@ -317,6 +323,9 @@ pub struct Team {
     /// and what it does about money. How much of each thing to carry
     /// is the loot profile's buy list.
     pub restock: crate::logistics::Restock,
+    /// An escort's jobs, best first: quest ids with a timer, each taken when due for the whole
+    /// squad (docs/squad-design.md section 10).
+    pub jobs: Vec<String>,
 }
 
 impl Default for Team {
@@ -334,6 +343,7 @@ impl Default for Team {
             follow_distance: 4.0,
             fight_radius: 25.0,
             restock: crate::logistics::Restock::default(),
+            jobs: Vec::new(),
         }
     }
 }

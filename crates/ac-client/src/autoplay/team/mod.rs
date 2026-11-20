@@ -1,4 +1,6 @@
 pub(crate) mod by_hand;
+pub(crate) mod escort;
+pub(crate) mod escorted;
 pub(crate) mod fellowship;
 pub(crate) mod follow;
 pub(crate) mod orders;
@@ -56,8 +58,8 @@ impl Client {
             }
         }
 
-        // A healer looks after the others before it fights.
-        if team.role == Role::Healer {
+        // A healer looks after the others before it fights, and an escort its squad.
+        if team.role.heals_mates() {
             let hurt = self
                 .autoplay
                 .team
@@ -84,6 +86,11 @@ impl Client {
                     }
                 }
             }
+        }
+
+        // An escort keeps its squad's protections up (rule 4).
+        if team.role == Role::Escort && self.autoplay_buff_squad(now) {
+            return true;
         }
 
         // A debuffer softens the team's target before the others hit it.

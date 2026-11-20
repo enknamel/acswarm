@@ -1,0 +1,108 @@
+use std::time::Instant;
+
+use glam::Vec3;
+
+use super::*;
+use crate::autoplay::{EscortJob, JobStage};
+use crate::testkit;
+
+/// A level-1 squad member in the Holtburg field following an escort beside it on `job`.
+fn member_on(job: EscortJob) -> Client {
+    let mut c = testkit::character_of_level(testkit::no_data(), 1);
+    testkit::stand(&mut c, 0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.follow = true;
+    let me = c.my_position().unwrap();
+    let mut escort = testkit::mate(0x5000_0002, "Blargerton");
+    escort.leader = true;
+    escort.leads = true;
+    escort.health = 1.0;
+    escort.role = Role::Escort;
+    escort.world = me + Vec3::new(3.0, 0.0, 0.0);
+    escort.cell = 0xA9B4_0019;
+    escort.squad.job = Some(job);
+    c.autoplay.team = testkit::view_of(vec![escort]);
+    c
+}
+
+fn sworn(c: &mut Client) {
+    c.world.allegiance = Some(ac_world::allegiance::Allegiance {
+        patron: Some(Default::default()),
+        ..Default::default()
+    });
+}
+
+fn working(quest: &str) -> EscortJob {
+    EscortJob {
+        quest: quest.into(),
+        squad: vec!["Squad A".into()],
+        stage: JobStage::Work,
+    }
+}
+
+#[test]
+fn a_member_takes_up_its_escorts_job_only_once_sworn_and_lets_it_go_when_parked() {
+    // Rule 9: sworn before the first hand-in, so the passup flows from it.
+    let now = Instant::now();
+    let mut c = member_on(working("sword"));
+    c.autoplay_take_job(now);
+    assert!(
+        c.autoplay.config.quests.pursue.is_empty(),
+        "taken up unsworn"
+    );
+    sworn(&mut c);
+    c.autoplay_take_job(now);
+    assert!(c.autoplay.config.quests.is_pursued("sword"));
+    let me = c.my_position().unwrap();
+    c.autoplay.team.mates[0].squad.job.as_mut().unwrap().stage = JobStage::Park {
+        cell: 0xA9B4_0019,
+        at: me,
+    };
+    c.autoplay_take_job(now);
+    assert!(
+        c.autoplay.config.quests.pursue.is_empty(),
+        "kept while parked"
+    );
+}
+
+#[test]
+fn a_member_says_its_running_timers_its_oath_and_nothing_of_a_job() {
+    let mut c = member_on(working("sword"));
+    let unix = crate::holdings::unix_now();
+    c.quest_log.waits.insert("running".into(), unix + 600);
+    c.quest_log.waits.insert("over".into(), unix - 600);
+    sworn(&mut c);
+    let word = c.squad_word();
+    assert_eq!(word.waits, vec![("running".to_string(), unix + 600)]);
+    assert!(word.sworn && word.job.is_none());
+}
+
+#[test]
+fn a_parked_squad_stands_at_the_lifestone_rather_than_following() {
+    let mut c = member_on(working("sword"));
+    let stone = c.my_position().unwrap();
+    c.autoplay.team.mates[0].world = stone + Vec3::new(40.0, 0.0, 0.0);
+    c.autoplay.team.mates[0].squad.job.as_mut().unwrap().stage = JobStage::Park {
+        cell: 0xA9B4_0019,
+        at: stone,
+    };
+    let now = Instant::now();
+    assert!(c.autoplay_follow(now, true), "it went after the escort");
+    assert!(!c.is_walking());
+    assert!(
+        c.autoplay.status.contains("lifestone"),
+        "{}",
+        c.autoplay.status
+    );
+}
+
+#[test]
+fn a_member_calls_on_its_giver_only_with_its_escort_standing_there() {
+    let c = member_on(working("sword"));
+    assert!(!c.may_call_on_giver(), "no errand, nothing to call for");
+    let mut alone = c;
+    alone.autoplay.config.team.enabled = false;
+    assert!(alone.may_call_on_giver(), "on its own, as before");
+}

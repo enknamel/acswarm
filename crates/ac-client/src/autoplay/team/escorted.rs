@@ -1,0 +1,157 @@
+//! A squad member's side of its escort's jobs (`escort`, docs/squad-design.md section 10): what it
+//! says on the board, the job taken up once sworn, released to its own errand when the escort
+//! stands at it, and standing at the lifestone while parked or halted.
+
+use std::time::Instant;
+
+use super::escort::{EscortJob, JobPlace, JobStage, SquadWord};
+use super::view::Mate;
+use crate::autoplay::growth::pursuit::PursuitStep;
+use crate::autoplay::{Doing, Role};
+use crate::body::server_walk::reached;
+use crate::Client;
+
+impl Client {
+    /// What this character says on the board for an escort's jobs: an escort its job; anyone its
+    /// running timers, oath, working pursuit, enchantments and whether it lost its leader.
+    pub fn squad_word(&self) -> SquadWord {
+        let unix = crate::holdings::unix_now();
+        let escort = self.autoplay.config.team.role == Role::Escort;
+        SquadWord {
+            job: self.autoplay.job.clone().filter(|_| escort),
+            waits: (self.quest_log.waits.iter())
+                .filter(|(_, until)| **until > unix)
+                .map(|(t, until)| (t.clone(), *until))
+                .collect(),
+            sworn: (self.world.allegiance.as_ref()).is_some_and(|a| a.patron.is_some()),
+            errand: self.errand(),
+            buffs: self.buffs_left(),
+            lost: self.autoplay.lost_leader,
+        }
+    }
+
+    /// The working pursuit's place, and its creatures when it is a hunt.
+    fn errand(&self) -> Option<JobPlace> {
+        let line = self.working_pursuit()?;
+        let place = match &line.step {
+            PursuitStep::Hunt { landblock, .. } => self.pursued_place(*landblock)?,
+            PursuitStep::TakeUp { at, .. }
+            | PursuitStep::HandIn { at, .. }
+            | PursuitStep::PickUp { at, .. }
+            | PursuitStep::OpenChest { at, .. }
+            | PursuitStep::UseOn { at, .. }
+            | PursuitStep::AskFor { at, .. }
+            | PursuitStep::GiveTo { at, .. } => *at,
+            _ => return None,
+        };
+        let hunt = match line.step {
+            PursuitStep::Hunt { .. } => self.autoplay.growth.pursuit_sought.clone(),
+            _ => Vec::new(),
+        };
+        Some(JobPlace {
+            cell: place.cell,
+            at: place.at,
+            hunt,
+        })
+    }
+
+    /// Each enchantment category on the character and the longest left of it, in seconds.
+    fn buffs_left(&self) -> Vec<(u32, f32)> {
+        let mut categories: Vec<u32> = (self.world.stats.enchantments.iter())
+            .map(|e| e.category as u32)
+            .collect();
+        categories.sort_unstable();
+        categories.dedup();
+        categories
+            .into_iter()
+            .filter_map(|c| Some((c, self.category_left(c, 0)?)))
+            .collect()
+    }
+
+    /// The escort this character follows, when its leader is one.
+    pub(crate) fn escort_leader(&self) -> Option<&Mate> {
+        self.followed_leader().filter(|m| m.role == Role::Escort)
+    }
+
+    /// The followed escort's job.
+    fn escorted_job(&self) -> Option<&EscortJob> {
+        self.escort_leader()?.squad.job.as_ref()
+    }
+
+    /// Whether the escort stands at this member's own errand, not a hunt: it is let go to do it
+    /// (pick up, open, ask, take up, hand in), as its pursuit says, while he waits.
+    pub(crate) fn is_released(&self) -> bool {
+        let Some(leader) = self.escort_leader() else {
+            return false;
+        };
+        let working = leader
+            .squad
+            .job
+            .as_ref()
+            .is_some_and(|j| j.stage == JobStage::Work);
+        let Some(e) = self.errand().filter(|e| e.hunt.is_empty() && working) else {
+            return false;
+        };
+        reached(leader.world, e.at, crate::plan::ESCORT_BEHIND)
+    }
+
+    /// Whether a giver may be called on: by anyone but a squad member, only once released at it.
+    pub(crate) fn may_call_on_giver(&self) -> bool {
+        self.escort_leader().is_none() || self.is_released()
+    }
+
+    /// The lifestone a parked or halted squad stands at (`JobStage::stand_at`).
+    pub(crate) fn squad_stand(&self) -> Option<ac_world::Place> {
+        self.escorted_job()?.stage.stand_at()
+    }
+
+    /// Following a parked or halted escort: go to its lifestone and stand there. True while it does.
+    pub(crate) fn stand_for_escort(&mut self, now: Instant) -> bool {
+        let Some(at) = self.squad_stand() else {
+            return false;
+        };
+        let here = self
+            .my_position()
+            .is_some_and(|me| reached(me, at.at, crate::travel::ARRIVE));
+        if here {
+            self.stop_going(Some(self.step_owner()), "at the squad's lifestone");
+            self.autoplay
+                .say(Doing::Idle, "waiting at the lifestone for the escort");
+            return true;
+        }
+        if !self.journey_to(at, crate::travel::ARRIVE) {
+            self.autoplay.note("no way to the squad's lifestone", now);
+            return false;
+        }
+        self.autoplay
+            .say(Doing::Following, "to the lifestone to wait for the escort");
+        true
+    }
+
+    /// Housekeeping, every tick: the escort's job is pursued once sworn (rule 9) and let go when
+    /// it ends, parks or halts. Never acts.
+    pub(crate) fn autoplay_take_job(&mut self, _now: Instant) {
+        let sworn = (self.world.allegiance.as_ref()).is_some_and(|a| a.patron.is_some());
+        let wanted = self
+            .escorted_job()
+            .filter(|j| j.stage.is_together() && !j.quest.is_empty())
+            .map(|j| j.quest.clone())
+            .filter(|_| sworn);
+        let taken = self.autoplay.job_taken.clone();
+        if wanted == taken {
+            return;
+        }
+        let quests = &mut self.autoplay.config.quests;
+        if let Some(old) = taken {
+            quests.stop_pursuing(&old);
+        }
+        if let Some(new) = &wanted {
+            tracing::info!("escorted: taking up {new}");
+            quests.pursue_quest(new, false, crate::holdings::unix_now());
+        }
+        self.autoplay.job_taken = wanted;
+    }
+}
+
+#[cfg(test)]
+mod tests;

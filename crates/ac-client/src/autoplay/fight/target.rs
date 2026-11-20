@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use super::melee::GIVE_UP_FOR;
-use crate::autoplay::{Fight, Style};
+use crate::autoplay::{Fight, Role, Style};
 use crate::dodge::How;
 use crate::{Client, Stance};
 
@@ -256,6 +256,13 @@ impl Client {
     pub(crate) fn pick_target(&mut self, cfg: &Fight, now: Instant) -> Option<u32> {
         let underground = self.underground();
         let me = self.my_position()?;
+        // An escort on a job fights nothing on the road, healing instead (the user, 2026-11-20);
+        // at its source only the sought creatures and what is after the party.
+        let escorting = self.escort_job().is_some();
+        if escorting && !self.is_at_source() {
+            return None;
+        }
+        let source: Vec<u32> = self.job_errand().map(|e| e.hunt).unwrap_or_default();
         // A follower fights beside its leader, not wherever a monster happens to be. Not in the
         // academy, whose tasks (a reflex) come before following: the task's creature is the fight.
         let leader_at = self
@@ -282,6 +289,19 @@ impl Client {
                 (at.distance(me) <= cfg.radius && near_leader).then_some((o.guid, at))
             })
             .collect();
+        let on_mates = self.after_squad(&candidates);
+        let candidates: Vec<(u32, glam::Vec3)> = if escorting {
+            let kept = |g: &u32| {
+                self.world.objects.get(g).is_some_and(|o| {
+                    source.contains(&o.weenie_class_id)
+                        || on_mates.contains(g)
+                        || self.hit_lately_by(&o.name)
+                })
+            };
+            candidates.into_iter().filter(|(g, _)| kept(g)).collect()
+        } else {
+            candidates
+        };
         // With nothing to choose between, the sight test cannot change
         // the answer, and `ready_spells` walks the packs: it is not paid
         // to rank one creature, or none.
@@ -312,15 +332,42 @@ impl Client {
                 // A pursued quest's creature first, in sight or not (the fight walks round to it),
                 // and before a nearer namesake: the jaw's Engorged Eater (28849) shares its name
                 // with the common one (28642).
-                let sought = self
-                    .world
-                    .objects
-                    .get(&guid)
-                    .is_some_and(|o| self.is_sought(o.weenie_class_id));
-                (((!sought) as u8, (!seen) as u8), at.distance(me), guid)
+                let sought = self.world.objects.get(&guid).is_some_and(|o| {
+                    self.is_sought(o.weenie_class_id) || source.contains(&o.weenie_class_id)
+                });
+                let for_mate = on_mates.contains(&guid);
+                (
+                    ((!for_mate) as u8, (!sought) as u8, (!seen) as u8),
+                    at.distance(me),
+                    guid,
+                )
             })
             .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
             .map(|(_, _, g)| g)
+    }
+
+    /// Of `candidates`, what an escort sees after one of its squad, its next pick at the source
+    /// (rule 1): walked at it, or by `plan::hunted_by` what hit it. None for any other role.
+    fn after_squad(&self, candidates: &[(u32, glam::Vec3)]) -> Vec<u32> {
+        if self.autoplay.config.team.role != Role::Escort {
+            return Vec::new();
+        }
+        let named: Vec<(u32, &str, glam::Vec3)> = candidates
+            .iter()
+            .filter_map(|(g, at)| Some((*g, self.world.objects.get(g)?.name.as_str(), *at)))
+            .collect();
+        let mut out = Vec::new();
+        for m in self.autoplay.team.mates.iter().filter(|m| m.guid != 0) {
+            let hand = crate::plan::Hand {
+                world: m.world,
+                hit_by: m.hit_by.clone(),
+                ..Default::default()
+            };
+            out.extend(crate::plan::hunted_by(&named, &hand));
+            let walked = |g: &u32| self.world.objects[g].walked_at == Some(m.guid);
+            out.extend(named.iter().map(|(g, _, _)| *g).filter(walked));
+        }
+        out
     }
 }
 

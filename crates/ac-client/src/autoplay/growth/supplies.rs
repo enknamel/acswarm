@@ -159,7 +159,7 @@ impl Client {
         }
         // The team's work: its debuffs by name, and the healer's heal.
         out.extend(by_name(&cfg.team.debuffs));
-        if cfg.team.role == crate::autoplay::Role::Healer {
+        if cfg.team.role.heals_mates() {
             out.extend(self.spell_by_name("Heal Other"));
         }
         // Its own heals (see `choose_heal`), and the casts that keep

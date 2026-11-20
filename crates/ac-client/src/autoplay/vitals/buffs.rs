@@ -110,7 +110,7 @@ impl Client {
     /// Seconds left on any enchantment of this category at least as
     /// strong as `power`: Strength Self VI already up means Strength
     /// Self IV is not wanted, and the other way round it is.
-    fn category_left(&self, category: u32, power: u32) -> Option<f32> {
+    pub(crate) fn category_left(&self, category: u32, power: u32) -> Option<f32> {
         self.longest_left(|e| e.category as u32 == category && e.power >= power)
     }
 

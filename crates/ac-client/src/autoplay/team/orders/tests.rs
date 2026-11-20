@@ -476,3 +476,53 @@ fn a_team_order_never_takes_a_fight_off_the_pursued_source() {
     assert!(!c.can_take_on(trooper, &cfg, false, now), "the order taken");
     assert!(c.can_take_on(pile.guid, &cfg, false, now));
 }
+
+#[test]
+fn an_escort_waits_for_one_of_its_squad_more_than_twenty_metres_behind() {
+    // Rule 2 (docs/squad-design.md section 9): the user's 20 m, not a leader's four following
+    // distances, and only on a job: a parked squad is not waited for.
+    let now = Instant::now();
+    let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 120);
+    crate::testkit::stand(&mut c, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = crate::autoplay::Role::Escort;
+    team.lead = true;
+    let me = c.my_position().expect("on its feet");
+    let mut a = crate::testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = me + glam::Vec3::new(18.0, 0.0, 0.0);
+    c.autoplay.team = view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(crate::autoplay::EscortJob {
+        quest: "sword".into(),
+        squad: vec!["Squad A".into()],
+        stage: crate::autoplay::JobStage::Work,
+    });
+    assert!(c.squad_behind(now).is_empty(), "18 m is not behind");
+    c.autoplay.team.mates[0].world = me + glam::Vec3::new(25.0, 0.0, 0.0);
+    assert!(c.autoplay_escort(now));
+    assert!(
+        c.autoplay.status.contains("Squad A (25 m off)"),
+        "{}",
+        c.autoplay.status
+    );
+    let row = crate::steps::named("escort").expect("a STEPS row");
+    assert!(row.worth(&c, now) > 0.0);
+    c.autoplay.job.as_mut().unwrap().stage = crate::autoplay::JobStage::Park {
+        cell: 0xA9B4_0019,
+        at: me,
+    };
+    assert!(
+        c.squad_behind(now).is_empty(),
+        "a parked squad was waited for"
+    );
+    c.autoplay.job.as_mut().unwrap().stage = crate::autoplay::JobStage::Work;
+    c.autoplay.config.team.role = crate::autoplay::Role::Fighter;
+    assert!(
+        c.squad_behind(now).is_empty(),
+        "a fighter stood for its party"
+    );
+}

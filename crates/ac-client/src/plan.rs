@@ -66,6 +66,10 @@ pub const DEAL_PATIENCE: Duration = Duration::from_secs(2);
 /// left behind, and the leader waits for it before moving the party on.
 pub const STRAGGLE_TIMES: f32 = 4.0;
 
+/// A squad member further than this behind its escort is waited for, metres: the user's word,
+/// 2026-11-20 (docs/squad-design.md section 9, rule 2).
+pub const ESCORT_BEHIND: f32 = 20.0;
+
 /// The longest the leader waits for stragglers before it moves on
 /// regardless. One stuck behind a wall, or dead across the field, is not
 /// waited for all afternoon: the following brings it along.
@@ -521,7 +525,11 @@ pub struct Straggler {
 /// those alive and following; one hunting on its own, or dead across
 /// the field, is not waited for.
 pub fn stragglers(leader: Vec3, keep: f32, hands: &[Hand]) -> Vec<Straggler> {
-    let too_far = keep.max(1.5) * STRAGGLE_TIMES;
+    stragglers_past(leader, keep.max(1.5) * STRAGGLE_TIMES, hands)
+}
+
+/// [`stragglers`] with the distance behind given in metres: an escort's [`ESCORT_BEHIND`].
+pub fn stragglers_past(leader: Vec3, too_far: f32, hands: &[Hand]) -> Vec<Straggler> {
     let mut out: Vec<Straggler> = hands
         .iter()
         .filter(|h| h.following && h.health > 0.0)

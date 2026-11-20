@@ -9,9 +9,8 @@ One `Client` per game session: connection, `World`, body, the manual actions a U
 1. drain the socket and `World::apply` each message; server chat goes to `chat_message()` (`session/chat.rs`), which hands refusals in words to `hear_refusal()` (`refused.rs`)
 2. manual-play timers: `tick_combat()`, `tick_loot()`, `tick_store()`, `tick_giving()`, `tick_appraise()`
 3. `tick_autoplay()` (`autoplay/mod.rs`), then `tick_retag()` (`autoplay/ledger/retag.rs`) and `save_ledger()` (`autoplay/ledger/store.rs`)
-4. `tick_player()` (`body/player_tick.rs`) runs `tick_visit()` (`visit.rs`), walks the journey's
-   stretch (`walk_journey()`), steers the slot's walk along its planned route (`body/standing.rs`,
-   `ac_nav::Steering`) and moves the body (`player.rs`)
+4. `tick_player()` (`body/player_tick.rs`) runs `tick_visit()` (`visit.rs`), walks the journey's stretch (`walk_journey()`),
+   steers the slot's walk along its planned route (`body/standing.rs`, `ac_nav::Steering`) and moves the body (`player.rs`)
 
 `tick_autoplay()`, in order:
 - once no leader is followed, whatever switched it off: `stop_following()`, which lets go of only
@@ -28,9 +27,8 @@ One `Client` per game session: connection, `World`, body, the manual actions a U
 
 ## Steps
 
-`steps::STEPS` (`autoplay/steps.rs`): an unscored goal is worth its `base`; `weigh` takes goals,
-best first, ties to the earlier row; reflexes run in table order, `base` unread. `LOOT_AT_REST` (45)
-is under `follow` (50); `WALK_TO_A_FIGHT` (40) ties `resume the journey`, second.
+`steps::STEPS` (`autoplay/steps.rs`): an unscored goal is worth its `base`; `weigh` takes goals, best first, ties to the earlier row; reflexes run in table order, `base` unread.
+`LOOT_AT_REST` (45) is under `follow` (50); `WALK_TO_A_FIGHT` (40) ties `resume the journey`, second.
 
 | # | step | layer | worth | runs |
 |---|---|---|---|---|
@@ -48,18 +46,19 @@ is under `follow` (50); `WALK_TO_A_FIGHT` (40) ties `resume the journey`, second
 | 12 | salvage | goal | 100 | `autoplay_salvage` |
 | 13 | give | goal | 98 | `autoplay_give` |
 | 14 | read scrolls | goal | 97 | `autoplay_read_scrolls` |
-| 15 | town run | goal | `worth_town_run` | `autoplay_town_run` |
-| 16 | mule | goal | `worth_muling` | `autoplay_mule` |
-| 17 | summon | goal | `worth_fighting` | `autoplay_summon` |
-| 18 | fight | goal | `worth_fighting` | `autoplay_fight` |
-| 19 | keep to the area | goal | 70 | `autoplay_keep_to_area` |
-| 20 | buffs | goal | 60 | `autoplay_buff` |
-| 21 | follow | goal | 50 | `autoplay_follow` |
-| 22 | resume the journey | goal | 40 | `autoplay_resume_journey` |
-| 23 | explore | goal | 20 | `autoplay_explore` |
-| 24 | grow | goal | 10 | `autoplay_grow` |
+| 15 | escort | goal | `worth_escorting` | `autoplay_escort` |
+| 16 | town run | goal | `worth_town_run` | `autoplay_town_run` |
+| 17 | mule | goal | `worth_muling` | `autoplay_mule` |
+| 18 | summon | goal | `worth_fighting` | `autoplay_summon` |
+| 19 | fight | goal | `worth_fighting` | `autoplay_fight` |
+| 20 | keep to the area | goal | 70 | `autoplay_keep_to_area` |
+| 21 | buffs | goal | 60 | `autoplay_buff` |
+| 22 | follow | goal | 50 | `autoplay_follow` |
+| 23 | resume the journey | goal | 40 | `autoplay_resume_journey` |
+| 24 | explore | goal | 20 | `autoplay_explore` |
+| 25 | grow | goal | 10 | `autoplay_grow` |
 
-Housekeeping, every tick, never claiming it: `autoplay_pending_wield`, `autoplay_shield`, `autoplay_rearm`, `autoplay_stock`, `autoplay_claim_pet_kills`, `autoplay_mana_stones`, `autoplay_reveal_aetheria`, `autoplay_refill_essences`, `autoplay_tidy`, `autoplay_learn_scrolls`, `autoplay_spend_xp`.
+Housekeeping, every tick, never claiming it: `autoplay_escort_job`, `autoplay_take_job`, `autoplay_pending_wield`, `autoplay_shield`, `autoplay_rearm`, `autoplay_stock`, `autoplay_claim_pet_kills`, `autoplay_mana_stones`, `autoplay_reveal_aetheria`, `autoplay_refill_essences`, `autoplay_tidy`, `autoplay_learn_scrolls`, `autoplay_spend_xp`.
 
 ## Systems
 
@@ -86,9 +85,9 @@ target covers its submodules, and a rule's own status line (`note`, `say`) comes
 | healing | `autoplay_survive`, `choose_heal`, `self_heals`, `autoplay_vitals`, `bar_under_slider` | `autoplay/vitals/heal.rs`, `autoplay/vitals/floors.rs` | `Autoplay.config.survive`, `Autoplay.last_heal`, `Autoplay.last_vital` | heal, floors | autoplay::vitals::heal | heal, vitals |
 | buffs | `autoplay_buff`, `wanted_buffs`, `due_buff`, `wanted`, `autoplay_mana_stones` | `autoplay/vitals/buffs.rs`, `buffs.rs`, `autoplay/mana_stones.rs` | `Autoplay.config.buffs`, `Autoplay.last_buff`, `Autoplay.item_buffs`, `Autoplay.mana_stones` | buff | autoplay::vitals::buffs | buff |
 | recruiting | `autoplay_fellowship`, `autoplay_accept_invites`, `next_invitee`, `hear_recruit_refusal` | `autoplay/team/fellowship.rs` | `Autoplay.recruited`, `Autoplay.held_off`, `Team.fellowship` | invit | autoplay::team::fellowship | recruit |
-| team board | `autoplay_team`, `leader_mate`, `worst_hurt`, `rival_leader` | `autoplay/team/mod.rs`, `autoplay/team/view.rs`, `crates/ac-plugin/src/team.rs` | `Autoplay.team` (`TeamView.mates`), `Config.team` | leader | autoplay::team | mate |
+| team board, escort jobs | `autoplay_team`, `leader_mate`, `worst_hurt`, `rival_leader`, `autoplay_escort`, `autoplay_escort_job`, `autoplay_buff_squad`, `squad_word`, `autoplay_take_job`, `is_released` | `autoplay/team/mod.rs`, `autoplay/team/view.rs`, `crates/ac-plugin/src/team.rs`, `autoplay/team/escort.rs`, `autoplay/team/escorted.rs` | `Autoplay.team` (`TeamView.mates`), `Config.team`, `Autoplay.job`, `Team.jobs`, `Mate.squad` | leader, escort | autoplay::team | mate |
 | fellowship planner | `plan_for_team`, `take_orders`, `assign_targets`, `deal_bodies`, `stragglers` | `autoplay/team/orders.rs`, `plan.rs` | `Autoplay.planner`, `Autoplay.orders` | plan:: | autoplay::team::orders | plan, order |
-| follow | `autoplay_follow`, `stop_following`, `followed_leader`, `is_led`, `team_leader`, `follow_break` | `autoplay/team/follow.rs` | `Autoplay.follow_trip`, `Autoplay.followed`, `Team.follow`, `Client.going` (`FOLLOW_ROWS`' walks) | follow | autoplay::team::follow | follow |
+| follow | `autoplay_follow`, `stop_following`, `followed_leader`, `is_led`, `team_leader`, `follow_break`, `follow_into` | `autoplay/team/follow.rs` | `Autoplay.follow_trip`, `Autoplay.followed`, `Team.follow`, `Client.going` (`FOLLOW_ROWS`' walks) | follow | autoplay::team::follow | follow |
 | played by hand | `autoplay_by_hand`, `autoplay_assist` | `autoplay/team/by_hand.rs` | `Team.follow`, `Team.focus_fire` | by_hand | autoplay::team::by_hand | assist |
 | quartermaster | `autoplay_quartermaster`, `autoplay_stock`, `decide`, `quartermaster`, `hand_out` | `autoplay/team/quartermaster.rs`, `logistics.rs`, `autoplay/growth/policy.rs` | `growth::State.mode`, `Team.restock` | quartermaster | autoplay::team::quartermaster | quartermaster |
 | town run | `autoplay_town_run`, `grow_town_run`, `start_town_run`, `grow_run_step`, `grow_run_next`, `choose_stop`, `pick_vendor`, `plan_calls`, `giver_step` | `autoplay/growth/town_run/mod.rs`, `autoplay/growth/town_run/counter.rs`, `autoplay/growth/town_run/vendor.rs`, `autoplay/growth/town_run/panel.rs`, `autoplay/growth/town_run/calls.rs`, `crates/ac-world/src/tour.rs`, `shopping.rs`, `crates/ac-vendor/src/run.rs` | `growth::State.run`, `growth::State.shop` | counter | autoplay::growth::town_run | town_run, counter |
@@ -165,6 +164,7 @@ target covers its submodules, and a rule's own status line (`note`, `say`) comes
   vitae's `shy_of()`); `can_keep_target()` holds the fight in hand, wherever the leader is.
 - Going with the leader, `is_led()`: keep to the area (bar into its dungeon after a leader in it),
   resume the journey, explore and a ground step aside, none is put aside; the area limits its fights.
+  An escort's squad (docs/squad-design.md) follows it into dungeons (`follow_into()`), holds while it fights, parks, and does its own errand once the escort stands at it (`is_released()`); on a job's road the escort fights nothing (`autoplay_escort()`).
 - Played by hand, `autoplay_by_hand()`: with autoplay off only the team's own rules run -- invites,
   a leader's fellowship, following and assisting. Nothing takes the legs or the hands for an errand
   of its own: no town run, no ground, no experience spent, no weapon changed, no target picked.

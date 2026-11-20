@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use super::shuts::DEAL_WINDOW;
 use super::turns::CLAIM_STALE;
-use crate::autoplay::{corpse_within_reach, Autoplay, Doing, Fight};
+use crate::autoplay::{corpse_within_reach, Autoplay, Doing, Fight, Role};
 use crate::Client;
 
 impl Autoplay {
@@ -249,7 +249,7 @@ impl Client {
         }
         let waiting_for = match (self.autoplay.straggling_since, me) {
             (Some(_), Some(mine)) => {
-                crate::plan::stragglers(mine, self.autoplay.config.team.follow_distance, &hands)
+                crate::plan::stragglers_past(mine, self.too_far_behind(), &hands)
                     .into_iter()
                     .map(|s| s.name)
                     .collect()
@@ -324,9 +324,8 @@ impl Client {
             self.autoplay.straggling_since = None;
             return false;
         };
-        let keep = team.follow_distance;
         let hands = self.hands_of_team(now, false);
-        let behind = crate::plan::stragglers(me, keep, &hands);
+        let behind = crate::plan::stragglers_past(me, self.too_far_behind(), &hands);
         if behind.is_empty() {
             self.autoplay.straggling_since = None;
             return false;
@@ -344,6 +343,28 @@ impl Client {
         self.autoplay
             .say(Doing::Idle, crate::plan::waiting_line(&behind));
         true
+    }
+
+    /// How far behind a follower may fall before the leader waits, metres: an escort's
+    /// `plan::ESCORT_BEHIND`, any other's `plan::STRAGGLE_TIMES` following distances.
+    fn too_far_behind(&self) -> f32 {
+        let team = &self.autoplay.config.team;
+        match team.role {
+            Role::Escort => crate::plan::ESCORT_BEHIND,
+            _ => team.follow_distance.max(1.5) * crate::plan::STRAGGLE_TIMES,
+        }
+    }
+
+    /// An escort on a job with its squad: those more than `plan::ESCORT_BEHIND` behind it.
+    pub(crate) fn squad_behind(&self, now: Instant) -> Vec<crate::plan::Straggler> {
+        if self.escort_job().is_none() || !self.autoplay.team.leader {
+            return Vec::new();
+        }
+        let Some(me) = self.my_position() else {
+            return Vec::new();
+        };
+        let hands = self.hands_of_team(now, false);
+        crate::plan::stragglers_past(me, crate::plan::ESCORT_BEHIND, &hands)
     }
 }
 

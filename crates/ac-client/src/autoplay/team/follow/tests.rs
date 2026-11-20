@@ -609,3 +609,63 @@ fn a_leader_on_the_floor_above_is_walked_up_to_not_stood_under() {
         t.goal
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_squad_goes_into_the_dungeon_after_its_escort() {
+    // Rule 3 (docs/squad-design.md section 9): an escort clears its dungeon with its squad behind
+    // it, so its followers take the portal in; any other leader indoors elsewhere is waited for.
+    let follower = |role| {
+        let mut c = following_over(testkit::game_data(), 0.0);
+        let leader = &mut c.autoplay.team.mates[0];
+        leader.role = role;
+        leader.cell = 0x01F6_0289;
+        leader.world = ac_world::landblock_origin(0x01F6_0289) + Vec3::new(96.7, -10.0, 0.0);
+        c
+    };
+    let mut c = follower(crate::autoplay::Role::Escort);
+    ticks(&mut c, Instant::now(), 3);
+    assert_eq!(
+        c.visiting(),
+        Some("Holtburg Dungeon"),
+        "{}",
+        c.autoplay.status
+    );
+    let mut c = follower(crate::autoplay::Role::Fighter);
+    ticks(&mut c, Instant::now(), 3);
+    assert_eq!(c.visiting(), None, "it went in after a fighter");
+}
+
+#[test]
+fn a_squad_holds_where_it_is_while_its_escort_clears_ahead() {
+    // Rule 6 (docs/squad-design.md section 9): the escort fighting, its squad stands at the last
+    // spot cleared, catch up and follow both; with the fight over it follows again.
+    let mut c = following(30.0);
+    c.autoplay.team.mates[0].role = crate::autoplay::Role::Escort;
+    c.autoplay.team.mates[0].target = Some(0x8000_0001);
+    let now = Instant::now();
+    assert!(c.autoplay_follow(now, true), "catch up let go");
+    assert!(c.autoplay_follow(now, false), "follow let go");
+    assert!(!c.is_walking(), "it walked into the fight");
+    assert!(
+        c.autoplay.status.contains("holding"),
+        "{}",
+        c.autoplay.status
+    );
+    c.autoplay.team.mates[0].target = None;
+    c.autoplay_follow(now, false);
+    assert!(
+        !c.autoplay.status.contains("holding"),
+        "{}",
+        c.autoplay.status
+    );
+    // A fighter's followers go with it into its fight, as before.
+    let mut c = following(30.0);
+    c.autoplay.team.mates[0].target = Some(0x8000_0001);
+    c.autoplay_follow(now, false);
+    assert!(
+        !c.autoplay.status.contains("holding"),
+        "{}",
+        c.autoplay.status
+    );
+}

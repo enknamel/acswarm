@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use super::view::Mate;
-use crate::autoplay::{Doing, Release};
+use crate::autoplay::{Doing, Release, Role};
 use crate::body::server_walk::reached;
 use crate::did::Did;
 use crate::{Client, Owner};
@@ -48,7 +48,9 @@ impl Client {
     /// Whether the leader says where this character goes: followed, and not on a town run of its
     /// own, which following waits out. Its own walks step aside; the area limits only its fights.
     pub(crate) fn is_led(&self) -> bool {
-        self.followed_leader().is_some() && !self.autoplay.growth.town_run_under_way()
+        self.followed_leader().is_some()
+            && !self.autoplay.growth.town_run_under_way()
+            && !self.is_released()
     }
 
     /// Keep up with the leader: fly when it flies, walk straight after
@@ -83,6 +85,24 @@ impl Client {
             return false;
         };
         let keep = team.follow_distance.max(1.5);
+        // A parked or halted escort's squad stands at its lifestone; one let go to its own errand
+        // does it (docs/squad-design.md section 10).
+        if leader.role == Role::Escort {
+            if self.squad_stand().is_some() {
+                return self.stand_for_escort(now);
+            }
+            if self.is_released() {
+                return false;
+            }
+        }
+        // A squad holds at the last cleared spot while its escort clears ahead (rule 6,
+        // docs/squad-design.md section 9): it fights nothing, and is not led into the fight.
+        if leader.role == Role::Escort && leader.target.is_some() {
+            self.stop_going(Some(self.step_owner()), "the escort clears ahead");
+            let holding = format!("holding while {} clears ahead", leader.name);
+            self.autoplay.say(Doing::Following, holding);
+            return true;
+        }
         // Into an arena and through its rooms the way the leader went: a teleport and portals.
         if let Some(on) = self.follow_arena(&leader, now) {
             if on {
@@ -158,6 +178,9 @@ impl Client {
             let indoors = leader.cell & 0xFFFF >= 0x100;
             let my_block = self.player.as_ref().map(|p| p.landblock());
             if indoors && my_block != Some(leader.cell & 0xFFFF_0000) {
+                if leader.role == Role::Escort && self.follow_into(&leader, me, now) {
+                    return true;
+                }
                 self.stop_going(Some(self.step_owner()), "the leader is indoors elsewhere");
                 self.autoplay
                     .say(Doing::Following, "waiting for the leader to come out");
@@ -189,16 +212,42 @@ impl Client {
             if let Some(why) = refused.filter(|_| !self.traveling()) {
                 self.autoplay
                     .note(format!("no way to {} ({why})", leader.name), now);
+                // Said on the board: an escort comes back for it.
+                self.autoplay.lost_leader = true;
                 return false;
             }
         }
+        self.autoplay.lost_leader = false;
         self.autoplay
             .say(Doing::Following, format!("following {}", leader.name));
         true
     }
 
+    /// After an escort into the dungeon it stands in, through the portal nearest (`hunt::entrance`),
+    /// the visit planning the way there whole as keep_to_area's does. False with no way in.
+    fn follow_into(&mut self, leader: &Mate, me: glam::Vec3, now: Instant) -> bool {
+        if self.visiting().is_some() {
+            if self.is_own_visit() {
+                self.tick_visit(now);
+            }
+            return true;
+        }
+        let Some(portal) = crate::hunt::entrance(leader.cell, me.truncate()) else {
+            return false;
+        };
+        if !self.visit_portal(portal) {
+            let why = format!("no way to {} after {}", portal.name, leader.name);
+            self.autoplay.note(why, now);
+            return false;
+        }
+        let into = format!("into {} after {}", portal.name, leader.name);
+        self.autoplay.say(Doing::Following, into);
+        true
+    }
+
     /// Standing beside the leader: following's walk and its journey after it end.
     fn stop_at_leader(&mut self) {
+        self.autoplay.lost_leader = false;
         self.stop_going(Some(self.step_owner()), "beside the leader");
         if self.autoplay.follow_trip.take().is_some() && self.traveling() {
             self.cancel_travel();

@@ -131,6 +131,8 @@ pub struct Mate {
     /// `Autoplay::attacked_by`): what the leader's plan reads to give
     /// it the creature that is on it rather than the party's.
     pub hit_by: Vec<String>,
+    /// What it says for an escort's jobs (`Client::squad_word`).
+    pub squad: crate::autoplay::SquadWord,
 }
 
 impl Mate {

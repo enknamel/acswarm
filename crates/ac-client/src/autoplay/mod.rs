@@ -92,6 +92,7 @@ pub(crate) use loot::room::Room;
 pub(crate) use loot::take::refused_item;
 pub(crate) use loot::walk::CorpseWalk;
 pub use mule::{Delivery, Meet};
+pub use team::escort::{EscortJob, JobPlace, JobStage, SquadWord};
 pub(crate) use team::fellowship::FELLOWSHIP_FULL;
 #[cfg(doc)]
 use team::fellowship::{FOUNDING_WAIT, HELD_OFF_FIRST, RECRUIT_AGAIN, RECRUIT_FLOOR, YIELD_AFTER};
@@ -320,6 +321,14 @@ pub struct Autoplay {
     /// Since when the leader has been waiting for stragglers before
     /// moving the party on (see `Client::waits_for_stragglers`).
     pub(crate) straggling_since: Option<Instant>,
+    /// An escort's job for its squad (`team::escort`), said on the board.
+    pub(crate) job: Option<team::escort::EscortJob>,
+    /// A squad member's escort job it pursues now (`Client::autoplay_take_job`).
+    pub(crate) job_taken: Option<String>,
+    /// Following found no way to the leader: said on the board, so an escort comes back for it.
+    pub(crate) lost_leader: bool,
+    /// Protections an escort cast on its squad lately: member, category, when.
+    pub(crate) squad_buffed: Vec<(u32, u32, Instant)>,
     /// The first shot thrown at a target since anything last got to it,
     /// and when: damage, a resist or an evasion clears it. The time spent
     /// walking to a clear shot, with nothing thrown, is not a miss.

@@ -1,0 +1,545 @@
+//! An escort's jobs (docs/squad-design.md section 10): one quest at a time, taken when it is due for
+//! every member of the squad, which goes everywhere together, so their timers stay in step. The
+//! escort leads to each member's errand, kills only at a hunt's source, fetches a member that died
+//! or lost the way, and halts at a town lifestone when one cannot be fetched. Between jobs the
+//! squad is parked at a town lifestone while the escort hunts alone. The members' side: `escorted`.
+
+use std::time::Instant;
+
+use glam::Vec3;
+use serde::{Deserialize, Serialize};
+
+use super::view::Mate;
+use crate::autoplay::{Doing, Role};
+use crate::body::server_walk::reached;
+use crate::Client;
+
+/// What an escort tells its squad: the job's quest, who is in the squad, and the stage.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EscortJob {
+    /// The `ac_world::quests` id; empty while parked or halted with no job.
+    pub quest: String,
+    /// The squad by name, as it stood when the job began: one gone from the board halts it.
+    pub squad: Vec<String>,
+    pub stage: JobStage,
+}
+
+/// Where a job stands.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum JobStage {
+    /// The escort goes to the squad; it follows him.
+    Gather { cell: u32, at: Vec3 },
+    /// The squad follows him to each errand in turn.
+    #[default]
+    Work,
+    /// The squad goes back with him for `who`: dead, or with no way to him.
+    Fetch { who: String },
+    /// The squad waits at a town lifestone, logged in, while he hunts alone.
+    Park { cell: u32, at: Vec3 },
+    /// Everyone waits at a town lifestone for a human: `why` names the member.
+    Halt { cell: u32, at: Vec3, why: String },
+}
+
+impl JobStage {
+    /// Where the squad stands while parked or halted, not following.
+    pub fn stand_at(&self) -> Option<ac_world::Place> {
+        match self {
+            JobStage::Park { cell, at } | JobStage::Halt { cell, at, .. } => {
+                Some(ac_world::Place {
+                    at: *at,
+                    cell: *cell,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether the squad travels with him now: a job's road, where he fights nothing he passes.
+    pub fn is_together(&self) -> bool {
+        matches!(
+            self,
+            JobStage::Gather { .. } | JobStage::Work | JobStage::Fetch { .. }
+        )
+    }
+}
+
+/// A member's working pursuit, as it tells its escort: where it must be, and the creatures sought
+/// there when that is a hunt (else none).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct JobPlace {
+    pub cell: u32,
+    pub at: Vec3,
+    pub hunt: Vec<u32>,
+}
+
+impl JobPlace {
+    pub fn place(&self) -> ac_world::Place {
+        ac_world::Place {
+            at: self.at,
+            cell: self.cell,
+        }
+    }
+}
+
+/// What a squad member and its escort say on the board beside the rest of the row.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SquadWord {
+    /// An escort's job.
+    pub job: Option<EscortJob>,
+    /// A member's quest timers still running: timer name and the unix second it ends.
+    pub waits: Vec<(String, u64)>,
+    /// A member has sworn to a patron: a job is taken up only then (rule 9).
+    pub sworn: bool,
+    /// A member's working pursuit, while it has one.
+    pub errand: Option<JobPlace>,
+    /// A member's enchantments: category, and seconds left as it spoke.
+    pub buffs: Vec<(u32, f32)>,
+    /// A member found no way to its escort (`follow`'s refusal): it is fetched.
+    pub lost: bool,
+}
+
+/// The timers of quest `id`'s rows.
+fn timers_of(id: &str) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = ac_world::quests::rows_of(id)
+        .map(|r| r.timer)
+        .filter(|t| !t.is_empty())
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// Whether `waits` has one of quest `id`'s timers running at `now` (unix seconds).
+pub(crate) fn is_waiting(id: &str, waits: &[(String, u64)], now: u64) -> bool {
+    timers_of(id)
+        .iter()
+        .any(|t| waits.iter().any(|(w, until)| w == t && *until > now))
+}
+
+/// The first of `jobs` due for every member (`waits` each), so all do it together.
+pub(crate) fn choose_job<'j>(
+    jobs: &'j [String],
+    waits: &[&[(String, u64)]],
+    now: u64,
+) -> Option<&'j str> {
+    jobs.iter()
+        .find(|q| waits.iter().all(|w| !is_waiting(q, w, now)))
+        .map(String::as_str)
+}
+
+/// The errand the escort leads to: a hunt while any member still hunts, else the visit of the
+/// first member by name. Members' errands are one quest's, so they share a few places.
+pub(crate) fn errand_of<'m>(errands: &[(&str, &'m JobPlace)]) -> Option<&'m JobPlace> {
+    let mut by_name: Vec<&(&str, &JobPlace)> = errands.iter().collect();
+    by_name.sort_by(|a, b| a.0.cmp(b.0));
+    by_name
+        .iter()
+        .find(|(_, e)| !e.hunt.is_empty())
+        .or_else(|| by_name.first())
+        .map(|(_, e)| *e)
+}
+
+/// The town lifestone nearest `from`: the lifestone nearest the town nearest it.
+pub(crate) fn town_lifestone(from: glam::Vec2) -> Option<ac_world::Place> {
+    let town = ac_world::towns::PLACES.iter().min_by(|a, b| {
+        a.world_xy()
+            .distance(from)
+            .total_cmp(&b.world_xy().distance(from))
+    })?;
+    let stone = ac_world::landmarks::nearest_lifestone(town.world_xy())?;
+    Some(ac_world::Place {
+        at: stone.at,
+        cell: stone.cell,
+    })
+}
+
+impl Client {
+    /// The escort's job while its squad travels with it (`JobStage::is_together`).
+    pub(crate) fn escort_job(&self) -> Option<&EscortJob> {
+        let team = &self.autoplay.config.team;
+        if !team.enabled || team.role != Role::Escort {
+            return None;
+        }
+        self.autoplay.job.as_ref().filter(|j| j.stage.is_together())
+    }
+
+    /// The squad on the board: the mates following this escort.
+    fn squad(&self) -> Vec<&Mate> {
+        let mut squad: Vec<&Mate> = (self.autoplay.team.mates.iter())
+            .filter(|m| m.guid != 0 && m.following)
+            .collect();
+        squad.sort_by(|a, b| a.name.cmp(&b.name));
+        squad
+    }
+
+    /// The errand the job leads to now, from the squad's own (`errand_of`).
+    pub(crate) fn job_errand(&self) -> Option<JobPlace> {
+        self.escort_job().filter(|j| j.stage == JobStage::Work)?;
+        let errands: Vec<(&str, &JobPlace)> = self
+            .squad()
+            .into_iter()
+            .filter_map(|m| Some((m.name.as_str(), m.squad.errand.as_ref()?)))
+            .collect();
+        errand_of(&errands).cloned()
+    }
+
+    /// Whether the escort stands at its job's hunt: the source's landblock, where it kills.
+    pub(crate) fn is_at_source(&self) -> bool {
+        let Some(e) = self.job_errand().filter(|e| !e.hunt.is_empty()) else {
+            return false;
+        };
+        let here = self.player.as_ref().map(|p| p.landblock());
+        here == Some(e.cell & 0xFFFF_0000)
+    }
+
+    /// Housekeeping, every tick: the escort's job moved on by what the squad says. Never acts.
+    pub(crate) fn autoplay_escort_job(&mut self, now: Instant) {
+        let team = &self.autoplay.config.team;
+        if !team.enabled || team.role != Role::Escort || !self.autoplay.team.leader {
+            return;
+        }
+        let Some(me) = self.my_position() else { return };
+        let unix = crate::holdings::unix_now();
+        let squad: Vec<Mate> = self.squad().into_iter().cloned().collect();
+        let job = self.autoplay.job.clone();
+        let next = match job {
+            None => self.park_or_gather(&squad, me, unix, None),
+            Some(job) => match &job.stage {
+                JobStage::Halt { .. } => None,
+                JobStage::Park { cell, at } => {
+                    let parked = ac_world::Place {
+                        at: *at,
+                        cell: *cell,
+                    };
+                    self.park_or_gather(&squad, me, unix, Some(parked))
+                        .filter(|j| j.stage != job.stage)
+                }
+                _ => self.job_goes_on(&job, &squad, me, unix),
+            },
+        };
+        if let Some(next) = next {
+            let said = format!("escort: {} {:?}", next.quest, next.stage);
+            tracing::info!("{said}");
+            if let JobStage::Halt { why, .. } = &next.stage {
+                tracing::warn!("escort halted: {why}");
+            }
+            self.autoplay.note(said, now);
+            self.autoplay.job = Some(next);
+        }
+    }
+
+    /// With no job in hand: one due for the whole squad, all sworn, gathers it (from `parked`, or
+    /// where its first member stands); else it is parked at the town lifestone nearest.
+    fn park_or_gather(
+        &self,
+        squad: &[Mate],
+        me: Vec3,
+        unix: u64,
+        parked: Option<ac_world::Place>,
+    ) -> Option<EscortJob> {
+        let names: Vec<String> = squad.iter().map(|m| m.name.clone()).collect();
+        let waits: Vec<&[(String, u64)]> = squad.iter().map(|m| m.squad.waits.as_slice()).collect();
+        let ready = !squad.is_empty() && squad.iter().all(|m| m.squad.sworn);
+        let jobs = &self.autoplay.config.team.jobs;
+        if let Some(quest) = choose_job(jobs, &waits, unix).filter(|_| ready) {
+            let at = parked.or_else(|| {
+                let first = squad.first()?;
+                Some(ac_world::Place {
+                    at: first.world,
+                    cell: first.cell,
+                })
+            })?;
+            return Some(EscortJob {
+                quest: quest.to_string(),
+                squad: names,
+                stage: JobStage::Gather {
+                    cell: at.cell,
+                    at: at.at,
+                },
+            });
+        }
+        let stone = parked.or_else(|| town_lifestone(me.truncate()))?;
+        Some(EscortJob {
+            quest: String::new(),
+            squad: names,
+            stage: JobStage::Park {
+                cell: stone.cell,
+                at: stone.at,
+            },
+        })
+    }
+
+    /// A job under way moved on: one gone from the board halts it, one dead or lost is fetched,
+    /// a gathered squad works, and a job every member has handed in gives way to the next.
+    fn job_goes_on(
+        &self,
+        job: &EscortJob,
+        squad: &[Mate],
+        me: Vec3,
+        unix: u64,
+    ) -> Option<EscortJob> {
+        let with = |stage: JobStage| {
+            Some(EscortJob {
+                stage,
+                ..job.clone()
+            })
+        };
+        let gone = job
+            .squad
+            .iter()
+            .find(|n| !squad.iter().any(|m| &m.name == *n));
+        if let Some(who) = gone {
+            let stone = town_lifestone(me.truncate())?;
+            return with(JobStage::Halt {
+                cell: stone.cell,
+                at: stone.at,
+                why: format!("{who} left the board"),
+            });
+        }
+        let near = |m: &Mate| m.health > 0.0 && m.world.distance(me) <= crate::plan::ESCORT_BEHIND;
+        match &job.stage {
+            JobStage::Fetch { who } => {
+                let fetched = squad.iter().find(|m| &m.name == who).is_none_or(near);
+                fetched.then(|| with(JobStage::Work)).flatten()
+            }
+            JobStage::Gather { .. } => squad
+                .iter()
+                .all(near)
+                .then(|| with(JobStage::Work))
+                .flatten(),
+            _ => {
+                if let Some(m) = squad.iter().find(|m| m.health <= 0.0 || m.squad.lost) {
+                    return with(JobStage::Fetch {
+                        who: m.name.clone(),
+                    });
+                }
+                let done = squad
+                    .iter()
+                    .all(|m| is_waiting(&job.quest, &m.squad.waits, unix));
+                if !done {
+                    return None;
+                }
+                let waits: Vec<&[(String, u64)]> =
+                    squad.iter().map(|m| m.squad.waits.as_slice()).collect();
+                match choose_job(&self.autoplay.config.team.jobs, &waits, unix) {
+                    Some(quest) => Some(EscortJob {
+                        quest: quest.to_string(),
+                        ..job.clone()
+                    }),
+                    None => {
+                        let stone = town_lifestone(me.truncate())?;
+                        with(JobStage::Park {
+                            cell: stone.cell,
+                            at: stone.at,
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    /// What the escort row is worth acting on: a stage that moves him (gathering, fetching, parking
+    /// the squad, halting) or a member behind; at a hunt's source, or under attack, nothing.
+    pub(crate) fn escort_due(&self, now: Instant) -> bool {
+        let Some(job) = self.autoplay.job.as_ref() else {
+            return false;
+        };
+        if self.autoplay.config.team.role != Role::Escort || !self.autoplay.config.team.enabled {
+            return false;
+        }
+        match &job.stage {
+            JobStage::Halt { .. } => true,
+            JobStage::Park { cell, at } => self.my_position().is_some_and(|me| {
+                let stone = ac_world::Place {
+                    at: *at,
+                    cell: *cell,
+                };
+                // Parked once the squad stands there with him; then he hunts alone.
+                !self
+                    .squad()
+                    .iter()
+                    .all(|m| m.world.distance(stone.at) <= ESCORT_PARKED)
+                    && !reached(me, stone.at, crate::travel::ARRIVE)
+            }),
+            JobStage::Gather { .. } | JobStage::Fetch { .. } => true,
+            // At the errand he stands by for the squad, his own hunting, town runs and grounds
+            // left; at the source a fight in sight or in hand is the fight row's (rule 1).
+            JobStage::Work => {
+                let fight = self.attack_target.is_some()
+                    || self.autoplay.casting_at().is_some()
+                    || self.autoplay.nearest_fight.is_some();
+                !self.squad_behind(now).is_empty() || !(self.is_at_source() && fight)
+            }
+        }
+    }
+
+    /// Whether he stands at the job's errand: on a hunt's source landblock, else at its place.
+    fn is_at_errand(&self) -> bool {
+        let Some(e) = self.job_errand() else {
+            return true;
+        };
+        if !e.hunt.is_empty() {
+            return self.is_at_source();
+        }
+        self.my_position()
+            .is_some_and(|me| reached(me, e.at, crate::travel::ARRIVE))
+    }
+
+    /// The escort row (rule 2 and section 10): wait for one behind, else take the squad where the
+    /// stage says. A journey that cannot be planned to a member halts the job. True while acting.
+    pub(crate) fn autoplay_escort(&mut self, now: Instant) -> bool {
+        let Some(job) = self.autoplay.job.clone() else {
+            return false;
+        };
+        let behind = self.squad_behind(now);
+        if job.stage.is_together() && !behind.is_empty() {
+            self.autoplay
+                .say(Doing::Idle, crate::plan::waiting_line(&behind));
+            return true;
+        }
+        let (goal, said) = match &job.stage {
+            JobStage::Halt { cell, at, why } => (
+                ac_world::Place {
+                    at: *at,
+                    cell: *cell,
+                },
+                format!("halted for a human: {why}"),
+            ),
+            JobStage::Park { cell, at } | JobStage::Gather { cell, at } => (
+                ac_world::Place {
+                    at: *at,
+                    cell: *cell,
+                },
+                "taking the squad to the lifestone".to_string(),
+            ),
+            JobStage::Fetch { who } => {
+                let Some(m) = self.squad().into_iter().find(|m| &m.name == who) else {
+                    return false;
+                };
+                let at = ac_world::Place {
+                    at: m.world,
+                    cell: m.cell,
+                };
+                (at, format!("going back for {who}"))
+            }
+            JobStage::Work => {
+                let errand = self.job_errand().filter(|_| !self.is_at_errand());
+                let Some(e) = errand else {
+                    self.autoplay.say(
+                        Doing::Idle,
+                        format!("standing by the squad for {}", job.quest),
+                    );
+                    return true;
+                };
+                (e.place(), format!("taking the squad on for {}", job.quest))
+            }
+        };
+        let here = self
+            .my_position()
+            .is_some_and(|me| reached(me, goal.at, crate::travel::ARRIVE));
+        if !here && !self.journey_to(goal, crate::travel::ARRIVE) {
+            self.autoplay.note(format!("no way: {said}"), now);
+            // One that cannot be gone back for is a human's to see to.
+            if let JobStage::Fetch { who } = &job.stage {
+                let why = format!("no way back to {who}");
+                let stone = self
+                    .my_position()
+                    .and_then(|me| town_lifestone(me.truncate()));
+                if let Some(stone) = stone {
+                    tracing::warn!("escort halted: {why}");
+                    let stage = JobStage::Halt {
+                        cell: stone.cell,
+                        at: stone.at,
+                        why,
+                    };
+                    self.autoplay.job = Some(EscortJob { stage, ..job });
+                }
+            }
+            return false;
+        }
+        self.autoplay.say(Doing::Traveling, said);
+        true
+    }
+}
+
+/// Metres from the lifestone a member stands parked at: the user's 20 m (`plan::ESCORT_BEHIND`).
+const ESCORT_PARKED: f32 = crate::plan::ESCORT_BEHIND;
+
+/// Rule 4's protections, each the best known (`spell_by_name`): the user's default, 2026-11-20.
+const PROTECTIONS: [&str; 8] = [
+    "Armor Other",
+    "Blade Protection Other",
+    "Piercing Protection Other",
+    "Bludgeoning Protection Other",
+    "Fire Protection Other",
+    "Cold Protection Other",
+    "Acid Protection Other",
+    "Lightning Protection Other",
+];
+
+impl Client {
+    /// Rule 4: a protection with under `top_up_within` left on a member at hand, by its own word,
+    /// if it lands; one sent is not sent again while the board may not have heard it.
+    pub(crate) fn autoplay_buff_squad(&mut self, now: Instant) -> bool {
+        if self.escort_job().is_none() || self.autoplay.cast_in_flight(now) {
+            return false;
+        }
+        let Some(me) = self.my_position() else {
+            return false;
+        };
+        let lead = self.autoplay.config.buffs.top_up_within;
+        let table = self.assets.spell_table().ok();
+        let grace = crate::plan::ORDERS_LAST;
+        self.autoplay
+            .squad_buffed
+            .retain(|(_, _, at)| now.duration_since(*at) < grace);
+        let mut due: Option<(f32, u32, u32, u32, String)> = None;
+        for m in self.squad() {
+            let at_hand = m.health > 0.0 && m.world.distance(me) <= crate::plan::ESCORT_BEHIND;
+            if !at_hand || !self.world.objects.contains_key(&m.guid) {
+                continue;
+            }
+            for name in PROTECTIONS {
+                let Some(spell) = self.spell_by_name(name) else {
+                    continue;
+                };
+                if !matches!(self.can_cast_well(spell), crate::magic::CastCheck::Ok) {
+                    continue;
+                }
+                let Some(category) = table
+                    .as_ref()
+                    .and_then(|t| t.get(spell))
+                    .map(|s| s.category)
+                else {
+                    continue;
+                };
+                let sent = (self.autoplay.squad_buffed.iter())
+                    .any(|(g, c, _)| *g == m.guid && *c == category);
+                let left = (m.squad.buffs.iter())
+                    .find(|(c, _)| *c == category)
+                    .map_or(0.0, |(_, l)| *l);
+                if sent || left > lead || due.as_ref().is_some_and(|d| d.0 <= left) {
+                    continue;
+                }
+                due = Some((left, spell, category, m.guid, m.name.clone()));
+            }
+        }
+        let Some((_, spell, category, guid, name)) = due else {
+            return false;
+        };
+        self.select(Some(guid));
+        if !self.cast_paced(spell, now) {
+            return false;
+        }
+        self.autoplay.squad_buffed.push((guid, category, now));
+        self.autoplay
+            .say(Doing::Buffing, format!("protecting {name}"));
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests;
