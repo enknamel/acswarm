@@ -66,3 +66,43 @@ fn a_squad_never_outgrows_a_fellowship_with_its_escort() {
         8
     );
 }
+
+#[test]
+fn the_squad_s_profile_is_put_on_the_shelf_once_and_an_edit_stands() {
+    let shelf = ac_client::profile::Library::default();
+    let dir = std::env::temp_dir().join(format!("acswarm-squad-shelf-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    shelf.open(&dir);
+    shelve_profile(&shelf);
+    let put = shelf.get(ac_client::profile::SQUAD).expect("shelved");
+    assert_eq!(put.rules.len(), 1);
+    let mut edited = (*put).clone();
+    edited.rules.clear();
+    shelf.put(edited).unwrap();
+    shelve_profile(&shelf);
+    assert!(shelf
+        .get(ac_client::profile::SQUAD)
+        .unwrap()
+        .rules
+        .is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_squad_s_chain_runs_from_its_first_member_down() {
+    let t = Template {
+        count: 3,
+        ..Template::default()
+    };
+    let links = chain(&t, "rawr", "Blargerton");
+    let names: Vec<&str> = links.iter().map(|l| l.character.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "Blargerton Squad A",
+            "Blargerton Squad B",
+            "Blargerton Squad C"
+        ]
+    );
+    assert_eq!(links[0].account, "rawrsquad1");
+}

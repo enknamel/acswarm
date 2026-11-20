@@ -2,7 +2,8 @@
 //! account of its own (one session an account). Making one remembers the accounts in the login
 //! store and gives each a fleet entry that creates its character from the [`Template`] and plays it
 //! as [`Role::Squad`]; the escort's own entry becomes [`Role::Escort`]. The fleet's Start all
-//! followers then logs them in. See docs/squad-design.md.
+//! followers then logs them in, and fealty swears them into a chain under the escort
+//! ([`chain`]). See docs/squad-design.md.
 
 use serde::{Deserialize, Serialize};
 
@@ -73,6 +74,28 @@ pub fn names(escort_account: &str, escort_name: &str, n: u32) -> (String, String
         format!("{account}squad{n}"),
         format!("{first} Squad {}", crate::mules::letters(n)),
     )
+}
+
+/// Put the squad's loot profile ([`ac_client::profile::Profile::squad`]) on `shelf` when it is
+/// missing: one the player has since edited stands.
+pub fn shelve_profile(shelf: &ac_client::profile::Library) {
+    if shelf.get(ac_client::profile::SQUAD).is_some() {
+        return;
+    }
+    if let Err(e) = shelf.put(ac_client::profile::Profile::squad()) {
+        tracing::warn!("squad: cannot write the squad's loot profile: {e}");
+    }
+}
+
+/// The squad of `t` in the order its chain is sworn: A to the escort, B to A, and so on
+/// (docs/squad-design.md section 5).
+pub fn chain(t: &Template, escort_account: &str, escort_name: &str) -> Vec<crate::fealty::Link> {
+    (1..=t.count.min(MAX_MEMBERS))
+        .map(|n| {
+            let (account, character) = names(escort_account, escort_name, n);
+            crate::fealty::Link { account, character }
+        })
+        .collect()
 }
 
 /// Make the squad of `t` on `host` for the escort on `escort_account`, called `escort_name`: a

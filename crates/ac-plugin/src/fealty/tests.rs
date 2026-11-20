@@ -165,11 +165,13 @@ fn a_request_is_taken_once_off_the_board() {
         vec![
             Request {
                 target: "Blargerton".into(),
-                rank: 6
+                rank: 6,
+                chain: Vec::new()
             },
             Request {
                 target: "Other".into(),
-                rank: 2
+                rank: 2,
+                chain: Vec::new()
             }
         ]
     );
@@ -184,4 +186,85 @@ fn a_member_works_no_quest_of_the_players() {
     c.autoplay.config.quests.chosen.push("ishaqsmace".into());
     member_rules(&mut c);
     assert_eq!(c.autoplay.config.quests, Default::default());
+}
+
+fn squad(n: u32) -> Vec<Link> {
+    (1..=n)
+        .map(|i| Link {
+            account: format!("rawrsquad{i}"),
+            character: format!("Blargerton Squad {}", crate::mules::letters(i)),
+        })
+        .collect()
+}
+
+#[test]
+fn a_chain_swears_each_member_to_the_one_before_and_the_first_to_the_target() {
+    let mut t = Tree {
+        shape: Shape::Chain,
+        ..Default::default()
+    };
+    t.link(&squad(3));
+    let patrons: Vec<u32> = t.members.iter().map(|m| t.patron_slot(m.slot)).collect();
+    assert_eq!(patrons, vec![0, 1, 2], "A to the target, B to A, C to B");
+    assert!(chain_oaths(&t).is_empty(), "nobody is out of the Academy");
+    // B out first: its patron A is not, so B waits; A swears to the target as it comes out.
+    t.members[1].ready = true;
+    assert!(chain_oaths(&t).is_empty());
+    t.members[0].ready = true;
+    assert_eq!(
+        chain_oaths(&t),
+        vec![1, 2],
+        "one vassal a patron: both at once"
+    );
+    t.members[0].sworn = true;
+    assert_eq!(chain_oaths(&t), vec![2]);
+}
+
+#[test]
+fn a_squad_made_again_keeps_what_its_chain_has_sworn() {
+    let mut t = Tree {
+        shape: Shape::Chain,
+        ..Default::default()
+    };
+    t.link(&squad(2));
+    t.members[0].made = true;
+    t.members[0].ready = true;
+    t.members[0].sworn = true;
+    t.link(&squad(3));
+    assert_eq!(t.members.len(), 3);
+    assert!(t.members[0].sworn && !t.members[2].made);
+    assert_eq!(t.members[2].slot, 3);
+}
+
+#[test]
+fn a_chain_is_asked_for_on_the_board_beside_the_trees() {
+    let mut board = Blackboard::default();
+    ask(&mut board, "Blargerton", 6);
+    ask_chain(&mut board, " Blargerton ", &squad(2));
+    let asked: Vec<Request> =
+        serde_json::from_value(board.get(BUILD_KEY).unwrap().clone()).unwrap();
+    assert_eq!(asked.len(), 2);
+    assert!(asked[0].chain.is_empty());
+    assert_eq!(asked[1].target, "Blargerton");
+    assert_eq!(asked[1].chain, squad(2));
+    // An older roster file, with no shape, reads as the trees it held.
+    let old: Tree = serde_json::from_str(r#"{"target": "Blargerton", "rank": 3}"#).unwrap();
+    assert_eq!(old.shape, Shape::Tree);
+    assert_eq!(old.patron_slot(5), 2);
+}
+
+#[test]
+fn a_chain_member_keeps_the_fleet_s_rules() {
+    // A hosted account is given no saved rules and `member_rules` turns its team off; a squad
+    // member that follows its escort keeps both.
+    let mut chain = Tree {
+        shape: Shape::Chain,
+        ..Default::default()
+    };
+    chain.link(&squad(1));
+    let trees = [chain, tree(1)];
+    assert_eq!(
+        hosted(&trees),
+        vec![serde_json::json!({ "account": "blargertonvassal1" })]
+    );
 }

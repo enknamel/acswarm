@@ -335,6 +335,9 @@ pub(crate) fn apply_role(cfg: &mut ac_client::autoplay::Config, role: Role) {
             cfg.team.fellowship = false;
             cfg.team.follow = true;
             cfg.team.lead = false;
+            // Its quests are its escort's jobs, once sworn (rules 8 and 9); its loot, theirs (7).
+            cfg.quests = Default::default();
+            cfg.loot.profile = ac_client::profile::SQUAD.into();
         }
         Role::Manual => {}
     }
@@ -1943,8 +1946,8 @@ impl Fleet {
         self.rebuild();
     }
 
-    /// Make the squad of the form's template for the session being played, its escort; true when
-    /// the roster changed.
+    /// Make the squad of the form's template for the session being played, its escort, and ask
+    /// fealty to swear it into a chain under the escort; true when the roster changed.
     fn make_squad(&mut self, cx: &mut Ctx) -> bool {
         let escort = cx
             .clients
@@ -1964,6 +1967,7 @@ impl Fleet {
         });
         self.entries = entries;
         self.rebuild();
+        crate::fealty::ask_chain(cx.board, &name, &crate::squad::chain(&t, &account, &name));
         cx.log(format!(
             "{name} escorts a squad of {} {}: {} account(s) new, created on first Start",
             t.count.min(crate::squad::MAX_MEMBERS),
@@ -1985,6 +1989,9 @@ impl Fleet {
     fn apply_role_now(cx: &mut Ctx, i: usize, role: Role) {
         if let Some(c) = cx.clients.get_mut(i) {
             apply_role(&mut c.autoplay.config, role);
+            if role == Role::Squad {
+                crate::squad::shelve_profile(&c.profiles);
+            }
             tracing::info!(
                 session = i,
                 account = c.config.account,
@@ -2923,8 +2930,12 @@ mod tests {
         assert!(t.enabled && t.lead && !t.follow && !t.fellowship);
         assert_eq!(t.role, Part::Escort);
         let mut member = ac_client::autoplay::Config::default();
+        member.quests.on = true;
+        member.quests.chosen.push("ishaqsmace".into());
         apply_role(&mut member, Role::Squad);
         assert!(member.enabled && !member.fight.enabled);
+        assert_eq!(member.quests, Default::default(), "a quest of the player's");
+        assert_eq!(member.loot.profile, ac_client::profile::SQUAD);
         let t = &member.team;
         assert!(t.enabled && t.follow && !t.lead && !t.fellowship);
         // Switched by hand at 50: what the two roles turned off comes back.

@@ -2,7 +2,8 @@
 //! characters made for it. ACE's rank (AllegianceNode.cs:69-88) is the greater of one more than
 //! the lower of a patron's top two vassals' ranks and the higher one, so rank X is a full binary
 //! tree of 2^X - 1 whose root swears to the target last, and X+1 a new bottom row under its leaves.
-//! The roster, passwords with it, is `fealty.json` (owner-only); work runs while the target plays.
+//! A [`Shape::Chain`] is a squad's line, its sessions run by the fleet. The roster, passwords with
+//! it, is `fealty.json` (owner-only); work runs while the target plays.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -42,11 +43,33 @@ const LOGIN_LOST: Duration = Duration::from_secs(300);
 /// Between one session on an account ending and the next starting: the server lets the first go.
 const ACCOUNT_REST: Duration = Duration::from_secs(10);
 
-/// Raise `target`, a character logged in to this process, to allegiance rank `rank`.
+/// Raise `target`, a character logged in to this process, to allegiance rank `rank`, or with a
+/// `chain`, swear those characters in a line under it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Request {
     pub target: String,
     pub rank: u32,
+    #[serde(default)]
+    pub chain: Vec<Link>,
+}
+
+/// One character of a chain, by its account: the first swears to the target, each next to the one
+/// before it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    pub account: String,
+    pub character: String,
+}
+
+/// How an allegiance's members hang under its target.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Shape {
+    /// A full binary tree raised to a rank, of characters made and logged in here.
+    #[default]
+    Tree,
+    /// A squad's line under its escort (docs/squad-design.md section 5): each member swears as it
+    /// leaves the Academy, its sessions and rules the fleet's.
+    Chain,
 }
 
 /// One allegiance under construction.
@@ -59,6 +82,7 @@ pub struct Tree {
     pub target: String,
     /// The rank asked for.
     pub rank: u32,
+    pub shape: Shape,
     pub accounts: Vec<Account>,
     pub members: Vec<Member>,
     /// Character names handed out so far: a refused one is never tried again.
@@ -66,6 +90,30 @@ pub struct Tree {
 }
 
 impl Tree {
+    /// The slot `slot` swears to; 0 is the target.
+    fn patron_slot(&self, slot: u32) -> u32 {
+        match self.shape {
+            Shape::Tree => slot / 2,
+            Shape::Chain => slot.saturating_sub(1),
+        }
+    }
+
+    /// The members of a chain as `links` name them, in order; one already known keeps its state.
+    fn link(&mut self, links: &[Link]) {
+        let was = std::mem::take(&mut self.members);
+        for (slot, l) in (1..).zip(links) {
+            let kept = was
+                .iter()
+                .find(|m| m.account == l.account && same_name(&m.character, &l.character));
+            self.members.push(Member {
+                slot,
+                account: l.account.clone(),
+                character: l.character.clone(),
+                ..kept.cloned().unwrap_or_default()
+            });
+        }
+    }
+
     /// A member for every slot below the rank that has none, each on an account of its depth's
     /// parity with room, else on a new one; answers the accounts made.
     pub fn fill(&mut self) -> Vec<Account> {
@@ -165,14 +213,34 @@ pub struct Fealty {
 
 /// Ask for `target` to be raised to `rank` (a panel, a script).
 pub fn ask(board: &mut Blackboard, target: &str, rank: u32) {
+    post(
+        board,
+        Request {
+            target: target.trim().to_string(),
+            rank,
+            chain: Vec::new(),
+        },
+    );
+}
+
+/// Ask for `chain` to be sworn in a line under `target` (the fleet's Make squad).
+pub fn ask_chain(board: &mut Blackboard, target: &str, chain: &[Link]) {
+    post(
+        board,
+        Request {
+            target: target.trim().to_string(),
+            rank: 0,
+            chain: chain.to_vec(),
+        },
+    );
+}
+
+fn post(board: &mut Blackboard, r: Request) {
     let mut asked: Vec<Request> = board
         .get(BUILD_KEY)
         .and_then(|v| serde_json::from_value(v.clone()).ok())
         .unwrap_or_default();
-    asked.push(Request {
-        target: target.trim().to_string(),
-        rank,
-    });
+    asked.push(r);
     if let Ok(v) = serde_json::to_value(asked) {
         board.set_local(BUILD_KEY, v);
     }
@@ -186,7 +254,11 @@ impl Plugin for Fealty {
     fn on_event(&mut self, cx: &mut Ctx, ev: &Event) {
         if let Event::CharacterCreateFailed(code) = ev {
             let account = cx.client().config.account.clone();
-            if self.member_on(&account).is_some() {
+            // A chain's characters are the fleet's to make.
+            let ours = self
+                .member_on(&account)
+                .is_some_and(|(t, _)| self.trees[t].shape == Shape::Tree);
+            if ours {
                 tracing::warn!("fealty: making a character on {account} was refused ({code:#x})");
                 self.refused.push(account);
             }
@@ -241,27 +313,42 @@ impl Fealty {
                 continue;
             };
             let host = cx.clients[t].config.host.clone();
-            let rank = r.rank.clamp(1, MAX_RANK);
-            let i = match self.tree_of(&host, &r.target) {
+            let shape = if r.chain.is_empty() {
+                Shape::Tree
+            } else {
+                Shape::Chain
+            };
+            let i = match self.tree_of(&host, &r.target, shape) {
                 Some(i) => i,
                 None => {
                     self.trees.push(Tree {
                         host,
                         target: r.target.trim().to_string(),
+                        shape,
                         ..Default::default()
                     });
                     self.trees.len() - 1
                 }
             };
+            if shape == Shape::Chain {
+                tracing::info!(
+                    "fealty: {} is to head a chain of {}",
+                    r.target,
+                    r.chain.len()
+                );
+                self.trees[i].link(&r.chain);
+                continue;
+            }
+            let rank = r.rank.clamp(1, MAX_RANK);
             tracing::info!("fealty: {} is to be raised to rank {rank}", r.target);
             self.trees[i].rank = rank;
         }
     }
 
-    fn tree_of(&self, host: &str, target: &str) -> Option<usize> {
+    fn tree_of(&self, host: &str, target: &str, shape: Shape) -> Option<usize> {
         self.trees
             .iter()
-            .position(|t| t.host == host && same_name(&t.target, target))
+            .position(|t| t.host == host && t.shape == shape && same_name(&t.target, target))
     }
 
     /// The tree and member index of the member on `account`.
@@ -275,14 +362,8 @@ impl Fealty {
     /// Every tree looked after: its members made up to its rank, the sessions it wants logged in
     /// and the rest logged off, and each oath under way tended.
     fn look(&mut self, cx: &mut Ctx) {
-        let accounts: Vec<_> = self
-            .trees
-            .iter()
-            .flat_map(|t| &t.members)
-            .map(|m| serde_json::json!({ "account": m.account }))
-            .collect();
         cx.board
-            .set_local(ACCOUNTS_KEY, serde_json::Value::Array(accounts));
+            .set_local(ACCOUNTS_KEY, serde_json::Value::Array(hosted(&self.trees)));
         for account in std::mem::take(&mut self.refused) {
             self.rename_refused(cx, &account);
         }
@@ -292,7 +373,10 @@ impl Fealty {
             if here.is_none() {
                 continue;
             }
-            self.grow(cx, t);
+            let tree = self.trees[t].shape == Shape::Tree;
+            if tree {
+                self.grow(cx, t);
+            }
             self.note_members(cx, t);
             let online: Vec<u32> = self.trees[t]
                 .members
@@ -300,7 +384,15 @@ impl Fealty {
                 .filter(|m| session_of(cx, &self.trees[t].host, &m.account, &m.character).is_some())
                 .map(|m| m.slot)
                 .collect();
-            let plan = wanted(&self.trees[t], &online);
+            let plan = if tree {
+                wanted(&self.trees[t], &online)
+            } else {
+                // The fleet keeps a chain's sessions: only its oaths are fealty's.
+                Plan {
+                    online: Vec::new(),
+                    oaths: chain_oaths(&self.trees[t]),
+                }
+            };
             for slot in &plan.online {
                 wanted_members.push((t, *slot));
             }
@@ -333,17 +425,18 @@ impl Fealty {
             let Some(s) = session_of(cx, &host, &m.account, &m.character) else {
                 continue;
             };
-            let patron = match m.slot {
-                1 => target.clone(),
+            let patron = match self.trees[t].patron_slot(m.slot) {
+                0 => target.clone(),
                 n => self.trees[t]
                     .members
                     .iter()
-                    .find(|p| p.slot == n / 2)
+                    .find(|p| p.slot == n)
                     .map(|p| p.character.clone())
                     .unwrap_or_default(),
             };
+            let tree = self.trees[t].shape == Shape::Tree;
             let c = &mut cx.clients[s];
-            if !self.leaving.iter().any(|(a, _)| a == &m.account) {
+            if tree && !self.leaving.iter().any(|(a, _)| a == &m.account) {
                 member_rules(c);
             }
             if c.world.player_guid.is_none() || c.player.is_none() {
@@ -385,12 +478,12 @@ impl Fealty {
             let Some(v) = session_of(cx, &tree.host, &m.account, &m.character) else {
                 continue;
             };
-            let p = match m.slot {
-                1 => target_session(cx, &tree),
+            let p = match tree.patron_slot(m.slot) {
+                0 => target_session(cx, &tree),
                 n => tree
                     .members
                     .iter()
-                    .find(|p| p.slot == n / 2 && p.ready)
+                    .find(|p| p.slot == n && p.ready)
                     .and_then(|p| session_of(cx, &tree.host, &p.account, &p.character)),
             };
             let Some(p) = p.filter(|p| !cx.clients[*p].quitting) else {
@@ -566,6 +659,17 @@ impl Fealty {
     }
 }
 
+/// Every tree member's `{"account"}` for [`ACCOUNTS_KEY`]: a chain's members play by the player's
+/// saved rules and their fleet role, as any follower does.
+fn hosted(trees: &[Tree]) -> Vec<serde_json::Value> {
+    trees
+        .iter()
+        .filter(|t| t.shape == Shape::Tree)
+        .flat_map(|t| &t.members)
+        .map(|m| serde_json::json!({ "account": m.account }))
+        .collect()
+}
+
 /// A member's rules: autoplay only to get out of the Academy, then standing where it is.
 fn member_rules(c: &mut Client) {
     let out = c.player.is_some() && is_out_of_academy(c);
@@ -658,6 +762,17 @@ fn wanted(tree: &Tree, online: &[u32]) -> Plan {
     }
 }
 
+/// A chain's oaths now, by vassal slot: each unsworn member out of the Academy whose patron is out
+/// too (the first's is the target); one vassal a patron, so all at once (ConfirmationManager.cs:36).
+fn chain_oaths(tree: &Tree) -> Vec<u32> {
+    let ready = |slot: u32| slot == 0 || tree.members.iter().any(|m| m.slot == slot && m.ready);
+    tree.members
+        .iter()
+        .filter(|m| m.ready && !m.sworn && ready(tree.patron_slot(m.slot)))
+        .map(|m| m.slot)
+        .collect()
+}
+
 /// `ms` added to `out` when none of their accounts is there already, nor shared between them, and
 /// there is room; true when they were (or already are) all in.
 fn claim<'a>(out: &mut Vec<&'a Member>, ms: &[&'a Member]) -> bool {
@@ -705,6 +820,9 @@ fn progress(tree: &Tree, server_rank: u32) -> String {
     let made = tree.members.iter().filter(|m| m.made).count();
     let ready = tree.members.iter().filter(|m| m.ready).count();
     let sworn = tree.members.iter().filter(|m| m.sworn).count();
+    if tree.shape == Shape::Chain {
+        return format!("a chain of {n}: {made} made, {ready} out of the Academy, {sworn} sworn");
+    }
     let state = if sworn == n && n > 0 {
         "done"
     } else {
