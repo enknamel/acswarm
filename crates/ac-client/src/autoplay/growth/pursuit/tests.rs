@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::quest_log::{considered_rows, quest_board};
 
+mod keeping;
 mod ranking;
 
 const NOW: u64 = 1_000_000;
@@ -226,6 +227,7 @@ fn work_in(
         led,
         chains: fake,
         dropped,
+        place_dropped: &|_, _| false,
         unlocked: &|_| false,
         ways: &BTreeMap::new(),
         gem_grounds: &Default::default(),
@@ -796,7 +798,10 @@ fn a_kill_task_is_hunted_on_the_ground_reached_soonest_not_the_one_with_most_spa
         .into_iter()
         .filter_map(|(lb, at)| {
             let there = c.pursued_pace(lb)?.pace.soonest();
-            c.journey_plan(at, &quests).map(|t| (t.seconds + there, lb))
+            c.journey_plan(at, &quests)
+                .ok()
+                .flatten()
+                .map(|t| (t.seconds + there, lb))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, lb)| lb);
@@ -1917,6 +1922,30 @@ fn an_npc_is_not_asked_for_an_item_with_no_room_in_the_pack_for_it() {
     );
 }
 
+/// [`Client::gem_way`] asked until its onward plans are all made, as boards in turn ask it.
+fn gem_way_done(c: &mut Client, grounds: &[(u32, Place)]) -> Option<super::gem_way::GemWanted> {
+    use super::gem_way::GemWay;
+    for _ in 0..6000 {
+        match c.gem_way(grounds, &[]) {
+            GemWay::Found(g) => return Some(g),
+            GemWay::Nothing => return None,
+            GemWay::Working => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    panic!("gem_way still working after 60 s");
+}
+
+/// The journey from here to `at`, asked until the planner threads answer (60 s at most).
+fn planned(c: &mut Client, at: Place) -> Option<ac_world::trip::Trip> {
+    for _ in 0..6000 {
+        if let Ok(trip) = c.journey_plan(at, &[]) {
+            return trip;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the journey to {at:?} still planned after 60 s");
+}
+
 /// A level 58 mage in Holtburg's field, named and with a profile of its own, pursuing `quest`.
 fn mage_pursuing(quest: &str, profile: &str) -> Client {
     let holtburg = 0xA9B4_0011;
@@ -2017,7 +2046,9 @@ fn recall_the_sanctuary_is_had_by_the_ancient_key_bought_invitation_and_scroll_r
     );
     let quests = c.travel.quests_done.clone();
     let grounds = c.autoplay.growth.pursuit_grounds.clone();
-    let walks = grounds.iter().filter_map(|g| c.journey_plan(g.1, &quests));
+    let walks = grounds
+        .iter()
+        .filter_map(|g| c.journey_plan(g.1, &quests).ok().flatten());
     assert!(walks.count() > 0, "no walk over the shallows");
     invitation_wanted(&mut c);
     assert!(c.autoplay.growth.pursuit_held.is_empty(), "passed over");
@@ -2048,7 +2079,7 @@ fn recall_the_sanctuary_is_had_by_the_ancient_key_bought_invitation_and_scroll_r
     let grounds = c.autoplay.growth.pursuit_grounds.clone();
     let trips: Vec<_> = grounds
         .iter()
-        .map(|g| c.journey_plan(g.1, &quests))
+        .map(|g| c.journey_plan(g.1, &quests).ok().flatten())
         .collect();
     assert!(
         trips.iter().any(Option::is_some),
@@ -2058,7 +2089,7 @@ fn recall_the_sanctuary_is_had_by_the_ancient_key_bought_invitation_and_scroll_r
     crate::testkit::stand(&mut c, 0x7D64_014C, glam::Vec3::new(91.4, 35.7, 12.0));
     let trips: Vec<_> = grounds
         .iter()
-        .map(|g| c.journey_plan(g.1, &quests))
+        .map(|g| c.journey_plan(g.1, &quests).ok().flatten())
         .collect();
     assert!(
         trips.iter().any(Option::is_some),
@@ -2444,6 +2475,8 @@ fn the_sanatorium_chest_past_the_island_portal_has_virindiisland_had_first() {
     let quests = c.travel.quests_done.clone();
     let trip = c
         .journey_plan(chest, &quests)
+        .ok()
+        .flatten()
         .expect("a journey to the chest");
     assert!(trip.portals() > 8, "{:?}", trip.steps);
     assert!(
@@ -2486,7 +2519,11 @@ fn the_sacrificial_dagger_on_aerlinthe_is_reached_by_a_note_handed_to_an_emissar
         at: ac_world::landblock_origin(0x02EE_025B) + glam::Vec3::new(147.65, -77.56, -41.93),
         cell: 0x02EE_025B,
     };
-    let trip = c.plan_trip(dagger, false).expect("a journey to the dagger");
+    let trip = c
+        .plan_trip(dagger, false)
+        .ok()
+        .flatten()
+        .expect("a journey to the dagger");
     let by = trip.steps.iter().find_map(|s| match s {
         ac_world::trip::Step::Npc { name, item, .. } => Some((name.clone(), *item)),
         _ => None,
@@ -2747,12 +2784,12 @@ fn a_gem_whose_pickup_stamp_waits_is_not_wanted_as_a_way() {
         })
         .expect("the Adjanite Gem");
     let goal = [(landing.cell >> 16, landing)];
-    let gem = c.gem_way(&goal, &[]);
+    let gem = gem_way_done(&mut c, &goal);
     assert_eq!(gem.map(|g| g.wcid), Some(adjanite));
     let limit = ac_world::quests::pickup_limit(adjanite).expect("its pickup stamp");
     c.quest_log
         .note_wait(limit.stamp, crate::holdings::unix_now() + 21_000);
-    let other = c.gem_way(&goal, &[]);
+    let other = gem_way_done(&mut c, &goal);
     assert!(
         other.as_ref().is_none_or(|g| g.wcid != adjanite),
         "{other:?}"
@@ -3291,7 +3328,7 @@ fn a_near_dungeon_of_low_chance_sure_spawns_beats_a_far_high_chance_ground() {
     let mut totals: Vec<(f32, u32)> = Vec::new();
     for (lb, at) in grounds {
         let there = c.pursued_pace(lb).expect("a pace").pace.soonest();
-        if let Some(t) = c.journey_plan(at, &quests) {
+        if let Some(t) = c.journey_plan(at, &quests).ok().flatten() {
             println!(
                 "{lb:04X}: {:.0} s there + {:.0} s on the road",
                 there, t.seconds
@@ -3519,7 +3556,7 @@ fn grounds_past_the_six_soonest_there_are_weighed_by_their_journey_too() {
     let mut totals: Vec<(f32, u32)> = Vec::new();
     for (lb, at) in held {
         let there = c.pursued_pace(lb).expect("a pace").pace.soonest();
-        if let Some(t) = c.journey_plan(at, &quests) {
+        if let Some(t) = c.journey_plan(at, &quests).ok().flatten() {
             totals.push((t.seconds + there, lb));
         }
     }
@@ -4034,6 +4071,7 @@ fn a_flag_a_standing_portal_stamps_is_had_by_going_through_it() {
         led: None,
         chains: &ChainData,
         dropped: &|_| false,
+        place_dropped: &|_, _| false,
         unlocked: &|_| false,
         ways: &BTreeMap::new(),
         gem_grounds: &Default::default(),
@@ -4647,7 +4685,7 @@ fn a_crystal_reached_only_by_a_teleport_gem_has_the_gem_wanted_first() {
         at: ac_world::landblock_origin(0x02DF_0000) + glam::Vec3::new(131.8, -60.0, -48.0),
         cell: 0x02DF_028E,
     };
-    let gem = c.gem_way(&[(0x02DF, crystal)], &[]);
+    let gem = gem_way_done(&mut c, &[(0x02DF, crystal)]);
     assert_eq!(gem.map(|g| g.wcid), Some(8115), "the Caulnalain Portal Gem");
     let made =
         ac_world::quests::sources_of(&ac_world::quests::Want::Item(8115)).any(|s| s.wcid == 8016);
@@ -4662,7 +4700,13 @@ fn a_wanted_gems_key_is_kept() {
     let mut c = mage_pursuing("give:8111:28324", "chained-quests");
     let now = std::time::Instant::now();
     again(&mut c, now);
-    let _ = c.grow_hunt(now, &crate::autoplay::growth::Growth::default());
+    // Its onward plans made a few a call, as boards in turn would.
+    for _ in 0..200 {
+        let _ = c.grow_hunt(now, &crate::autoplay::growth::Growth::default());
+        if !c.autoplay.growth.pursuit_gems.is_empty() {
+            break;
+        }
+    }
     let gems: Vec<u32> = c
         .autoplay
         .growth
@@ -4966,6 +5010,7 @@ fn the_browerk_flag_is_had_from_the_watcher_a_generator_puts_out() {
         led: None,
         chains: &ChainData,
         dropped: &|_| false,
+        place_dropped: &|_, _| false,
         unlocked: &|_| false,
         ways: &BTreeMap::new(),
         gem_grounds: &Default::default(),
@@ -4996,7 +5041,7 @@ fn the_water_skins_have_qin_xikits_crown_wanted_first() {
         at: ac_world::landblock_origin(0x0160_0000) + glam::Vec3::new(16.52, -113.22, -11.9),
         cell: 0x0160_0120,
     };
-    let gem = c.gem_way(&[(0x0160, skins)], &[]);
+    let gem = gem_way_done(&mut c, &[(0x0160, skins)]);
     assert_eq!(gem.map(|g| g.wcid), Some(29591), "Qin Xikit's Crown");
 }
 
@@ -5013,18 +5058,25 @@ fn the_crown_has_the_browerk_flag_then_the_font_event_first() {
     let dais = [(0x00F2, crown.places[0])];
     // From Holtburg with no recall, the Portalling Device on the way asks RoadsJournal.
     let roads = ["RoadsJournal".to_string()];
-    assert_eq!(c.flag_way(&dais, &roads).as_deref(), Some("OnBrowerkQuest"));
+    assert_eq!(
+        c.flag_way(&dais, &roads).ok().flatten().as_deref(),
+        Some("OnBrowerkQuest")
+    );
     let held = ["RoadsJournal".to_string(), "OnBrowerkQuest".to_string()];
     let now = Instant::now();
     assert_eq!(
-        c.event_way(&dais, &held, now).as_deref(),
+        c.event_way(&dais, &held, now).ok().flatten().as_deref(),
         Some("eventfontbrowerkstopgap")
     );
     // Started: the journey goes through the portal where its generator puts it.
     c.note_event("eventfontbrowerkstopgap", now);
-    assert_eq!(c.event_way(&dais, &held, now), None);
+    assert_eq!(c.event_way(&dais, &held, now).ok().flatten(), None);
     c.travel.quests_done = held.to_vec();
-    assert!(c.journey_plan(crown.places[0], &held).is_some());
+    assert!(c
+        .journey_plan(crown.places[0], &held)
+        .ok()
+        .flatten()
+        .is_some());
 }
 
 #[test]
@@ -5052,6 +5104,7 @@ fn the_font_event_has_each_valve_used_then_the_font_guardian() {
             led: None,
             chains: &ChainData,
             dropped: &|_| false,
+            place_dropped: &|_, _| false,
             unlocked: &|_| false,
             ways: &BTreeMap::new(),
             gem_grounds: &Default::default(),
@@ -5669,4 +5722,358 @@ fn the_guardian_of_the_high_matriarch_feeds_each_level_band_its_own_crypt() {
         "{}",
         why.words(0)
     );
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn two_pyreal_motes_are_combined_one_on_the_other_and_one_is_never_used_on_itself() {
+    // Blargerton, carrying one Pyreal Mote for the Diamond Scarab, used it on itself three times:
+    // "The Pyreal Mote cannot be combined with itself."
+    const MOTE: u32 = 0x8000_0411;
+    const OTHER: u32 = 0x8000_0412;
+    let source = ac_world::quests::sources_of(&ac_world::quests::Want::Item(6355))
+        .find(|s| s.kind == Yield::Combine)
+        .expect("two motes combined");
+    let (mut c, line) = fetching(|_| PursuitStep::Combine {
+        source,
+        with: 6353,
+        on: 6353,
+    });
+    carrying(&mut c, MOTE, 6353, "Pyreal Mote");
+    let now = Instant::now();
+    c.combat = false;
+    c.magic = false;
+    c.grow_fetch(&line, now);
+    assert_eq!(c.last_used, None, "one mote used on itself");
+    carrying(&mut c, OTHER, 6353, "Pyreal Mote");
+    assert_eq!(c.grow_fetch(&line, now), Some(true));
+    let target = c.last_used.expect("one used on the other");
+    assert_eq!(c.autoplay.growth.unlock_with, 6353);
+    assert!([MOTE, OTHER].contains(&target));
+}
+
+#[test]
+fn a_finished_pursuits_hunt_is_walked_to_no_more_and_an_ordinary_ground_is_kept() {
+    // Diamond Scarab 9/10 handed in for 3 more: done, yet he went on "going to hunt Diamond
+    // Golem" for 40 s, the pursuit's ground walk outliving the pursuit.
+    let mut c = crate::testkit::offline_client();
+    let now = Instant::now();
+    let golems = Place {
+        at: Vec3::new(100.0, 100.0, 0.0),
+        cell: 0x0116_0422,
+    };
+    c.autoplay.growth.pursuit_grounds = vec![(0x0116, golems)];
+    c.autoplay.growth.bound = Some((
+        0x0116,
+        glam::Vec2::new(100.0, 100.0),
+        "Diamond Golem".into(),
+    ));
+    c.autoplay.growth.hunting_at = Some(0x0116);
+    c.refresh_pursuit(&facts(121, &[]), &[], now);
+    assert_eq!(
+        c.autoplay.growth.bound, None,
+        "the pursuit's walk ended with it"
+    );
+    assert_eq!(c.autoplay.growth.hunting_at, None);
+
+    // An ordinary ground's walk is no pursuit's to end.
+    c.autoplay.growth.bound = Some((0xA9B2, glam::Vec2::new(10.0, 10.0), "Drudge".into()));
+    c.refresh_pursuit(&facts(121, &[]), &[], now);
+    assert!(c.autoplay.growth.bound.is_some());
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn under_blows_a_close_body_and_a_sought_one_are_opened_and_a_far_one_waits() {
+    // Blargerton killed 8 Diamond Golems in the Lightning Cistern with 9-11 attackers on him and
+    // opened none: walked to one 3 m off, he was back in the fight the same tick. The player's
+    // rule: a close body, and a pursued hunt's creature's (the quest's drop), between casts.
+    let now = std::time::Instant::now();
+    let (mut c, _) = at_a_mire_witch_ground(now);
+    let me = c.my_position().unwrap();
+    let cell = c.player.as_ref().unwrap().cell;
+    let mut chomu = crate::testkit::creature(0x5000_0904, "Chomu Sclavus");
+    chomu.weenie_class_id = 1;
+    chomu.position = crate::testkit::placed(cell, me + glam::Vec3::new(0.0, -10.0, 0.0));
+    c.world.objects.insert(chomu.guid, chomu);
+    c.autoplay.attacked_by("Chomu Sclavus", now);
+    assert!(c.under_attack());
+    let lies = |c: &mut Client, guid: u32, off: glam::Vec3| {
+        let mut body = crate::testkit::corpse(guid, "Corpse of Mosswart Mire-Witch");
+        body.position = crate::testkit::placed(cell, me + off);
+        c.world.objects.insert(guid, body);
+    };
+    let place_of = |c: &Client, name: &str| {
+        crate::steps::weigh(c, now)
+            .ranking()
+            .iter()
+            .position(|r| r.0 == name)
+    };
+
+    // An ordinary kill's body 15 m off waits for a lull.
+    let far = glam::Vec3::new(15.0, 0.0, 0.0);
+    c.autoplay.kill_spots.push((me + far, now));
+    lies(&mut c, 0x5000_0911, far);
+    assert_eq!(place_of(&c, "loot"), None, "a far body under blows");
+    assert!(!c.autoplay_loot(now));
+
+    // One 3 m off is gone to over the fight.
+    lies(&mut c, 0x5000_0912, glam::Vec3::new(3.0, 0.0, 0.0));
+    let (loot, fight) = (place_of(&c, "loot"), place_of(&c, "fight"));
+    assert!(
+        loot.is_some() && loot < fight,
+        "{:?}",
+        crate::steps::weigh(&c, now).ranking()
+    );
+    assert!(c.autoplay_loot(now));
+    assert!(c.autoplay.status.contains("(3 m)"), "{}", c.autoplay.status);
+    c.stop_walking_to_loot();
+
+    // A sought creature's body 12 m off comes first, its spot kept past the one stood by.
+    let spot = me + glam::Vec3::new(-12.0, 0.0, 0.0);
+    let mut witch = crate::testkit::creature(0x5000_0901, "Mosswart Mire-Witch");
+    witch.weenie_class_id = 9163;
+    witch.position = crate::testkit::placed(cell, spot);
+    c.world.objects.insert(witch.guid, witch);
+    c.note_sought_kill(spot, now);
+    c.world.objects.remove(&0x5000_0901);
+    lies(&mut c, 0x5000_0913, glam::Vec3::new(-12.0, 0.0, 0.0));
+    c.autoplay.growth.sought_kill = None;
+    assert!(c.autoplay_loot(now));
+    assert!(
+        c.autoplay.status.contains("(12 m)"),
+        "{}",
+        c.autoplay.status
+    );
+    c.stop_walking_to_loot();
+
+    // Not with an attacker standing by it: the walk would be into it.
+    let mut by = crate::testkit::creature(0x5000_0905, "Chomu Sclavus");
+    by.weenie_class_id = 1;
+    by.position = crate::testkit::placed(cell, spot + glam::Vec3::new(2.0, 0.0, 0.0));
+    c.world.objects.insert(by.guid, by);
+    assert!(c.autoplay_loot(now));
+    assert!(c.autoplay.status.contains("(3 m)"), "{}", c.autoplay.status);
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn hizk_ris_plate_is_wanted_first_then_the_phial_past_it() {
+    // Blargerton (121) passed hizkrisarcophagus over: "no journey reaches any place Jrvik is
+    // found". Zixki's temple takes two things in turn: the Carved Plate (27926) the Pillar in
+    // 0x2A3F takes into 0x5C4C, then the Phial of Bloody Tears (27923) its Guardian takes on into
+    // 0x5F4B, made at the Well inside from the Philter lying there. An onward plan over ways
+    // taking nothing wanted neither: the plate's stopped at the Phial's Guardian.
+    let mut c = mage_pursuing("hizkrisarcophagus", "chained-quests");
+    c.world.stats.level = 121;
+    // Flying, as live: the Pillar's crater is parted from the land round it on the lattice.
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    let zixki = Place {
+        at: ac_world::landblock_origin(0x5F51_01B1) + glam::Vec3::new(70.0, -80.0, 0.0),
+        cell: 0x5F51_01B1,
+    };
+    let philter = Place {
+        at: ac_world::landblock_origin(0x5C4F_077B) + glam::Vec3::new(83.35, -50.0, 6.25),
+        cell: 0x5C4F_077B,
+    };
+    let grounds = [(0x5F51, zixki)];
+    // Hundreds of onward plans, planned off the frame as live: the first ask says it is working,
+    // and asked again once they are in, the plate is found.
+    c.trip_planner.plan_in_place(false);
+    let t0 = Instant::now();
+    let first = c.gem_way(&grounds, &[]);
+    assert!(
+        t0.elapsed() < Duration::from_millis(500),
+        "the frame waited {:?}",
+        t0.elapsed()
+    );
+    assert_eq!(
+        first,
+        super::gem_way::GemWay::Working,
+        "planned on the frame"
+    );
+    assert!(
+        c.trip_planner.routing(Instant::now()).is_some(),
+        "no routing shown"
+    );
+    let wanted = |c: &mut Client| gem_way_done(c, &grounds).map(|g| g.wcid);
+    assert_eq!(wanted(&mut c), Some(27926), "the plate first");
+    in_the_pack(&mut c, 0x8000_0700, 27926, "A Carved Plate", 1);
+    assert!(
+        planned(&mut c, philter).is_some(),
+        "the Philter, past the Pillar"
+    );
+    assert_eq!(wanted(&mut c), Some(27923), "then the Phial");
+    in_the_pack(&mut c, 0x8000_0701, 27923, "A Phial of Bloody Tears", 1);
+    assert!(planned(&mut c, zixki).is_some(), "then on to Zixki");
+    assert_eq!(wanted(&mut c), None, "nothing more");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn hizk_ris_plate_landing_lifts_the_pass_over_and_the_phial_is_wanted_next_the_plate_kept() {
+    // Live: the plate's take went out, the board passed Hizk Ri over with the plate in the air
+    // ("A Carved Plate wanted"), and with it in the pack one gem a quest stopped any next.
+    let mut c = mage_pursuing("hizkrisarcophagus", "chained-quests");
+    c.world.stats.level = 121;
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    // In a fellowship as live: Jrvik's death stamps hizkrifinished on it.
+    c.world.fellowship = Some(ac_world::Fellowship {
+        name: "acreborn".into(),
+        leader: crate::testkit::ME,
+        ..Default::default()
+    });
+    let now = Instant::now();
+    c.refresh_quests(now);
+    let plate = super::gem_way::GemWanted {
+        quest: String::new(),
+        wcid: 27926,
+        name: "A Carved Plate".into(),
+        had: false,
+    };
+    c.autoplay.growth.want_gem("hizkrisarcophagus", plate);
+    c.hold_pursuit("hizkrisarcophagus", "A Carved Plate wanted".into(), now);
+    in_the_pack(&mut c, 0x8000_0700, 27926, "A Carved Plate", 1);
+    settled(&mut c, now);
+    assert!(
+        c.autoplay.growth.pursuit_held.is_empty(),
+        "still passed over: {:?}",
+        c.autoplay.growth.pursuit_held
+    );
+    for _ in 0..200 {
+        c.grow_pursuit(now);
+        if c.autoplay.growth.pursuit_gems.len() > 1 || !c.autoplay.growth.pursuit_held.is_empty() {
+            break;
+        }
+    }
+    assert!(
+        c.autoplay.growth.pursuit_held.is_empty(),
+        "passed over: {:?}",
+        c.autoplay.growth.pursuit_held
+    );
+    let wanted: Vec<(u32, bool)> = (c.autoplay.growth.pursuit_gems.iter())
+        .map(|g| (g.wcid, g.had))
+        .collect();
+    assert_eq!(
+        wanted,
+        [(27926, true), (27923, false)],
+        "the Phial, the plate kept"
+    );
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_philter_copy_with_no_way_to_it_leaves_the_others_to_try_not_the_whole_source() {
+    // From the Caul the nearest of the Philter's three temple copies (5C4D, 5C4E, 5C4F) by
+    // straight distance is a lower band's; no journey reached it, and all three were dropped.
+    let mut c = mage_pursuing("hizkrisarcophagus", "chained-quests");
+    c.world.stats.level = 121;
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    c.world.fellowship = Some(ac_world::Fellowship {
+        name: "acreborn".into(),
+        leader: crate::testkit::ME,
+        ..Default::default()
+    });
+    crate::testkit::stand(&mut c, 0x0905_000E, glam::Vec3::new(36.45, 121.85, 73.8));
+    in_the_pack(&mut c, 0x8000_0700, 27926, "A Carved Plate", 1);
+    let now = Instant::now();
+    c.refresh_quests(now);
+    let gem = |wcid: u32, name: &str, had| super::gem_way::GemWanted {
+        quest: String::new(),
+        wcid,
+        name: name.into(),
+        had,
+    };
+    c.autoplay
+        .growth
+        .want_gem("hizkrisarcophagus", gem(27926, "A Carved Plate", true));
+    c.autoplay.growth.want_gem(
+        "hizkrisarcophagus",
+        gem(27923, "A Phial of Bloody Tears", false),
+    );
+    let mut cells = Vec::new();
+    // A few onward plans a board: each spot is worked at for a while before it is dropped.
+    for _ in 0..200 {
+        let PursuitStep::PickUp {
+            wcid: 27915, at, ..
+        } = settled(&mut c, now)
+        else {
+            panic!("{:?}", c.pursuit[0].step);
+        };
+        cells.push(at.cell >> 16);
+        c.grow_pursuit(now);
+        if c.traveling() {
+            break;
+        }
+    }
+    cells.dedup();
+    assert_eq!(cells.last(), Some(&0x5C4F), "tried {cells:x?}");
+    assert!(c.traveling(), "set off for none: {cells:x?}");
+    assert!(
+        c.autoplay.growth.sources_dropped.is_empty(),
+        "the Philter dropped"
+    );
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn landed_in_zixkis_room_the_hunt_is_ranked_again_not_passed_over_for_jrvik() {
+    // Ranked in Hizk Ri's Test, Jrvik came first; landed in Zixki's room below, from which no
+    // way leads back up, the board still read the Test's journeys, found no way to Jrvik and
+    // passed the quest over: Blargerton recalled out with Zixki beside him.
+    let mut c = mage_pursuing("hizkrisarcophagus", "chained-quests");
+    c.world.stats.level = 121;
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    c.world.fellowship = Some(ac_world::Fellowship {
+        name: "acreborn".into(),
+        leader: crate::testkit::ME,
+        ..Default::default()
+    });
+    let now = Instant::now();
+    // The board ranked where Jrvik came first (live, from the Test above): its journeys kept.
+    crate::testkit::stand(&mut c, 0x5F4B_05A9, glam::Vec3::new(80.0, -70.0, -5.99));
+    settled(&mut c, now);
+    crate::testkit::stand(&mut c, 0x5F51_01B1, glam::Vec3::new(70.0, -80.0, 0.01));
+    let landed = now + Duration::from_secs(1);
+    c.teleported_at = Some(landed);
+    again(&mut c, landed);
+    // The step as live: Jrvik's, on Jrvik's ground.
+    let jrvik = Place {
+        at: glam::Vec3::new(18310.0, 15118.0, 0.0),
+        cell: 0x5F4F_01AE,
+    };
+    c.pursuit[0].step = PursuitStep::Hunt {
+        landblock: 0x5F4F,
+        creature: "Jrvik".into(),
+        place: "dungeon 5F4F".into(),
+        more: 1,
+    };
+    c.autoplay.growth.pursuit_grounds = vec![(0x5F4F, jrvik)];
+    // Its ranking's journeys as live: planned above, before the hop, none to the room below.
+    let room = Place {
+        at: ac_world::landblock_origin(0x5F51_01B1) + glam::Vec3::new(70.0, -80.0, 0.0),
+        cell: 0x5F51_01B1,
+    };
+    let journeys = &mut c.autoplay.growth.journeys;
+    journeys.planned_at(room, None, now);
+    c.grow_pursuit(landed);
+    assert!(
+        c.autoplay.growth.pursuit_held.is_empty(),
+        "passed over: {:?}",
+        c.autoplay.growth.pursuit_held
+    );
+    let here = settled(&mut c, landed);
+    let PursuitStep::Hunt { creature, .. } = &here else {
+        panic!("{here:?}");
+    };
+    // Any of the three stamps hizkrifinished; Jrvik, above, is out of reach.
+    assert_ne!(creature, "Jrvik", "{here:?}");
 }

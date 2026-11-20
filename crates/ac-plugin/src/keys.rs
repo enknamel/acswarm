@@ -100,6 +100,11 @@ pub const ACTIONS: &[Action] = &[
         default: None,
     },
     Action {
+        id: "shop_search",
+        label: "Shops (every vendor)",
+        default: None,
+    },
+    Action {
         id: "fellowship",
         label: "Fellowship",
         default: None,

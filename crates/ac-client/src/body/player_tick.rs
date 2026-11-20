@@ -78,27 +78,7 @@ impl Client {
             }
             // Off a flown leg (landed, or the walk put down): the flying it turned on ends, but
             // over a trap plate it flies on to the crossing's landing first, nothing else steered.
-            let mut crossing = None;
-            if self.steering.flying && !self.steering.is_flying_leg(me) {
-                let over = ac_nav::fly_over::is_over_trap(
-                    ac_world::Place {
-                        at: me,
-                        cell: pl.cell,
-                    },
-                    pl.capsule().radius,
-                );
-                let (flat, rise) = ac_nav::steering::FLY_ARRIVE;
-                let landed = |l: &glam::Vec3| {
-                    glam::Vec2::new(l.x - me.x, l.y - me.y).length() <= flat
-                        && (l.z - me.z).abs() <= rise
-                };
-                crossing = self.steering.landing.filter(|l| over && !landed(l));
-                if crossing.is_none() {
-                    pl.set_noclip(false);
-                    self.steering.flying = false;
-                    self.steering.landing = None;
-                }
-            }
+            let crossing = end_flight(&mut self.steering, pl);
             // A sidestep out of a spell's way comes before every other
             // goal, for the moment it lasts; it ends when its time is
             // up, when it is reached, or when the user takes over.
@@ -195,7 +175,11 @@ impl Client {
                         } else {
                             0.0
                         };
-                    } else if !manual && !reached(pl.world_position(), g, stop) {
+                    } else if !manual
+                        && (self.steering.flying || !reached(pl.world_position(), g, stop))
+                    {
+                        // Flown, followed down to its landing, the goal in reach from the air or
+                        // not (test: a_flown_walk_lands_though_its_goal_is_in_reach_from_the_air).
                         // Along the planned route only: the steering follows it, standing while
                         // it is planned and refusing when there is no way.
                         let goal_place = ac_world::Place {
@@ -216,6 +200,9 @@ impl Client {
                         if fly && !standing.player.noclip {
                             self.steering.flying = standing.player.set_noclip(true);
                         }
+                        // Steered off the flown leg this frame: landed, it walks this frame's
+                        // step (a step flown on at the landing's height went into a ramp's rise).
+                        end_flight(&mut self.steering, standing.player);
                         tracing::trace!(
                             target: "steer",
                             "at {:?} goal {g:?} aim {aim:?}",
@@ -394,4 +381,31 @@ fn fly_at(pl: &mut player::Player, input: &mut player::Input, at: glam::Vec3) {
         input.forward = flat.length().clamp(0.2, 1.0);
         input.run = true;
     }
+}
+
+/// Off a flown leg (landed, or the walk put down), the flying it turned on ends; over a trap
+/// plate it flies on to the crossing's landing first: that landing, else `None`.
+fn end_flight(steering: &mut ac_nav::Steering, pl: &mut player::Player) -> Option<glam::Vec3> {
+    let me = pl.world_position();
+    if !steering.flying || steering.is_flying_leg(me) {
+        return None;
+    }
+    let over = ac_nav::fly_over::is_under_crossing(
+        ac_world::Place {
+            at: me,
+            cell: pl.cell,
+        },
+        pl.capsule().radius,
+    );
+    let (flat, rise) = ac_nav::steering::FLY_ARRIVE;
+    let landed = |l: &glam::Vec3| {
+        glam::Vec2::new(l.x - me.x, l.y - me.y).length() <= flat && (l.z - me.z).abs() <= rise
+    };
+    let crossing = steering.landing.filter(|l| over && !landed(l));
+    if crossing.is_none() {
+        pl.set_noclip(false);
+        steering.flying = false;
+        steering.landing = None;
+    }
+    crossing
 }

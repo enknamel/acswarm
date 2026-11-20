@@ -101,6 +101,7 @@ impl Client {
         }
         tracing::info!("travel: step {}: {why}; flown", self.travel.step);
         self.travel.state.flown = true;
+        self.forget_foot_refusals();
         true
     }
 
@@ -117,15 +118,19 @@ impl Client {
             self.travel.step
         );
         self.travel.state.flown = true;
-        // The walk refused on foot is flown now: its refusal no longer stands, as `fly_journey`'s
-        // (Kivik Lir's Odd Looking Vine refused at once after its stretch was flown).
+        self.forget_foot_refusals();
+        true
+    }
+
+    /// The walk refused on foot is flown now: its refusal no longer stands, as `fly_journey`'s
+    /// (Kivik Lir's Odd Looking Vine; Hizk Ri's Guardian past the Pillar, refused 19 ms on).
+    fn forget_foot_refusals(&mut self) {
         if let Some(owner) = self.travel.owner {
             self.forget_refusals(owner);
             if !matches!(owner, Owner::Step(_)) {
                 self.forget_refusals(Owner::Journey);
             }
         }
-        true
     }
 
     /// A walk step, or the walk to an NPC that opens the way, with no way on foot (`why`), not to
@@ -160,13 +165,27 @@ impl Client {
             return Did::blocked("no way left, and no flying it");
         }
         tracing::info!("travel: no way left on foot; the journey is flown");
-        self.cancel_travel();
+        // One under way stands till its flight is planned (`plan_again`): cancelled first, its
+        // row read no journey as no way (an_npc_step_flown_keeps_its_journey_while_planned).
+        let under_way =
+            self.traveling() && !self.travel.state.flown && self.travel.goal == Some(goal);
+        if !under_way {
+            self.cancel_travel();
+        }
         self.travel.fly_to = Some(to);
+        self.travel.hopped = false;
         // The walks refused on foot are flown now: theirs and the journey's refusals no longer
         // stand; another owner's still do. A journey of no row walks as `Owner::Journey`.
         self.forget_refusals(owner);
         if !matches!(owner, Owner::Step(_)) {
             self.forget_refusals(Owner::Journey);
+        }
+        if under_way {
+            self.travel.refused.clear();
+            self.travel.refused_walks.clear();
+            self.travel.refused_npcs.clear();
+            self.travel.replan_due = true;
+            return Did::Acting;
         }
         self.set_off(owner, goal, now)
     }

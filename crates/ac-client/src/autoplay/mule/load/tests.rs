@@ -280,9 +280,9 @@ fn a_pack_heavy_with_kept_things_wants_a_mule_with_slots_to_spare() {
 }
 
 #[test]
-fn a_pack_with_loot_to_sell_goes_to_town_before_the_mule() {
+fn a_heavy_pack_with_loot_to_sell_leaves_the_mule_to_the_run() {
     // Heavy with twelve things for a counter, he called the mule, gave it one bag, came back under
-    // the line and never sold: the counter frees the room first, the mule what it cannot.
+    // the line and never sold: the run to sell calls the mule (a_run_to_sell_loads_the_mule_first_then_sells).
     let mut c = character_of_level(no_data(), 75);
     crate::testkit::with_a_pack(&mut c, 100);
     stand(&mut c, HOLTBURG, glam::Vec3::new(84.0, 7.1, 94.0));

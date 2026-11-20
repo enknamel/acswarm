@@ -1,4 +1,4 @@
-use super::{choose_heal, restores_health, SelfHeal, Survive, CRITICAL_HEALTH};
+use super::{choose_heal, restores_health, top_off_heal, SelfHeal, Survive, CRITICAL_HEALTH};
 use ac_world::vitals::{transfers_between, vital, Transfer};
 
 /// A Heal Self: a fixed number of points, drawing on nothing, and
@@ -303,4 +303,14 @@ fn a_restore_that_mostly_fizzles_gives_way_to_one_that_lands() {
         Some(known[1]),
         "skill enough for VII"
     );
+}
+
+#[test]
+fn under_attack_the_bar_is_topped_off_with_the_biggest_heal() {
+    let cfg = Survive::default();
+    // Blargerton at 88% among olthoi took Heal Self IV for each 37 missing, fell under the line
+    // again before it landed, and cast nothing back for 23 s: a full stamina bar fills his.
+    assert_eq!(top_off_heal(&mage_book(400), &cfg), Some(1669));
+    // Stamina that a transfer would take under its slider is kept: Heal Self VI tops it off.
+    assert_eq!(top_off_heal(&mage_book(200), &cfg), Some(1161));
 }

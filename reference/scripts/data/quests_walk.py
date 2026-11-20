@@ -1018,21 +1018,36 @@ def event_starters(data, events, cell):
 
 def use_stampers(data, never):
     """Whose use stamps each flag, {flag: {obj}} (lower case), on a path asking nothing but the
-    flag's own wait: Kivik Lir's Eyes of the Watcher, each its EyeKivikLirTrial flag."""
+    flag's own wait: Kivik Lir's Eyes of the Watcher, each its EyeKivikLirTrial flag; and whose
+    use stamps a quest on the fellowship, as fellow:QUEST, when every path asking the fellowship
+    of that quest stamps it and asks nothing else: the Liazk Itzi temple's Eyes, either answer
+    stamping (not Kivik Lir's Guardian of the Trials, whose yes runs the trials' checks)."""
     out = defaultdict(set)
     objs = {s["obj"] for s in data.sets.values()
-            if any(a["type"] == STAMP and a["msg"] for a in s["acts"])}
+            if any(a["type"] in (STAMP, STAMP_FELLOW) and a["msg"] for a in s["acts"])}
     for obj in sorted(objs & set(data.placed)):
         for root in data.by_obj[obj]:
             if root["cat"] != USE:
                 continue
+            paths = []
             for branches, effects in walk(data, root):
                 r = read_path(data, root, branches, effects, never)
+                fellow = {qname(a["msg"]) for a in effects
+                          if a["type"] == STAMP_FELLOW and a["msg"]}
+                paths.append((r, fellow))
                 if r["unread"] or r["kill"] or r["items"] or r["needs"] or r.get("waiting"):
                     continue
                 for a in effects:
                     if a["type"] == STAMP and a["msg"]:
                         out[qname(a["msg"])].add(obj)
+            for q in set().union(*(f for _, f in paths)):
+                asked, unasked = "fellow:" + q, "a fellowship without %s" % q
+                tied = [(r, f) for r, f in paths
+                        if asked in r["needs"] or unasked in r["unread"]]
+                if tied and all(q in f and not (r["kill"] or r["items"] or r.get("waiting"))
+                                and set(r["needs"]) <= {asked} and set(r["unread"]) <= {unasked}
+                                for r, f in tied):
+                    out[asked].add(obj)
     return out
 
 
@@ -1090,13 +1105,20 @@ def npc_ways(data, never):
                 needs = sorted(set(r["needs"]) | ({flag.lower()} if flag else set()))
                 item = root["wcid"] if root["cat"] == GIVE else 0
                 for pc, px, py, pz in places:
+                    # A flag with no wait stamped by a use in this landblock is that use first:
+                    # the Hizk Ri temples' Eyes, each its HizkRiEye flag the Strange Device asks.
+                    local = [q for q in r["needs"]
+                             if any(c >> 16 == pc >> 16 for o in stampers.get(q, ()) if o != obj
+                                    for c, *_ in data.placed.get(o, ()))]
                     first = event_starters(data, r["events"], pc)
-                    held = stamp_users(data, stampers, r.get("held", ()), obj, (pc, px, py, pz))
+                    held = stamp_users(data, stampers, list(r.get("held", ())) + local, obj,
+                                       (pc, px, py, pz))
                     if first is None or held is None:
                         continue
                     first += held
+                    kept = [q for q in needs if q not in local]
                     out.add((str(obj), data.name.get(obj, ""), "%08X" % pc, px, py, pz, str(item),
-                             ";".join(needs), str(band_lo), str(band_hi), str(portal),
+                             ";".join(kept), str(band_lo), str(band_hi), str(portal),
                              "%08X" % cell, x, y, z, "%g" % round(secs, 1),
                              ";".join(first)))
     return sorted(out)
@@ -2309,7 +2331,8 @@ NPC_WAYS_HEADER = """\
 # starting a server event the NPC asks running (Browerk's Portal Device, the Eyes of the Watcher),
 # then, in the order it asks, each stamping a flag it asks held inside the flag's repeat wait
 # (InqQuest: QuestManager.cs:266-276, 334-361): Kivik Lir's Strange Devices and their four Eyes,
-# held 30 s (60 s in the Havens), so the Eyes and the device are used in one go.
+# held 30 s (60 s in the Havens), so the Eyes and the device are used in one go; or a flag with
+# no wait stamped by such a use (the Hizk Ri temples' Eyes), which then leaves needs.
 # Regenerate with reference/scripts/data/quests.sh.
 """
 

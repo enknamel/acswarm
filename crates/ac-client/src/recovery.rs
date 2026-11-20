@@ -820,6 +820,10 @@ impl Client {
                     if self.visiting().is_none() && !self.visit_portal(portal) {
                         tracing::info!("recovery: no way to {}", portal.name);
                         self.autoplay.recovery.no_way();
+                    } else if self.is_own_visit() {
+                        // Ticked as the row acts: from the player's tick no row runs, and one held
+                        // for the buffs never set off (a_way_back_into_a_dungeon_held_sets_off_after).
+                        self.tick_visit(now);
                     }
                     return true;
                 }
@@ -1420,6 +1424,46 @@ mod tests {
             c.tick_player(crate::player::Input::default(), dt, now);
         }
         panic!("never opened: {}", c.autoplay.status);
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn a_way_back_into_a_dungeon_held_sets_off_after() {
+        // Blargerton died in Matron Hive East and stood 10 min at the Holtburg lifestone "going
+        // back for the corpse": the visit to its portal began held, and nothing ticked it again.
+        let t0 = Instant::now();
+        let (mut c, _) = crate::testkit::a_caster_with_a_buff_due(t0);
+        c.world.stats.name = "Blargerton".into();
+        c.autoplay.config.enabled = true;
+        let death = Place {
+            at: Vec3::new(18764.0, 13315.0, -18.6),
+            cell: 0x6146_0284,
+        };
+        let me = c.my_position().unwrap();
+        let cell = c.player.as_ref().unwrap().cell;
+        let portal = super::way_into(death, cell, me).expect("a way in");
+        c.autoplay.running = Some("recover");
+        assert!(c.visit_portal(portal));
+        assert!(!c.traveling(), "held for the buff");
+        c.autoplay.running = None;
+        c.autoplay.config.buffs.spells.clear();
+        let r = &mut c.autoplay.recovery;
+        r.phase = Phase::Returning;
+        r.since = t0;
+        r.started = Some(t0);
+        r.buffs_done = true;
+        r.death = Some(death);
+        for frame in 1..40u64 {
+            let now = t0 + Duration::from_millis(frame * 50);
+            c.tick_autoplay(now);
+            c.tick_player(crate::player::Input::default(), 0.05, now);
+            c.pathfinder.settle(Duration::from_secs(5));
+        }
+        assert!(
+            c.traveling(),
+            "still at the lifestone: {}",
+            c.autoplay.status
+        );
     }
 
     #[test]

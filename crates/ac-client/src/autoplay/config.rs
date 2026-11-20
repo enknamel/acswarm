@@ -432,6 +432,8 @@ pub struct Quests {
     pub pursue: Vec<Pursuit>,
     /// Only quests switched on by hand are on: none paying XP starts on (the window's Uncheck all).
     pub only_chosen: bool,
+    /// Debug: a pursued quest is never passed over nor its creature let go; stuck, it waits where it stands.
+    pub keep_pursuing: bool,
 }
 
 impl Quests {

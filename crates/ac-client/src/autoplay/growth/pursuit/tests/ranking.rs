@@ -63,6 +63,7 @@ fn obtained_with(
         led: None,
         chains: fake,
         dropped: &|_| false,
+        place_dropped: &|_, _| false,
         unlocked: &|_| false,
         ways: &BTreeMap::new(),
         gem_grounds: &Default::default(),

@@ -47,6 +47,7 @@ mod quest_book;
 mod quest_list;
 pub(crate) mod radar;
 mod salvage;
+mod shop_search;
 pub mod skills;
 mod social;
 pub mod spellbar;
@@ -496,6 +497,7 @@ pub fn live() -> Vec<Box<dyn Plugin>> {
         Box::new(fleet::Fleet::default()),
         Box::new(holdings::Holdings::default()),
         Box::new(suit_builder::SuitBuilder::default()),
+        Box::new(shop_search::ShopSearch::default()),
         Box::new(menu::Menu::default()),
     ]
 }
@@ -540,6 +542,7 @@ pub fn demo(assets: Option<&ac_scene::Assets>) -> Vec<Box<dyn Plugin>> {
         Box::new(fleet::Fleet::demo()),
         Box::new(holdings::Holdings::demo()),
         Box::new(suit_builder::SuitBuilder::default()),
+        Box::new(shop_search::ShopSearch::demo()),
         Box::new(menu::Menu::demo()),
     ]
 }

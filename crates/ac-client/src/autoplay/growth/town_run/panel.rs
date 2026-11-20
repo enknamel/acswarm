@@ -158,6 +158,7 @@ impl Client {
                     errand: Errand::Buy,
                     visited: vec![at],
                     walked_on: None,
+                    short_ends: 0,
                     walking_up: false,
                     calls: Vec::new(),
                     for_quest: false,
@@ -171,15 +172,19 @@ impl Client {
                 // The button is pressed to see the shopping happen: the run goes where the one rule
                 // for every stop says (`errands_for`), and when no counter answers it, still to the
                 // nearest counter, as it always did.
+                // Pressed once, with no later tick to take an answer on: its journeys planned now.
                 let errands = self.errands_for(&cfg, &needs);
-                let started =
-                    self.start_town_run(now, &cfg, needs.clone(), reason.clone(), &errands, true);
-                match started {
-                    Err(_) if errands != [Errand::Buy] => {
-                        self.start_town_run(now, &cfg, needs, reason, &[Errand::Buy], true)?
+                let started = self.planned_now(|c| {
+                    let started =
+                        c.start_town_run(now, &cfg, needs.clone(), reason.clone(), &errands, true);
+                    match started {
+                        Err(_) if errands != [Errand::Buy] => {
+                            c.start_town_run(now, &cfg, needs, reason, &[Errand::Buy], true)
+                        }
+                        started => started,
                     }
-                    started => started?,
-                }
+                });
+                started?;
             }
         }
         let by_hand = !self.autoplay_drives_town_runs();

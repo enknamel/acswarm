@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use ac_formats::region::Region;
 use ac_scene::worldgrid::WorldGrid;
-use ac_world::trip::{self, NoWalk, Prefs, Step, Trip};
+use ac_world::trip::{NoWalk, Prefs, Step, Trip};
 use ac_world::Place;
 use glam::{Vec2, Vec3};
 
@@ -188,6 +188,8 @@ pub struct Travel {
     row_aside: bool,
     /// Why the last journey was refused, for [`Client::set_off`] to answer with.
     why_refused: Option<String>,
+    /// A journey asked for whose plan is still out (`trip_planner`): no journey yet, none refused.
+    planning: Option<Goal>,
     /// The last journey was broken off by something else the character went to do -- a corpse,
     /// a fight, a dodge -- or put down as its row stood aside, rather than arriving, giving up or
     /// being cancelled. Cleared when the next one sets off (see [`Client::journey_broken_off`]).
@@ -305,9 +307,17 @@ impl Client {
         if self.is_planning_held(now) {
             return Did::waiting("in the air");
         }
+        // Planned off the frame (`trip_planner`): still going, as held in the air, till it is in.
         let trip = match self.plan_journey(goal) {
-            Ok(trip) => trip,
-            Err(why) => return Did::blocked(why),
+            Ok(Ok(trip)) => trip,
+            Ok(Err(why)) => {
+                self.travel.planning = None;
+                return Did::blocked(why);
+            }
+            Err(_) => {
+                self.travel.planning = Some(goal);
+                return Did::waiting("working out a way");
+            }
         };
         if let Some(me) = self.my_position() {
             self.replace_walk(owner, me);
@@ -323,113 +333,6 @@ impl Client {
         }
     }
 
-    /// The trip to `goal` from where the character stands, leaving out what this goal's journey
-    /// was refused; why not, said in chat, when nothing reaches it.
-    fn plan_journey(&mut self, goal: Goal) -> Result<Trip, String> {
-        let Some(place) = goal.place() else {
-            return Err("not a place".into());
-        };
-        let xy = place.at.truncate();
-        // Past the region only the terrain reaches it: at sea, every portal and recall was tried.
-        if !place.is_indoors() && !self.is_in_region(place) && self.is_at_sea(xy) {
-            tracing::warn!("travel: {xy:?} in {:#010x} is out at sea", place.cell);
-            return Err("out at sea".into());
-        }
-        let Some((from, underground)) = self.planning_from() else {
-            tracing::warn!("travel: the character is not in the world");
-            return Err("not in the world yet".into());
-        };
-        let (me, cell) = (from.at, from.cell);
-        let t0 = Instant::now();
-        // A new destination starts afresh: what turned us away on the
-        // last journey says nothing about this one.
-        if self.travel_goal_xy().is_none_or(|g| g.distance(xy) > 1.0) {
-            self.travel.refused.clear();
-            self.travel.refused_recalls.clear();
-            self.travel.refused_gems.clear();
-            self.travel.refused_npcs.clear();
-            self.travel.refused_walks.clear();
-            self.travel.hopped = false;
-            self.travel.fly_to = self.travel.fly_to.filter(|f| f.distance(xy) <= 1.0);
-            // A new journey is a road until whoever planned it says
-            // otherwise (see `travel_about`).
-            self.travel.about_the_ground = false;
-        }
-        let level = self.world.stats.level.max(1) as u32;
-        tracing::info!(
-            "travel: planning to {xy:?} in {:#010x} from {cell:#010x}, underground {underground}",
-            place.cell
-        );
-        let planned = self.plan_trip(place, true);
-        let Some(mut trip) = planned else {
-            // Say why. Often there is a way, but not one this character
-            // may take yet: every chain to the far continents runs
-            // through a portal with a level on it.
-            let to = self.planning_place(place);
-            let anyone = trip::plan_with(from, to, 0, &[], &[], trip::Prefs::far());
-            let why = match anyone {
-                Some(t) => {
-                    let asks = t
-                        .steps
-                        .iter()
-                        .filter_map(|s| match s {
-                            Step::Portal { mouth, name, .. } => {
-                                ac_world::portals::near(mouth.at.truncate(), 3.0)
-                                    .first()
-                                    .and_then(|p| p.refusal(level))
-                                    .map(|r| format!("{name} {r}"))
-                            }
-                            // A gem needs nothing of the character but
-                            // carrying it, so it can never be refused.
-                            _ => None,
-                        })
-                        .next();
-                    match asks {
-                        Some(asks) => format!(
-                            "No way there yet: the only route runs through a portal that {asks}."
-                        ),
-                        None => "No way there from here.".to_string(),
-                    }
-                }
-                None => "No way there from here.".to_string(),
-            };
-            tracing::warn!("travel: {why} ({xy:?}, level {level})");
-            // The planner's inputs, so telemetry can replay the refusal.
-            self.events.push(crate::Event::Noted(format!(
-                "travel: {why} (to {xy:?} in {:#010x} from {cell:#010x} at {me:?}, level {level})",
-                place.cell
-            )));
-            self.events.push(crate::Event::Chat {
-                text: why.clone(),
-                kind: 1,
-            });
-            return Err(why);
-        };
-        // Planned to the ground outside a building, the walk still ends at the goal itself.
-        if let Some(Step::Walk(end)) = trip.steps.last_mut() {
-            *end = place;
-        }
-        tracing::info!(
-            "travel: {} ({} steps, planned in {:?})",
-            trip.summary(),
-            trip.steps.len(),
-            t0.elapsed()
-        );
-        Ok(trip)
-    }
-
-    /// Where the body stands as the trip planner is told it (see [`planning_cell`]), and whether
-    /// underground: a dungeon shares its landblock number with the ground above, and without saying
-    /// so a vendor a hundred metres up reads as a hundred-metre stroll into the nearest wall.
-    fn planning_from(&mut self) -> Option<(Place, bool)> {
-        let assets = self.assets.clone();
-        let pl = self.player.as_mut()?;
-        let at = pl.world_position();
-        let underground = pl.is_indoors() && pl.in_dungeon(&assets);
-        let cell = planning_cell(pl.cell, at, underground);
-        Some((Place { at, cell }, underground))
-    }
-
     /// Take `trip` to `goal`, set off by `owner`, as the journey under way, at its first step.
     pub(crate) fn start_trip(&mut self, owner: Owner, trip: Trip, goal: Goal) {
         self.travel.trip = Some(trip);
@@ -437,6 +340,7 @@ impl Client {
         self.travel.goal = Some(goal);
         self.travel.owner = Some(owner);
         self.travel.broken_off = false;
+        self.travel.planning = None;
         self.travel.replan_due = false;
         self.travel.held = false;
         self.travel.row_aside = false;
@@ -612,6 +516,12 @@ impl Client {
         !self.traveling() && (self.travel.broken_off || self.autoplay.buffing_to_leave.is_some())
     }
 
+    /// Whether a journey to `goal` was asked for and its plan is not in yet: its asker is on the
+    /// way, and takes the plan by asking again (a_ground_whose_plan_comes_in_between_ticks_is_walked_to).
+    pub(crate) fn is_planning_journey(&self, goal: Goal) -> bool {
+        !self.traveling() && self.travel.planning.is_some_and(|g| g.is_same(goal))
+    }
+
     /// Where the journey is going (world xy), while one is under way.
     pub fn travel_goal_xy(&self) -> Option<Vec2> {
         self.journey_goal()
@@ -769,6 +679,7 @@ impl Client {
         self.end_trip();
         // Cancelled is meant: nothing picks this journey up again.
         self.travel.broken_off = false;
+        self.travel.planning = None;
     }
 
     /// End the journey and nothing else: it arrived, it gave up, or it is
@@ -1058,9 +969,18 @@ impl Client {
             self.travel.replan_due = true;
             return Did::waiting("in the air");
         }
+        // Planned off the frame (`trip_planner`): the journey stands till its new plan is in.
+        if goal
+            .place()
+            .is_some_and(|p| self.plan_trip(p, true).is_err())
+        {
+            self.travel.replan_due = true;
+            return Did::waiting("working out a way");
+        }
         let hopping = self.is_hopping();
         self.cancel_travel_keeping_refusals();
         let mut did = self.set_off(owner, goal, now);
+        self.travel.replan_due |= matches!(did, Did::Waiting(_));
         // Flown as a first plan is (`set_off_or_fly`): refused here, the flight would never be tried.
         if matches!(did, Did::Blocked(_)) && (hopping || self.is_flight_goal(goal)) {
             did = self.fly_journey(owner, goal, now);
@@ -1286,13 +1206,16 @@ impl Client {
             };
             return Some(Goal::At { place, within });
         }
+        self.far_goal(end, ARRIVE)
+    }
+
+    /// Toward `place` past the region: straight there on a flown journey, else the terrain
+    /// corridor's stretch (none into the Hizk Ri Pillar's crater: an NPC step flown, refused).
+    pub(super) fn far_goal(&mut self, place: Place, within: f32) -> Option<Goal> {
         if self.is_journey_flown() {
-            return Some(Goal::At {
-                place: end,
-                within: ARRIVE,
-            });
+            return Some(Goal::At { place, within });
         }
-        self.overland_goal(end.at.truncate())
+        self.overland_goal(place.at.truncate())
     }
 
     /// The recall step, standing still: the cast sent once the character has settled, again when

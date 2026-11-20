@@ -273,7 +273,7 @@ impl Client {
                     self.autoplay.engaged = Some((guid, now, health));
                     self.autoplay.thrown = None;
                     false
-                } else if now.duration_since(since) > STALL_AFTER {
+                } else if now.duration_since(since) > STALL_AFTER && !self.is_kept_quarry(guid) {
                     self.give_up_target(guid, "no damage in a while", now);
                     true
                 } else {

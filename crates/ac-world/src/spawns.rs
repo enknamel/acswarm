@@ -229,4 +229,16 @@ mod tests {
         // Nothing for a block with no generators, and no panic either.
         assert!(in_block(0xFFFF_0000).is_empty());
     }
+
+    #[test]
+    fn a_boss_placed_at_its_generators_own_spots_is_in_each_of_its_rooms() {
+        // The Liazk Itzi Overseer's generator (27142) names three rooms, one of which it is put
+        // in; the generator's own room alone left two of three spawns never looked for.
+        let rooms: Vec<u32> = in_block(0x6246_0000)
+            .iter()
+            .filter(|s| s.wcid == 27131)
+            .map(|s| s.cell)
+            .collect();
+        assert_eq!(rooms, [0x6246_0102, 0x6246_0138, 0x6246_0158]);
+    }
 }

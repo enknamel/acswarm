@@ -161,6 +161,20 @@ pub fn damage_type_name(bits: u32) -> String {
 }
 
 impl ItemStats {
+    /// A shop's ware as a search reads it: name, kind, worth and slots; nothing appraised.
+    pub fn of_ware(w: &ac_world::shops::Ware) -> Self {
+        ItemStats {
+            name: w.name.clone(),
+            wcid: w.wcid,
+            item_type: w.item_type,
+            kind: kind_name(w.item_type),
+            stack: 1,
+            valid_locations: w.slots,
+            value: w.value,
+            ..Default::default()
+        }
+    }
+
     /// From the object alone (name, kind, value, burden, material).
     pub fn of(o: &WorldObject, me: Option<u32>) -> Self {
         ItemStats {
@@ -373,6 +387,9 @@ impl ItemStats {
         }
         if self.shield > 0 {
             out.push(format!("Shield {}", self.shield));
+        }
+        if let Some((label, slots)) = slot_line(self.valid_locations) {
+            out.push(format!("{label}: {slots}"));
         }
         if !self.spells.is_empty() {
             out.push(format!("Spells: {}", self.spells.join(", ")));
@@ -630,18 +647,79 @@ pub mod slot {
     pub const LEGS: u32 = UPPER_LEGS | LOWER_LEGS;
 }
 
+/// Slot names in body order, each with the `valid_locations` bits that put an item there
+/// (EquipMask.cs:12-42); either wrist or finger, and any sigil, are named once.
+const SLOT_NAMES: [(&str, u32); 20] = [
+    ("Head", slot::HEAD),
+    ("Chest", slot::CHEST),
+    ("Abdomen", slot::ABDOMEN),
+    ("Upper arms", slot::UPPER_ARMS),
+    ("Lower arms", slot::LOWER_ARMS),
+    ("Hands", slot::HANDS),
+    ("Upper legs", slot::UPPER_LEGS),
+    ("Lower legs", slot::LOWER_LEGS),
+    ("Feet", slot::FEET),
+    ("Neck", slot::NECK),
+    ("Wrist", slot::WRIST),
+    ("Finger", slot::FINGER),
+    ("Trinket", slot::TRINKET),
+    ("Cloak", slot::CLOAK),
+    ("Aetheria", slot::SIGIL),
+    ("Melee weapon", ac_world::equip::MELEE_WEAPON),
+    ("Missile weapon", ac_world::equip::MISSILE_WEAPON),
+    ("Two-handed weapon", ac_world::equip::TWO_HANDED),
+    ("Caster", ac_world::equip::HELD),
+    ("Shield", ac_world::equip::SHIELD),
+];
+
+/// The under-layer bits of the torso and limbs (EquipMask.cs:13-19): shirts and trousers.
+const UNDER_LAYER: u32 = slot::CHEST_WEAR
+    | slot::ABDOMEN_WEAR
+    | slot::UPPER_ARM_WEAR
+    | slot::LOWER_ARM_WEAR
+    | slot::UPPER_LEG_WEAR
+    | slot::LOWER_LEG_WEAR;
+
+/// The slots `valid` names, as an appraisal line's (label, value): "Covers" and the body areas
+/// for clothing and armour, else "Slot"; `None` for an item worn nowhere.
+pub fn slot_line(valid: u32) -> Option<(&'static str, String)> {
+    let ammo = (valid & ac_world::equip::MISSILE_AMMO != 0).then_some("Ammunition");
+    let names: Vec<&str> = SLOT_NAMES
+        .iter()
+        .filter(|(_, m)| valid & m != 0)
+        .map(|(n, _)| *n)
+        .chain(ammo)
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
+    let mut value = names.join(", ");
+    if valid & !ac_world::equip::COVERAGE != 0 {
+        return Some(("Slot", value));
+    }
+    // A shirt's chest is not a breastplate's: the two layers are worn together.
+    if valid & !UNDER_LAYER == 0 {
+        value.push_str(" (under clothes)");
+    }
+    Some(("Covers", value))
+}
+
 /// The slot words a query may use (`slot:ring`), with their bits.
-pub const SLOTS: [(&str, u32); 27] = [
+pub const SLOTS: [(&str, u32); 31] = [
     ("head", slot::HEAD),
     ("chest", slot::CHEST),
     ("abdomen", slot::ABDOMEN),
     ("arms", slot::ARMS),
     ("upperarms", slot::UPPER_ARMS),
+    ("upperarm", slot::UPPER_ARMS),
     ("lowerarms", slot::LOWER_ARMS),
+    ("lowerarm", slot::LOWER_ARMS),
     ("hands", slot::HANDS),
     ("legs", slot::LEGS),
     ("upperlegs", slot::UPPER_LEGS),
+    ("upperleg", slot::UPPER_LEGS),
     ("lowerlegs", slot::LOWER_LEGS),
+    ("lowerleg", slot::LOWER_LEGS),
     ("feet", slot::FEET),
     ("neck", slot::NECK),
     ("necklace", slot::NECK),
@@ -1074,7 +1152,7 @@ fn parse_term(w: &str) -> (Term, Option<String>) {
             "type" | "kind" | "is" => (Term::Kind(v), None),
             "mat" | "material" => (Term::Material(v), None),
             "skill" => (Term::Skill(v), None),
-            "slot" | "wear" => match slot_mask(&v) {
+            "slot" | "wear" | "covers" => match slot_mask(&v) {
                 Some(m) => (Term::Slot(m), None),
                 None => (
                     Term::Word(w.to_string()),
@@ -1220,7 +1298,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("wcid=37353|37354, wcid!=37353|37354", "any of the list; != none of it"),
     ("epics>=2, legendaries>=1, majors, minors, cantrips, spells>=3", "how many cantrips of a tier (or spells at all) are on it"),
     ("tier:epic", "at least one cantrip of the tier"),
-    ("slot:ring", "where it is worn: head, chest, abdomen, arms, hands, legs, feet, neck, bracelet, ring, trinket, cloak, sigil, melee, shield, missile, ammo, wand, twohanded"),
+    ("slot:ring, covers:lowerarm", "where it is worn: head, chest, abdomen, arms, upperarm, lowerarm, hands, legs, upperleg, lowerleg, feet, neck, bracelet, ring, trinket, cloak, sigil, melee, shield, missile, ammo, wand, twohanded"),
     ("spell:blood, type:armor, mat:iron, skill:sword", "one field"),
     ("type:armor|jewelry, mat:gold|silver, slot:ring|bracelet, tier:epic|legendary", "any of the list"),
     ("tier:epic not type:weapon|missile|caster", "an epic on anything but a weapon (type:weapon is melee, or anything appraised with damage)"),
@@ -1685,6 +1763,69 @@ mod tests {
             value: 9000,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn covers_a_slot_finds_a_shirt_on_sale_by_its_sleeves() {
+        let ware = |name: &str, slots| ac_world::shops::Ware {
+            wcid: 130,
+            name: name.into(),
+            item_type: ac_world::item_type::CLOTHING,
+            value: 15,
+            slots,
+        };
+        // Shirt 130 is chest, abdomen and both arms' wear (0x1E); a tunic, chest and upper arms.
+        let shirt = ItemStats::of_ware(&ware("Shirt", 0x1E));
+        let tunic = ItemStats::of_ware(&ware("Tunic", 0x0A));
+        assert_eq!(shirt.kind, "clothing");
+        for line in [
+            "covers:lowerarm shirt",
+            "slot:lowerarms",
+            "wear:lowerarm type:clothing",
+        ] {
+            let q = Query::parse(line);
+            assert!(shirt.matches(&q), "{line}");
+            assert!(!tunic.matches(&q), "{line}");
+        }
+        assert_eq!(Query::check("covers:lowerarm|upperleg"), Ok(()));
+        assert!(Query::check("covers:elbow").is_err());
+    }
+
+    #[test]
+    fn the_slots_an_item_takes_are_named_one_or_many() {
+        assert_eq!(
+            slot_line(slot::CHEST_ARMOR),
+            Some(("Covers", "Chest".to_string()))
+        );
+        let coat =
+            slot::CHEST_ARMOR | slot::ABDOMEN_ARMOR | slot::UPPER_ARM_ARMOR | slot::LOWER_ARM_ARMOR;
+        assert_eq!(
+            slot_line(coat),
+            Some((
+                "Covers",
+                "Chest, Abdomen, Upper arms, Lower arms".to_string()
+            ))
+        );
+        let shirt = slot::CHEST_WEAR | slot::UPPER_ARM_WEAR;
+        assert_eq!(
+            slot_line(shirt),
+            Some(("Covers", "Chest, Upper arms (under clothes)".to_string()))
+        );
+        assert_eq!(slot_line(slot::FEET), Some(("Covers", "Feet".to_string())));
+        assert_eq!(
+            slot_line(slot::FINGER),
+            Some(("Slot", "Finger".to_string()))
+        );
+        assert_eq!(
+            slot_line(ac_world::equip::MISSILE_AMMO),
+            Some(("Slot", "Ammunition".to_string()))
+        );
+        assert_eq!(slot_line(0), None);
+        let lines = hauberk(&[]).summary();
+        assert!(
+            lines.contains(&"Covers: Chest, Abdomen, Upper arms".to_string()),
+            "{lines:?}"
+        );
     }
 
     #[test]

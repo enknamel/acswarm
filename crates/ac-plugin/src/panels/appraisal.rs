@@ -4,8 +4,8 @@
 //! swallow the second; its key opens and closes it, and while it is open
 //! it follows whatever is assessed next. The one-line summary always goes
 //! to the chat log, and the inventory shows an item's stats on hover.
-//! Items show value,
-//! burden, workmanship and material, armor level with per-damage
+//! Items show value, burden, the slots worn in,
+//! workmanship and material, armor level with per-damage
 //! protections, weapon damage, speed, skill and bonuses, spells with
 //! spellcraft and mana, wield requirements, tinkering and the flags
 //! (bonded, attuned, retained); creatures show level, vitals,
@@ -423,7 +423,24 @@ pub(crate) fn view(c: &Client) -> Option<AppraisalView> {
         },
     );
     v.inscription = inscription;
+    // The slots come on the object (its weenie header's ValidLocations), not in the appraisal.
+    let valid = c.world.objects.get(&guid).map_or(0, |o| o.valid_locations);
+    if a.creature.is_none() {
+        put_slot_line(&mut v.lines, valid);
+    }
     Some(v)
+}
+
+/// The slots an item worn at `valid` takes, put after its burden (else first).
+fn put_slot_line(lines: &mut Vec<(String, String)>, valid: u32) {
+    let Some((label, slots)) = ac_client::items::slot_line(valid) else {
+        return;
+    };
+    let at = lines
+        .iter()
+        .position(|(k, _)| k == "Burden")
+        .map_or(0, |i| i + 1);
+    lines.insert(at, (label.into(), slots));
 }
 
 /// What the window was asked this frame.
@@ -623,6 +640,43 @@ mod tests {
             None,
             "offered on a plain ring"
         );
+    }
+
+    #[test]
+    fn an_examined_piece_names_the_slots_it_takes_after_its_burden() {
+        use ac_world::equip as e;
+        let mut c = Client::offline(std::rc::Rc::new(ac_scene::Assets::empty()));
+        const COAT: u32 = 0x8000_0043;
+        let coat = e::CHEST_ARMOR | e::ABDOMEN_ARMOR | e::UPPER_ARM_ARMOR | e::LOWER_ARM_ARMOR;
+        c.world.objects.insert(
+            COAT,
+            ac_world::WorldObject {
+                guid: COAT,
+                name: "Coat".into(),
+                valid_locations: coat,
+                ..Default::default()
+            },
+        );
+        let a = Appraisal {
+            guid: COAT,
+            success: true,
+            ints: vec![(19, 500), (5, 300)],
+            ..Default::default()
+        };
+        c.appraisals.insert(COAT, a);
+        c.last_appraisal = Some(COAT);
+        let keys = |c: &Client| -> Vec<(String, String)> { view(c).unwrap().lines };
+        assert_eq!(
+            keys(&c)[2],
+            (
+                "Covers".to_string(),
+                "Chest, Abdomen, Upper arms, Lower arms".to_string()
+            )
+        );
+        c.world.objects.get_mut(&COAT).unwrap().valid_locations = e::CHEST_ARMOR;
+        assert_eq!(keys(&c)[2], ("Covers".to_string(), "Chest".to_string()));
+        c.world.objects.get_mut(&COAT).unwrap().valid_locations = 0;
+        assert!(keys(&c).iter().all(|(k, _)| k != "Covers" && k != "Slot"));
     }
 
     #[test]

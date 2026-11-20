@@ -6,6 +6,7 @@ use super::{Errand, VENDOR_REACH};
 use crate::autoplay::growth::needs::{Need, NeedKind};
 use crate::autoplay::growth::sale::Salable;
 use crate::autoplay::growth::{a_few, contains_fold, Growth};
+use crate::trip_planner::Working;
 use crate::Client;
 use ac_world::{item_type, object_desc_flags};
 
@@ -373,7 +374,7 @@ impl Client {
         ways: &[(Vec2, String)],
         stop: Stop<'_>,
         now: Instant,
-    ) -> Option<(String, Vec2, Forecast)> {
+    ) -> Result<Option<(String, Vec2, Forecast)>, Working> {
         let Stop { errand, visited } = stop;
         // Counters this character can actually trade at. A society's
         // archmage is a very good archmage and no use at all to
@@ -444,9 +445,9 @@ impl Client {
                 let f = forecast(found, &wants, purse, &salables);
                 if errand.served_by(&f) {
                     if let Some(f) =
-                        self.routed(found.name.as_str(), found.place(), f, &mut tries, now)
+                        self.routed(found.name.as_str(), found.place(), f, &mut tries, now)?
                     {
-                        return Some((found.name.clone(), found.xy(), f));
+                        return Ok(Some((found.name.clone(), found.xy(), f)));
                     }
                 }
             }
@@ -465,8 +466,8 @@ impl Client {
                 if tries == 0 {
                     break;
                 }
-                if let Some(f) = self.routed(&s.name, s.place(), f, &mut tries, now) {
-                    return Some((s.name.clone(), s.xy(), f));
+                if let Some(f) = self.routed(&s.name, s.place(), f, &mut tries, now)? {
+                    return Ok(Some((s.name.clone(), s.xy(), f)));
                 }
             }
         }
@@ -483,8 +484,8 @@ impl Client {
                 else {
                     break;
                 };
-                match self.routed(&s.name, s.place(), f, &mut tries, now) {
-                    Some(f) => return Some((s.name.clone(), s.xy(), f)),
+                match self.routed(&s.name, s.place(), f, &mut tries, now)? {
+                    Some(f) => return Ok(Some((s.name.clone(), s.xy(), f))),
                     None => no_way.push(s.xy()),
                 }
             }
@@ -494,7 +495,7 @@ impl Client {
         // there and the trip back with the same pack, and there is no
         // nearest-counter fallback for it.
         if errand != Errand::Buy {
-            return None;
+            return Ok(None);
         }
         // Nothing sells what is wanted, nothing is wanted at all, or
         // there is no money for any of it: any counter will do, which is
@@ -522,11 +523,11 @@ impl Client {
                 at: l.at,
                 cell: l.cell,
             };
-            if let Some(look) = self.routed(&l.name, place, look, &mut tries, now) {
-                return Some((l.name.clone(), l.xy(), look));
+            if let Some(look) = self.routed(&l.name, place, look, &mut tries, now)? {
+                return Ok(Some((l.name.clone(), l.xy(), look)));
             }
         }
-        None
+        Ok(None)
     }
 
     /// How far a counter at `cell` (map point `at`) is from the nearest of `ways`. One in a dungeon
@@ -549,7 +550,8 @@ impl Client {
     }
 
     /// `look` with its journey, when one can be planned to the counter `name` at `place`; else the
-    /// counter is skipped a while, so the search does not plan to it every run. Spends one of `tries`.
+    /// counter is skipped a while, so the search does not plan to it every run. Spends one of `tries`;
+    /// [`Working`] while the journey is planned off the frame.
     fn routed(
         &mut self,
         name: &str,
@@ -557,9 +559,9 @@ impl Client {
         mut look: Forecast,
         tries: &mut usize,
         now: Instant,
-    ) -> Option<Forecast> {
+    ) -> Result<Option<Forecast>, Working> {
         *tries = tries.saturating_sub(1);
-        match self.plan_trip(place, false) {
+        Ok(match self.plan_trip(place, false)? {
             Some(trip) => {
                 look.route = trip.summary();
                 Some(look)
@@ -573,7 +575,7 @@ impl Client {
                 );
                 None
             }
-        }
+        })
     }
 
     /// Everywhere the character can get to cheaply, and what takes it

@@ -53,6 +53,7 @@ fn ware(wcid: u32, name: &str, value: u32) -> ac_world::shops::Ware {
         name: name.into(),
         item_type: ac_world::item_type::SPELL_COMPONENTS,
         value,
+        slots: 0,
     }
 }
 
@@ -372,7 +373,9 @@ fn a_counter_no_journey_reaches_is_passed_over_for_a_while() {
     let ketnan = shop("Ketnan");
     let look = Forecast::default();
     assert_eq!(
-        c.routed("Ketnan", ketnan.place(), look.clone(), &mut tries, now),
+        c.routed("Ketnan", ketnan.place(), look.clone(), &mut tries, now)
+            .ok()
+            .flatten(),
         None
     );
     assert!(
@@ -381,7 +384,10 @@ fn a_counter_no_journey_reaches_is_passed_over_for_a_while() {
     );
     // A counter upstairs in a Holtburg building: a recall and a walk, and the journey says so.
     let cindrue = shop("Archmage Cindrue");
-    let routed = c.routed("Archmage Cindrue", cindrue.place(), look, &mut tries, now);
+    let routed = c
+        .routed("Archmage Cindrue", cindrue.place(), look, &mut tries, now)
+        .ok()
+        .flatten();
     assert!(routed.is_some_and(|f| !f.route.is_empty()));
     assert_eq!(tries, 0, "each plan spends a try");
 }

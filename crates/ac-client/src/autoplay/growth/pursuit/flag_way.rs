@@ -8,11 +8,12 @@ use std::sync::OnceLock;
 
 use ac_world::quest_chain::FlagBy;
 use ac_world::quests::{Row, Want, Yield};
-use ac_world::trip::Step;
+use ac_world::trip::{Step, Trip};
 use ac_world::Place;
 
 use super::super::State;
 use super::{stuck, Ask, Hunting, PursuitStep, OBTAIN_DEPTH};
+use crate::trip_planner::Working;
 use crate::Client;
 
 /// A portal past a flag not held, reckoned in seconds: a day, more than any journey's walking,
@@ -60,13 +61,12 @@ impl Client {
         &mut self,
         grounds: &[(u32, Place)],
         quests: &[String],
-    ) -> Option<String> {
+    ) -> Result<Option<String>, Working> {
         let held = |f: &str| quests.iter().any(|q| q.eq_ignore_ascii_case(f));
-        let trip = grounds
-            .iter()
-            .filter_map(|g| self.journey_plan_with(g.1, quests, Some(FLAG_SECONDS)))
-            .min_by(|a, b| a.seconds.total_cmp(&b.seconds))?;
-        trip.steps.iter().find_map(|s| {
+        let Some(trip) = self.soonest_trip(grounds, quests)? else {
+            return Ok(None);
+        };
+        Ok(trip.steps.iter().find_map(|s| {
             let Step::Portal { mouth, exit, .. } = s else {
                 return None;
             };
@@ -77,7 +77,28 @@ impl Client {
                 .filter(|p| p.from_cell == mouth.cell && p.to_cell == exit.cell)
                 .find(|p| !p.quest.is_empty() && !held(&p.quest))
                 .map(|p| p.quest.clone())
-        })
+        }))
+    }
+
+    /// The soonest journey to one of `grounds`, a portal asking a flag not held taken at
+    /// [`FLAG_SECONDS`]: every one is asked before an answer, so the soonest is not one still planned.
+    pub(super) fn soonest_trip(
+        &mut self,
+        grounds: &[(u32, Place)],
+        quests: &[String],
+    ) -> Result<Option<Trip>, Working> {
+        let mut soonest: Result<Option<Trip>, Working> = Ok(None);
+        for g in grounds {
+            let trip = self.journey_plan_with(g.1, quests, Some(FLAG_SECONDS));
+            soonest = match (soonest, trip) {
+                (Err(w), _) | (_, Err(w)) => Err(w),
+                (Ok(a), Ok(b)) => Ok(match (a, b) {
+                    (Some(a), Some(b)) if b.seconds < a.seconds => Some(b),
+                    (a, b) => a.or(b),
+                }),
+            };
+        }
+        soonest
     }
 }
 

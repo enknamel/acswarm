@@ -957,9 +957,14 @@ impl Client {
                 || f.spells != spells
                 || self.packed_counts(f.carried.iter().map(|c| c.0)) != f.carried
         });
-        let due = self
-            .quest_board_at
-            .is_none_or(|at| now.duration_since(at) >= QUEST_BOARD_EVERY);
+        // Its journeys planned off the frame all answered: worked out again with them at once.
+        let answered = self.autoplay.growth.journeys.is_planning()
+            && !self.trip_planner.is_in_place()
+            && self.trip_planner.routing(Instant::now()).is_none();
+        let due = answered
+            || self
+                .quest_board_at
+                .is_none_or(|at| now.duration_since(at) >= QUEST_BOARD_EVERY);
         let settled = !self.quest_board.is_empty() && !self.quest_board.iter().any(|l| l.on);
         let cfg = &self.autoplay.config.quests;
         if !changed && (!due || (!cfg.on && cfg.pursue.is_empty() && settled)) {

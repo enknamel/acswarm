@@ -354,9 +354,15 @@ impl Source {
 
     /// The spot nearest `me` by straight distance; the first with no position.
     pub fn nearest(&self, me: Option<Vec3>) -> Option<Place> {
+        self.nearest_open(me, |_| true)
+    }
+
+    /// [`Self::nearest`] of the spots `open` lets through.
+    pub fn nearest_open(&self, me: Option<Vec3>, open: impl Fn(&Place) -> bool) -> Option<Place> {
         let away = |p: &&Place| me.map_or(0.0, |m| p.at.distance(m));
         self.places
             .iter()
+            .filter(|p| open(p))
             .min_by(|a, b| away(a).total_cmp(&away(b)))
             .copied()
     }

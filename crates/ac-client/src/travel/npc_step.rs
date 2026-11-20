@@ -88,7 +88,7 @@ impl Client {
         }
         if first && me.distance(step.mouth.at) > crate::visit::REACH {
             if !self.is_in_region(step.mouth) {
-                return self.overland_goal(step.mouth.at.truncate());
+                return self.far_goal(step.mouth, NPC_STOP);
             }
             return Some(Goal::At {
                 place: step.mouth,
@@ -217,7 +217,7 @@ impl Client {
         let &(wcid, place) = step.first.iter().find(|(w, _)| !used.contains(w))?;
         if me.distance(place.at) > FIRST_REACH {
             if !self.is_in_region(place) {
-                return Some(self.overland_goal(place.at.truncate()));
+                return Some(self.far_goal(place, NPC_STOP));
             }
             return Some(Some(Goal::At {
                 place,
@@ -267,21 +267,20 @@ impl Client {
         use_radius.unwrap_or(DEFAULT_USE_RADIUS) + me + it
     }
 
-    /// The walk into `guid`'s use reach, landed, before it is used; `None` stood there, on the
-    /// floor: the server walks a body no further when it is flying (Xi Ru's Eyes, live).
+    /// The walk into `guid`'s use reach before it is used, then stood still there (a goal already
+    /// reached); `None` stopped, flying or not. The server walks a flying body no further (Xi Ru's
+    /// Eyes), and a use sent the frame the walk arrived went out ahead of the position that stopped
+    /// it, judged from metres back (Player_Move.cs:127): it did nothing (Hizk Ri's Eyes 2-4, live).
     pub(crate) fn approach_use(&mut self, guid: u32) -> Option<Goal> {
         let o = self.world.objects.get(&guid)?;
         let (at, cell) = (o.world_pos()?, o.position.as_ref()?.cell);
         let reach = self.use_reach(guid);
         let me = self.my_position()?;
-        if me.distance(at) > reach {
-            return Some(Goal::At {
-                place: Place { at, cell },
-                within: reach * 0.8,
-            });
-        }
-        if self.noclip() && self.set_noclip(false) {
-            tracing::info!("travel: landing to use {guid:#010x}");
+        let place = Place { at, cell };
+        let moving = self.player.as_ref().is_some_and(|p| p.is_moving());
+        if me.distance(at) > reach || moving {
+            let within = if moving { reach } else { reach * 0.8 };
+            return Some(Goal::At { place, within });
         }
         None
     }

@@ -28,9 +28,11 @@ mod field;
 mod flag_way;
 mod gem_way;
 mod item_goal;
+mod keeping;
 mod kept;
 pub(crate) mod pace;
 mod portal_way;
+mod quest_road;
 mod section;
 mod step_words;
 mod sweep;
@@ -38,6 +40,7 @@ pub(crate) use fastest::{Choice, Journeys, Leg};
 pub(crate) use fetch::Fetching;
 pub(crate) use field::Using;
 pub(crate) use gem_way::GemWanted;
+pub use keeping::KEEP_RETRY;
 pub(crate) use portal_way::PortalWanted;
 
 /// A pursued quest that could not go on is passed over this long before it is tried again (guess).
@@ -301,6 +304,8 @@ pub(crate) struct Ask<'a> {
     pub(crate) chains: &'a dyn Chains,
     /// A source a step at it was refused lately ([`Client::drop_source`]): left out.
     pub(crate) dropped: &'a dyn Fn(&Source) -> bool,
+    /// A source's spot, `(source class, cell)`, with no journey to it lately: another is gone to.
+    pub(crate) place_dropped: &'a dyn Fn(u32, u32) -> bool,
     /// A chest this character unlocked within `fetch::UNLOCKED_FOR`: opened with no key.
     pub(crate) unlocked: &'a dyn Fn(&Source) -> bool,
     /// The portal gem each quest, by id, is had for first: no journey reaches its ground but
@@ -831,12 +836,23 @@ impl Client {
         self.see_events(now);
         self.see_watches(now);
         self.forget_unseen_portals(now);
+        let retry = self.pursuit_retry();
         let st = &mut self.autoplay.growth;
         st.pursuit_held
-            .retain(|_, (_, at)| now.duration_since(*at) < PURSUIT_RETRY);
+            .retain(|_, (_, at)| now.duration_since(*at) < retry);
         st.unlock_tried.expire(now, UNLOCK_RETRY);
-        st.sources_dropped.expire(now, PURSUIT_RETRY);
+        st.sources_dropped.expire(now, retry);
+        st.places_dropped.expire(now, retry);
         if chained.is_empty() {
+            // The last pursued hunt's walk and ground end with it: else its creature is walked to
+            // and hunted on after the quest is done (Diamond Scarab 12/10, still off to the golems).
+            let lbs: Vec<u32> = st.pursuit_grounds.iter().map(|(l, _)| *l).collect();
+            if st.bound.as_ref().is_some_and(|(lb, ..)| lbs.contains(lb)) {
+                st.drop_ground_walk();
+            }
+            if st.hunting_at.is_some_and(|lb| lbs.contains(&lb)) {
+                st.hunting_at = None;
+            }
             self.pursuit.clear();
             st.pursuit_grounds.clear();
             st.pursuit_paces.clear();
@@ -854,6 +870,7 @@ impl Client {
         }
         self.keep_gem_ways();
         self.keep_portal_ways();
+        let kills_kept = self.autoplay.growth.kills_kept.take();
         let portal_ways = self.portal_hunts();
         let arena = self.arena_view(now);
         let held_flags = &facts.held;
@@ -866,14 +883,14 @@ impl Client {
         self.tell_building_cells();
         let underground = self.underground();
         let mut journeys = std::mem::take(&mut self.autoplay.growth.journeys);
-        journeys.start(now);
+        journeys.start(now, self.trip_planner.is_in_place());
         let journeys = std::cell::RefCell::new(journeys);
         let quests_held = self.travel.quests_done.clone();
         let journey = |p: Place, plan: bool| {
             let planner = || {
                 let goal = self.planning_place_seen(p);
                 let trip = self.plan_from_here(goal, &quests_held, None, underground);
-                trip.map(|t| t.seconds)
+                trip.map(|t| t.map(|t| t.seconds))
             };
             journeys.borrow_mut().leg(p, plan, now, planner)
         };
@@ -913,6 +930,11 @@ impl Client {
             .then(|| self.followed_leader().map(|m| m.name.clone()))
             .flatten();
         let dropped = |s: &Source| self.is_source_dropped(s, now);
+        let retry = self.pursuit_retry();
+        let place_dropped = |source: u32, cell: u32| {
+            let places = &self.autoplay.growth.places_dropped;
+            places.within(&(source, cell), now, retry)
+        };
         // Or its key sent and the answer not yet in: the key leaves the pack before the server says
         // it unlocked, and the board, asked between, went for another key (test:
         // a_chest_whose_key_is_out_is_opened_not_another_key_hunted).
@@ -927,7 +949,7 @@ impl Client {
                     .since(&s.wcid)
                     .is_some_and(|t| now.saturating_duration_since(t) < fetch::UNLOCKED_FOR)
         };
-        let killing = self.killing();
+        let killing = self.killing_kept(kills_kept, now);
         let kill_secs = |wcid: u32| killing.secs(wcid);
         let event_on = |e: &str| self.is_event_on(e, now);
         let ask = Ask {
@@ -939,6 +961,7 @@ impl Client {
             led: leader.as_deref(),
             chains: &ChainData,
             dropped: &dropped,
+            place_dropped: &place_dropped,
             unlocked: &unlocked,
             ways: &ways,
             gem_grounds: &gem_grounds,
@@ -955,8 +978,9 @@ impl Client {
         };
         let pursued = pursuit_of(&self.quest_board, chained, &ask);
         drop(ask);
-        drop(killing);
+        let kills_kept = killing.keep(now);
         self.autoplay.growth.journeys = journeys.into_inner();
+        self.autoplay.growth.kills_kept = Some(kills_kept);
         self.log_stuck_lines(&pursued.lines);
         self.pursuit = pursued.lines;
         let st = &mut self.autoplay.growth;
@@ -1019,46 +1043,6 @@ impl Client {
         self.pursuit.iter().find(|l| l.working)
     }
 
-    /// Whether `quest` is the working pursuit's hunt and the body is on its way to one of its
-    /// grounds, there, or where a journey reaches one as things are: none of its own buys is an
-    /// errand then (its gem was just used, or logged in by the gem's exit).
-    pub(super) fn is_on_quest_road(&self, quest: &str) -> bool {
-        let hunting = self
-            .working_pursuit()
-            .is_some_and(|l| l.id == quest && matches!(l.step, PursuitStep::Hunt { .. }));
-        let here = self.player.as_ref().map_or(0, |p| p.cell >> 16);
-        let bound = self.autoplay.growth.bound_landblock();
-        let ground = |lb: u32| self.pursued_place(lb).is_some();
-        let reached = matches!(&self.autoplay.growth.quest_road,
-            Some((lb, q, true)) if *lb == here && q == quest);
-        hunting && (ground(here) || reached || (self.traveling() && bound.is_some_and(ground)))
-    }
-
-    /// Plan, once per landblock stood in, whether a journey from here reaches the working
-    /// pursuit's hunting grounds as things are (`State.quest_road`).
-    pub(super) fn look_down_quest_road(&mut self) {
-        let Some(line) = self.working_pursuit().cloned() else {
-            return;
-        };
-        if !matches!(line.step, PursuitStep::Hunt { .. }) {
-            return;
-        }
-        let here = self.player.as_ref().map_or(0, |p| p.cell >> 16);
-        let looked = &self.autoplay.growth.quest_road;
-        if looked
-            .as_ref()
-            .is_some_and(|(lb, q, _)| *lb == here && *q == line.id)
-        {
-            return;
-        }
-        let quests = self.travel.quests_done.clone();
-        let grounds = self.autoplay.growth.pursuit_grounds.clone();
-        let reached = grounds
-            .iter()
-            .any(|(_, at)| self.journey_plan(*at, &quests).is_some());
-        self.autoplay.growth.quest_road = Some((here, line.id, reached));
-    }
-
     /// Whether the working pursued quest's step is a hunt.
     pub(crate) fn is_pursued_hunt(&self) -> bool {
         self.working_pursuit()
@@ -1087,8 +1071,8 @@ impl Client {
         }
     }
 
-    /// Pass the pursued quest `id` over for [`PURSUIT_RETRY`], saying `why`; the board is worked
-    /// out again at once, so the next pursued quest takes its turn.
+    /// Pass the pursued quest `id` over for [`Self::pursuit_retry`], saying `why`; the board is
+    /// worked out again at once, so the next pursued quest takes its turn.
     pub(crate) fn hold_pursuit(&mut self, id: &str, why: String, now: Instant) {
         tracing::info!("pursuit: {id} passed over: {why}");
         self.autoplay
@@ -1107,6 +1091,7 @@ impl Client {
         });
         if it {
             self.autoplay.growth.sought_kill = Some((at, now));
+            self.autoplay.growth.sought_spots.push((at, now));
         }
         self.note_event_kill(at, now);
         self.note_flag_kill(at);
@@ -1124,6 +1109,7 @@ impl Client {
         if let (Some(at), true) = (at, self.is_sought(o.weenie_class_id)) {
             let st = &mut self.autoplay.growth;
             st.sought_kill = st.sought_kill.or(Some((at, now)));
+            st.sought_spots.push((at, now));
         }
     }
 
@@ -1282,9 +1268,10 @@ impl Client {
                         secs.push((there, g));
                         continue;
                     }
-                    let t = self
-                        .journey_plan(g.1, &quests)
-                        .map_or(f32::MAX, |t| t.seconds + there);
+                    let Ok(trip) = self.journey_plan(g.1, &quests) else {
+                        return self.work_out_way(&line.title, creature);
+                    };
+                    let t = trip.map_or(f32::MAX, |t| t.seconds + there);
                     best = best.min(t);
                     secs.push((t, g));
                 }
@@ -1317,7 +1304,10 @@ impl Client {
                 }
                 // No way but past a portal asking a flag (VirindiIsland, onto the Singularity Caul's
                 // island): the flag first, ahead of any gem, whose sources may lie past it too.
-                if let Some(flag) = self.flag_way(&every, &quests) {
+                let Ok(flag) = self.flag_way(&every, &quests) else {
+                    return self.work_out_way(&line.title, creature);
+                };
+                if let Some(flag) = flag {
                     let why = format!(
                         "for {}: the {flag} flag first, to reach {creature}",
                         line.title
@@ -1331,9 +1321,10 @@ impl Client {
                 // No way but from a gem's exit: the gem is had first, bought, hunted or fetched
                 // as any wanted item, and the next plan takes it (the Wedding Planner's
                 // invitation to Ithaenc; Captain Ramelle's Copper Ward gem to Corcima Castle).
-                // One gem a quest: the gem's own source out of reach is not looked past again.
+                // One gem not yet had a quest: its own source out of reach is not looked past
+                // again. Had, the next is sought (Hizk Ri's plate, then its Phial).
                 let wanted = self.autoplay.growth.pursuit_gems.iter();
-                if let Some(g) = wanted.clone().find(|g| g.quest == line.id) {
+                if let Some(g) = wanted.clone().find(|g| g.quest == line.id && !g.had) {
                     let why = format!(
                         "no journey reaches any place {creature} is found, {} wanted",
                         g.name
@@ -1341,7 +1332,13 @@ impl Client {
                     self.hold_pursuit(&line.id, why, now);
                     return Some(false);
                 }
-                if let Some(gem) = self.gem_way(&every, &quests) {
+                let gem = match self.gem_way(&every, &quests) {
+                    gem_way::GemWay::Found(gem) => Some(gem),
+                    gem_way::GemWay::Nothing => None,
+                    // Stood still meanwhile, not passed over: the plans go on next tick.
+                    gem_way::GemWay::Working => return self.work_out_way(&line.title, creature),
+                };
+                if let Some(gem) = gem {
                     let why = format!(
                         "for {}: {} first, to reach {creature}",
                         line.title, gem.name
@@ -1357,7 +1354,22 @@ impl Client {
                     self.quest_board_at = None;
                     return Some(false);
                 }
-                if self.want_portal_way((&line.id, &line.title), creature, &every, &quests, now) {
+                match self.want_portal_way((&line.id, &line.title), creature, &every, &quests, now)
+                {
+                    Some(true) => return Some(false),
+                    None => return self.work_out_way(&line.title, creature),
+                    Some(false) => {}
+                }
+                // Ranked on journeys planned before a hop: worked out again from here first (the
+                // Hizk Ri temple's Jrvik, ranked above it, out of reach from Zixki's room below).
+                let hopped = self.teleported_at;
+                let st = &mut self.autoplay.growth;
+                if hopped.is_some_and(|t| st.journeys.forget_before(t)) {
+                    tracing::info!(
+                        "pursuit: {}: no way to {creature} from here; ranked again",
+                        line.id
+                    );
+                    self.quest_board_at = None;
                     return Some(false);
                 }
                 let why = format!("no journey reaches any place {creature} is found");

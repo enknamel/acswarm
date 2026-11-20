@@ -15,6 +15,7 @@ use super::{Errand, Phase, Run, Turn, VENDOR_REACH};
 use crate::autoplay::growth::Growth;
 use crate::autoplay::{Doing, QuestEnd};
 use crate::quest_log::{worth_detour, QuestLine, QuestState, SHORT_LEG};
+use crate::trip_planner::TripAsk;
 use crate::Client;
 
 /// A giver no journey reached is planned to again after this (a Warden's wait, hunt.rs).
@@ -295,29 +296,20 @@ impl Client {
             Vec::new()
         };
         let quests = &self.travel.quests_done;
-        let plan = |p| {
-            ac_world::trip::plan_with_recalls_and_gems(
-                from,
-                to,
-                level,
-                quests,
-                &[],
-                &[],
-                &recalls,
-                &gems,
-                p,
-            )
-        };
         let far = ac_world::trip::Prefs::far();
-        plan(prefs)
-            .or_else(|| {
-                plan(ac_world::trip::Prefs {
-                    walk_reach: far.walk_reach,
-                    portal_reach: far.portal_reach,
-                    ..prefs
-                })
-            })
-            .map(|t| t.seconds)
+        let far = ac_world::trip::Prefs {
+            walk_reach: far.walk_reach,
+            portal_reach: far.portal_reach,
+            ..prefs
+        };
+        let tried = [prefs, far];
+        let ask = TripAsk {
+            recalls: &recalls,
+            gems: &gems,
+            ..TripAsk::bare(from, to, level, quests, &tried)
+        };
+        // Priced once as the run starts, with no later tick to take an answer on.
+        self.trip_planner.plan_now(&ask).map(|t| t.seconds)
     }
 
     /// Price the legs between the start, `calls` and the ground the run goes back to.
@@ -453,6 +445,7 @@ impl Client {
             errand: Errand::Sell,
             visited: Vec::new(),
             walked_on: None,
+            short_ends: 0,
             walking_up: false,
             calls: Vec::new(),
             for_quest: true,
@@ -476,6 +469,7 @@ impl Client {
         run.since = now;
         run.at = call.at.at.truncate();
         run.walked_on = None;
+        run.short_ends = 0;
         run.walking_up = false;
         match call.on {
             CallOn::Counter { errand, vendor } => {
@@ -605,15 +599,28 @@ impl Client {
                 if let Some(giver) = self.giver_in_reach(row).filter(|_| self.visits.finished) {
                     // A talk is over when the giver has said something: else it is waited for, used
                     // again, and on the last try taken as heard (a_talk_taking_a_quest_up_is_heard_once_made_and_not_made_again_however_soon_it_is_called_for).
-                    let spoke = row.hand != Handing::Talk || self.npc_spoke == Some(giver);
+                    let asked = |c: &Self| {
+                        c.quest_asked
+                            .as_ref()
+                            .is_some_and(|a| std::ptr::eq(a.row, row))
+                    };
                     let since = match self.autoplay.growth.talk_wait {
                         Some((g, t)) if g == giver => t,
                         _ => {
                             self.npc_spoke = None;
                             self.autoplay.growth.talk_wait = Some((giver, now));
+                            // Asked as the wait begins, before the answer: the Sarcophagus gives
+                            // in a line of no speaker's, and asked after, its gifts were not pay.
+                            if row.hand == Handing::Talk && !asked(self) {
+                                self.ask_giver(row, at, now);
+                            }
                             now
                         }
                     };
+                    // The quest's own watch took the answer (paid, or watched out): heard too.
+                    let answered = row.hand == Handing::Talk && !asked(self);
+                    let spoke =
+                        row.hand != Handing::Talk || self.npc_spoke == Some(giver) || answered;
                     if !spoke && now.saturating_duration_since(since) < TALK_WAIT {
                         let said = format!("waiting for {} to answer", row.giver);
                         self.autoplay.say(Doing::Shopping, said);
@@ -623,14 +630,8 @@ impl Client {
                     self.autoplay.growth.talk_wait = None;
                     let again = !spoke && tries < GIVER_TRIES;
                     if row.hand == Handing::Talk && !again {
-                        // The visit's use was the hand-in: kills done, a talk, items it takes.
-                        if !self
-                            .quest_asked
-                            .as_ref()
-                            .is_some_and(|a| std::ptr::eq(a.row, row))
-                        {
-                            self.ask_giver(row, at, now);
-                        }
+                        // The visit's use was the hand-in (kills done, a talk, items it takes),
+                        // asked as its wait began.
                         self.autoplay.growth.talked.mark(talk_key(row), now);
                         // A talk taking a quest up pays nothing: there is no XP to wait for.
                         if row.kind == Kind::Start {

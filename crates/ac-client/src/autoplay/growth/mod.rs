@@ -130,6 +130,8 @@ pub struct State {
     pub unpaid: bool,
     /// The last run ended low on room or laden: what is left is the mule's (`is_mule_wanted`).
     pub left_full: bool,
+    /// Why the run waiting on the mule goes: loaded, the pack may no longer read full.
+    pub(crate) after_mule: Option<String>,
     /// The character has given up, in town. Out of money, with nothing
     /// left to sell and too short of supplies to go on hunting, it
     /// stops where the shops are -- which is where the money and the
@@ -241,7 +243,10 @@ pub struct State {
     /// (see `pursuit::gem_way`): planned afresh each board, they froze the window 15 s.
     onward_memo: std::collections::HashMap<u64, (Option<f32>, std::time::Instant)>,
     /// Journey seconds to each way's place a pursuit chose, as planned (`pursuit::fastest`).
-    journeys: pursuit::Journeys,
+    pub(crate) journeys: pursuit::Journeys,
+    /// Kill seconds by creature class, kept from board to board while their inputs stand
+    /// (`pursuit::pace::Kept`): a board's worth at level 121 is over a second of the frame.
+    kills_kept: Option<pursuit::pace::Kept>,
     /// The fastest-way choice last logged for each pursued line, by id (`pursuit::Choice`).
     fastest_said: std::collections::BTreeMap<String, pursuit::Choice>,
     /// Why each pursued line, by id, last could not start, as logged: said again on a change.
@@ -269,6 +274,8 @@ pub struct State {
     pub(crate) pursuit_road: Vec<u32>,
     /// Quest item sources a step at was refused, by wanted item and source class, and since when.
     pub(crate) sources_dropped: Recent<(u32, u32)>,
+    /// A source's spot with no journey to it, `(source class, cell)`: its other spots are tried.
+    pub(crate) places_dropped: Recent<(u32, u32)>,
     /// The pursued fetch's act sent, waiting on its answer.
     pub(crate) fetching: Option<pursuit::Fetching>,
     /// The key class the next unlock uses, and the sends of it so far (`Fetching::tries`).
@@ -311,6 +318,8 @@ pub struct State {
     pub(crate) clearing: Option<u32>,
     /// Where and when a pursued hunt's creature fell: its body is stood by till emptied.
     pub(crate) sought_kill: Option<(glam::Vec3, Instant)>,
+    /// Where and when each pursued hunt's creature fell lately: their bodies are opened under blows.
+    pub(crate) sought_spots: Vec<(glam::Vec3, Instant)>,
     /// A sought kill's drop taken off the floor: guid, class, how many were carried, when sent.
     pub(crate) floor_take: Option<(u32, u32, u32, Instant)>,
     /// Floor drops whose take went unanswered (a pickup limit), by guid: left lying.
@@ -513,6 +522,17 @@ impl Client {
         // the character is left to find grounds of its own: with that
         // off, a character that had cleared the Holtburg field it was
         // given stood in the middle of it for good.
+        // Quests kept: a stuck pursuit is waited on here, nothing else taking the legs off.
+        if let Some(why) = self.kept_waiting() {
+            self.autoplay.growth.drop_ground_walk();
+            if self.traveling() {
+                self.cancel_travel();
+            }
+            let secs = pursuit::KEEP_RETRY.as_secs();
+            let words = format!("quest kept, {why}; trying again within {secs} s");
+            self.autoplay.say(crate::autoplay::Doing::Idle, words);
+            return true;
+        }
         let roams_an_area = self.autoplay.config.fight.area.is_some();
         (cfg.hunt_grounds || roams_an_area || self.is_pursuing())
             && mode.hunting()

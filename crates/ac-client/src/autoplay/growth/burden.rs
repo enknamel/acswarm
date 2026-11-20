@@ -94,6 +94,18 @@ impl Client {
     /// Missile Defense left, and a character at three times it cannot
     /// pick up what it kills.
     pub fn burden(&self) -> (u32, u32) {
+        self.burden_by(self.world.stats.attribute_current(1))
+    }
+
+    /// [`burden`](Self::burden) with the capacity of Strength uncursed: what the town run and the
+    /// loot room judge by, so a minute's curse (an Eye of the Watcher's, Strength to 1%) sends
+    /// nobody to town.
+    pub fn burden_uncursed(&self) -> (u32, u32) {
+        self.burden_by(self.world.stats.attribute_uncursed(1))
+    }
+
+    /// What is carried, and the capacity of `strength`.
+    fn burden_by(&self, strength: u32) -> (u32, u32) {
         const ENCUMBRANCE_VAL: u32 = 5;
         const CARRY_AUGMENTATION: u32 = 230;
         let int_of = |k: u32| {
@@ -122,7 +134,6 @@ impl Client {
                 .map(|o| o.burden)
                 .sum()
         });
-        let strength = self.wielder().attributes_current[0];
         let augmented = 150 + 30 * int_of(CARRY_AUGMENTATION).unwrap_or(0);
         (now, strength.saturating_mul(augmented))
     }
@@ -153,7 +164,7 @@ impl Client {
     /// that hunts up to the wall cannot loot, cannot merge stacks and
     /// can barely walk.
     pub fn carry_room(&self, cfg: &Growth) -> u32 {
-        let (now, capacity) = self.burden();
+        let (now, capacity) = self.burden_uncursed();
         let up_to = self
             .loot_profile()
             .map_or(crate::profile::Looting::default().carry_up_to, |p| {
@@ -172,7 +183,7 @@ impl Client {
     /// less room than the lightest thing the looting last left on a body
     /// still lying about (see `had_enough`).
     pub fn laden(&self, cfg: &Growth) -> bool {
-        let (carried, capacity) = self.burden();
+        let (carried, capacity) = self.burden_uncursed();
         if capacity == 0 {
             return false;
         }

@@ -118,7 +118,7 @@ impl Client {
         self.noclip() && !self.steering.flying
     }
 
-    /// Flying a route's crossing over a trap plate, still above it.
+    /// Flying a route's crossing over a trap plate, still under its flown stretch.
     pub(crate) fn is_crossing_trap(&self) -> bool {
         let Some(pl) = self.player.as_ref().filter(|_| self.steering.flying) else {
             return false;
@@ -127,7 +127,7 @@ impl Client {
             at: pl.world_position(),
             cell: pl.cell,
         };
-        ac_nav::fly_over::is_over_trap(at, pl.capsule().radius)
+        ac_nav::fly_over::is_under_crossing(at, pl.capsule().radius)
     }
 
     /// In the air: falling, jumping, or flying a crossing over a trap plate. Nothing is planned

@@ -452,6 +452,11 @@ impl Player {
         }
     }
 
+    /// Whether the last frame moved the body: its stopped position not yet reported.
+    pub fn is_moving(&self) -> bool {
+        self.moving
+    }
+
     pub fn is_airborne(&self) -> bool {
         self.airborne
     }

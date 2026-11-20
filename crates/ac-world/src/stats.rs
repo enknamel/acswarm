@@ -254,6 +254,16 @@ impl Enchantment {
         self.stat_mod_type & kind != 0 && (self.stat_mod_key == key || every)
     }
 
+    /// Whether it lowers what it touches: a multiplier under one, or a bonus under nothing.
+    fn lowers(&self) -> bool {
+        let floor = if self.stat_mod_type & enchantment_type::MULTIPLICATIVE != 0 {
+            1.0
+        } else {
+            0.0
+        };
+        self.stat_mod_value < floor
+    }
+
     pub fn is_vitae(&self) -> bool {
         self.spell_id == VITAE_SPELL || self.stat_mod_type & enchantment_type::VITAE != 0
     }
@@ -703,6 +713,28 @@ impl PlayerStats {
         let m = self.enchantment_multiplier(enchantment_type::ATTRIBUTE, id);
         let a = self.enchantment_additive(enchantment_type::ATTRIBUTE, id);
         ((base as f32 * m).round() as i32 + a).max(0) as u32
+    }
+
+    /// An attribute with only what raises it counted: what it is once its curses run out (an Eye
+    /// of the Watcher takes every attribute to 1% for 60 s).
+    pub fn attribute_uncursed(&self, id: u32) -> u32 {
+        use std::collections::HashMap;
+        let raising = self
+            .enchantments
+            .iter()
+            .filter(|e| e.touches(enchantment_type::ATTRIBUTE, id) && !e.lowers());
+        let mut m = 1.0;
+        let mut top: HashMap<u16, f32> = HashMap::new();
+        for e in raising {
+            if e.stat_mod_type & enchantment_type::MULTIPLICATIVE != 0 {
+                m *= e.stat_mod_value;
+            } else if e.stat_mod_type & enchantment_type::ADDITIVE != 0 {
+                let slot = top.entry(e.category).or_insert(0.0);
+                *slot = slot.max(e.stat_mod_value);
+            }
+        }
+        let a: i32 = top.values().map(|v| *v as i32).sum();
+        ((self.attribute_value(id) as f32 * m).round() as i32 + a).max(0) as u32
     }
 
     /// A skill as it stands right now: what `skill_value` gives with the
@@ -1562,6 +1594,16 @@ mod tests {
             .push(curse(3053, enchantment_type::ATTRIBUTE));
         assert_eq!(stats.attribute_current(2), 2);
         assert!(stats.vital_max_current(0) < full);
+        // Uncursed, a buff still counts: a Strength-like +10 keyed to 2.
+        stats.enchantments.push(Enchantment {
+            spell_id: 2,
+            category: 2,
+            stat_mod_type: enchantment_type::ATTRIBUTE | enchantment_type::ADDITIVE,
+            stat_mod_key: 2,
+            stat_mod_value: 10.0,
+            ..Default::default()
+        });
+        assert_eq!(stats.attribute_uncursed(2), 210);
     }
     use ac_formats::skill_table::{attribute, SkillFormula};
     use ac_net::wire::Writer;

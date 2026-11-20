@@ -647,6 +647,54 @@ fn a_quest_hunt_stood_fights_what_is_about() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
+fn a_boss_s_rooms_are_gone_round_past_its_guards() {
+    // Blargerton stood in the Liazk Itzi Overseer's first room fighting its Adherents for
+    // minutes while the Overseer was in one of its two other rooms, never gone to.
+    let room = glam::Vec3::new(72.1, -328.2, -24.0);
+    let mut c = standing_at(0x6246_0102, room);
+    c.world.stats.level = 121;
+    let fight = c.autoplay.config.fight.clone();
+    let mut adherent = standing_by(&mut c, 0x8000_0002, "Burun Ruuk Adherent", 4.0);
+    adherent.weenie_class_id = 27130;
+    c.pursuit = vec![crate::autoplay::PursuitLine {
+        id: "receivedliazkarmor".into(),
+        title: "Liazk Itzi's armor".into(),
+        step: crate::autoplay::PursuitStep::Hunt {
+            landblock: 0x6246,
+            creature: "Burun Ruuk Adherent Overseer".into(),
+            place: "Liazk Itzi's Halls".into(),
+            more: 1,
+        },
+        working: true,
+        via: None,
+    }];
+    c.autoplay.growth.pursuit_sought = vec![27131, 27132, 27133, 27134];
+    let ground = ac_world::Place {
+        at: c.my_position().unwrap(),
+        cell: 0x6246_0102,
+    };
+    c.autoplay.growth.pursuit_grounds = vec![(0x6246, ground)];
+    assert!(!c.on_its_way());
+    assert!(
+        c.passing_by(&adherent, &fight),
+        "rooms left to go round: an Adherent is walked past"
+    );
+    // Every room gone round: stood waiting there, what is about is fought.
+    c.autoplay.growth.spawns_walked = ac_world::spawns::in_block(0x6246_0000)
+        .iter()
+        .filter(|s| c.autoplay.growth.pursuit_sought.contains(&s.wcid))
+        .map(|s| s.cell)
+        .collect();
+    assert!(!c.passing_by(&adherent, &fight), "the round done: fought");
+    // A wait held starts the round afresh, yet is stood and fought from.
+    c.autoplay.growth.spawns_walked.clear();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    c.autoplay.growth.staying = Some((0x6246, until));
+    assert!(!c.passing_by(&adherent, &fight), "a wait held: fought");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
 fn a_quest_hunt_not_yet_set_off_walks_past_all_but_its_creature() {
     // Blargerton logged in by Zaikhal, his Diamond Golem ground a dungeon away, took on an
     // Imperial Mu-miyah 38 m off and 15 m below for 23 s before his journey had set off.
