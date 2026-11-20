@@ -517,6 +517,18 @@ The builder never tailors, gives or equips by itself (§11).
    facts from the spell table, with a data test that cantrip families resolve.
 4. The `suit_builder` window, the Items window button and the menu entry.
 
+All four are built (2026-11-20). Where v1 is narrower than this design:
+- **Levelling sets** count pieces: every gear's set weight is 1. ACE counts summed item levels
+  for a set with an `ItemXpStyle` (WorldObject_Set.cs:165-168); the snapshot does not carry the
+  item level yet.
+- **The spell picker** offers the categories cantrips and set bonuses give the wearer, each with
+  every strength in it. Self-buff categories (§2.6) are not offered, so the warning of §11, item 8
+  has nothing to warn about.
+- **Progress** while searching is a spinner and the seconds spent; the node count and "proven"
+  arrive with the answer.
+- **Sets** are named by id and the first spell of their top tier ("set 19 (Master Brute's
+  Strength)"); ACE's set names are not in the data the client reads.
+
 ## 10. Test plan
 
 Hand-made instances in `ac-suit` (no data). Each has a known optimal suit or a known blocking set.
