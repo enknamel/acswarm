@@ -130,6 +130,7 @@ dependencies = [
  "ac-net",
  "ac-scene",
  "ac-store",
+ "ac-suit",
  "ac-vendor",
  "ac-world",
  "egui",

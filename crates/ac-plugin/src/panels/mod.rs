@@ -51,6 +51,7 @@ pub mod skills;
 mod social;
 pub mod spellbar;
 pub mod spellbook;
+mod suit_builder;
 mod target;
 mod trade;
 mod vendor;
@@ -494,6 +495,7 @@ pub fn live() -> Vec<Box<dyn Plugin>> {
         Box::new(loot_profiles::LootProfiles::default()),
         Box::new(fleet::Fleet::default()),
         Box::new(holdings::Holdings::default()),
+        Box::new(suit_builder::SuitBuilder::default()),
         Box::new(menu::Menu::default()),
     ]
 }
@@ -537,6 +539,7 @@ pub fn demo(assets: Option<&ac_scene::Assets>) -> Vec<Box<dyn Plugin>> {
         Box::new(loot_profiles::LootProfiles::demo()),
         Box::new(fleet::Fleet::demo()),
         Box::new(holdings::Holdings::demo()),
+        Box::new(suit_builder::SuitBuilder::default()),
         Box::new(menu::Menu::demo()),
     ]
 }

@@ -95,6 +95,11 @@ pub const ACTIONS: &[Action] = &[
         default: None,
     },
     Action {
+        id: "suit_builder",
+        label: "Suit Builder",
+        default: None,
+    },
+    Action {
         id: "fellowship",
         label: "Fellowship",
         default: None,

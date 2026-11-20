@@ -281,6 +281,8 @@ pub(crate) struct Actions {
     pub select: Option<(String, String, u32)>,
     /// Bring these (mule account, item guid) to the character at the window.
     pub deliver: Vec<(String, u32)>,
+    /// Open the Suit Builder.
+    pub suit: bool,
 }
 
 /// A cell of fixed width, cut with an ellipsis, the whole on hover.
@@ -496,6 +498,13 @@ pub(crate) fn draw(egui: &egui::Context, v: &HoldingsView, st: &mut State) -> Ac
                 {
                     a.refresh = true;
                 }
+                if ui
+                    .button("Suit Builder")
+                    .on_hover_text("Dress a character from every character's items: spells, ratings and sets")
+                    .clicked()
+                {
+                    a.suit = true;
+                }
             });
         });
         ui.horizontal(|ui| {
@@ -613,7 +622,7 @@ fn deliver_bar(ui: &mut egui::Ui, v: &HoldingsView, st: &mut State, a: &mut Acti
 }
 
 /// The roster's mule accounts on `host`, as the mule host publishes them.
-fn mule_accounts(board: &crate::Blackboard, host: &str) -> Vec<String> {
+pub(super) fn mule_accounts(board: &crate::Blackboard, host: &str) -> Vec<String> {
     let Some(serde_json::Value::Array(list)) = board.get(crate::mules::ACCOUNTS_KEY) else {
         return Vec::new();
     };
@@ -624,7 +633,7 @@ fn mule_accounts(board: &crate::Blackboard, host: &str) -> Vec<String> {
 }
 
 /// Ask the mule host to bring `items` (mule account, guid) to the character on account `to`.
-fn ask_delivery(board: &mut crate::Blackboard, to: &str, items: &[(String, u32)]) {
+pub(super) fn ask_delivery(board: &mut crate::Blackboard, to: &str, items: &[(String, u32)]) {
     let mut asked: Vec<crate::mules::Request> = board
         .get(crate::mules::DELIVER_KEY)
         .and_then(|v| serde_json::from_value(v.clone()).ok())
@@ -1129,6 +1138,9 @@ impl Plugin for Holdings {
             if let Some(to) = cx.try_client().map(|c| c.config.account.clone()) {
                 ask_delivery(cx.board, &to, &a.deliver);
             }
+        }
+        if a.suit {
+            super::request_open(cx.board, super::suit_builder::ID, super::Ask::Open);
         }
         if a.refresh && matches!(self.source, Source::Live) && refresh_in <= 0.0 {
             self.last_refresh = Some(cx.now);

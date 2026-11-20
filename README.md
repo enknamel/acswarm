@@ -69,7 +69,10 @@ fleet from the client" in the same document). The Items window (menu →
 Items (all characters), or the Fleet panel's **items** button) searches
 every character's inventory on every account at once, the ones online
 and the ones not, with the inventory's own search language ("Items
-across characters" there).
+across characters" there). Its **Suit Builder** button (or menu → Suit Builder) dresses a
+character from all of those holdings: name the spell families at their tier, rating minimums
+and set counts, and it finds the suit that meets them all with the most armour, saying which
+reduction tool to use on which piece ([docs/suit-builder-design.md](docs/suit-builder-design.md)).
 
 Against a local ACE (`tools/ace/up.sh` starts one in Docker):
 
