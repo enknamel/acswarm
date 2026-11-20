@@ -34,7 +34,7 @@ Cited from ACE, read-only (`reference/ext/ACE/Source/ACE.Server`).
 | How quest XP is paid: `AwardXP` is shared with the fellowship and the allegiance. `AwardNoShareXP` is shared with nobody. `AwardLevelProportionalXP` (`xp_level`, clamped by `xp_min`/`xp_max`) is shared with the allegiance only. | WorldObjects/Managers/EmoteManager.cs:126-177; WorldObjects/Player_Xp.cs:441-455 |
 | Fellowship quest XP is split flat across the fellows, but only while the fellowship shares XP at all. | Fellowship.cs:508-520; Player_Xp.cs:53-68 |
 | Passup: Generated% = 50 + 22.5·(Loyalty/291)·2 and Received% = 50 + 22.5·(Leadership/291)·(1+V). With nothing trained that is 25% of the vassal's XP. It flows from any XP shared with the allegiance. | Managers/AllegianceManager.cs:200-316; Player_Xp.cs:74-77, 122-128 |
-| No passup ever flows on a link whose patron was below the vassal's level at the swear. | WorldObjects/Player_Allegiance.cs:105 |
+| A link whose patron was below the vassal's level at the swear passes nothing, from the vassal or through it, until the patron levels up to the vassal's level. | WorldObjects/Player_Allegiance.cs:105; Managers/AllegianceManager.cs:262; Entity/AllegianceNode.cs:107-121 |
 
 ## 3. The road to 50 on quests alone
 
@@ -120,14 +120,17 @@ decided.
 ## 5. The allegiance chain
 
 - **Shape:** Blargerton ← A ← B ← … ← H, sworn at level 1, before the first hand-in. A level 1
-  outlevels its patron within the first job, and a link sworn after that passes nothing
-  (Player_Allegiance.cs:105).
+  outlevels its patron within the first job, and a link sworn after that passes nothing until the
+  patron catches up (Player_Allegiance.cs:105, AllegianceNode.cs:107-121).
 - **What passes up.** Quest XP shared with the allegiance passes up: the medallions, the Sword, and
   every `AwardXP` row. `AwardNoShareXP` rows such as the Insignia Badge do not.
 - **Who gains.** Each member gets 25% of its vassal's quest XP, so 7 of the 8 gain. That is left
   out of section 3's numbers, so the real days are fewer. Blargerton gets 25% of A's XP.
 - **Grand passup** is a few percent more each step up.
-- **Reuse.** The fealty plugin gains a `Chain` shape beside its tree (phase 2).
+- **Reuse.** The fealty plugin gains a `Chain` shape beside its tree (phase 2). Make squad asks
+  for it (`fealty::ask_chain`). Fealty swears a chain's oaths only: each member out of the Academy
+  whose patron is out too, all at once (one vassal a patron). The fleet runs the sessions, and a
+  chain member keeps the player's rules and its role (`fealty::hosted`).
 
 ## 6. The roles
 
@@ -169,7 +172,7 @@ town. The fleet panel's Make squad button makes it for the session being played:
 
 | Asked for | What exists | Gap |
 |---|---|---|
-| Stay close behind him | Following keeps `follow_distance` (4 m), and catches up first past twice that (autoplay/team/follow.rs). It flies when he flies, and plans a journey after him through a portal. | It **waits outside** while he is in a dungeon in another landblock (follow.rs:155-157), so it does not go in after him. |
+| Stay close behind him | Following keeps `follow_distance` (4 m), and catches up first past twice that (autoplay/team/follow.rs). It flies when he flies, and plans a journey after him through a portal. | It **waits outside** while he is in a dungeon in another landblock (follow.rs:155-157), so it does not go in after him (rule 3 closes this for an escort). |
 | He clears ahead | He fights as leader, picking the nearest within his radius (`pick_target`). | Nothing makes him clear the route before the squad walks it. |
 | He deals with what turns on them | His leader's plan reads each mate's `hit_by` to deal mates targets. | The squad has fight off, and his own pick does not put a creature on a member first. |
 | Protections up | Self-buffs only. | Casting buffs on the squad is new (rule 4). |
@@ -195,16 +198,70 @@ town. The fleet panel's Make squad button makes it for the session being played:
    - Rules 1-3 and 5-8 below decide how; each is asked first.
 5. **Buffs on the squad** (rule 4).
 
-## 9. Rules for the user to approve (none built)
+## 9. Rules (approved 2026-11-20)
 
-1. The escort kills whatever attacks a squad member before anything else.
-2. The escort stops and waits when a member falls more than N m behind.
+The user approved all nine, with N = 20 m for rule 2. Between jobs (every member's 20 h timers
+running), the squad waits at a town lifestone, logged in, while Blargerton hunts alone; then he
+collects them for the next job. Follow-up answers the same day reshaped rules 1, 2 and 8 (section
+10): recovery, not timeouts; nothing fought on the road; jobs only when due for every member;
+drops for the squad alone. Anything beyond these is asked first.
+
+1. The escort kills whatever attacks a squad member before anything else. *Built, as reshaped:*
+   on a job's road he fights nothing; at the source only the sought creatures and what is after
+   the party, a member's attacker his next pick (`after_squad`), never dropping a fight in hand.
+2. The escort stops and waits when a member falls more than 20 m behind. *Built:* the STEPS row
+   "escort" (96, above town run and fight) holds his journey while one is past
+   `plan::ESCORT_BEHIND`, on a job only. One that cannot come is recovered (section 10).
 3. Followers go into a dungeon after the escort, instead of waiting outside (follow.rs:155-157).
-4. The escort keeps the squad's protections up (Other buffs, never lapsing, cast only if they land).
-5. The escort heals the worst hurt member, as the Healer role does.
-6. The squad holds at the last cleared spot while the escort clears ahead (orders.rs:313).
-7. The squad uses a loot profile that takes only what its quests want.
+   *Built:* `follow_into` takes the portal into his dungeon (`hunt::entrance`), the visit planning
+   the way whole, as keep to the area does. Any other leader is still waited for outside.
+4. The escort keeps the squad's protections up (Other buffs, never lapsing, cast only if they land,
+   `can_cast_well`). *Built:* Armor Other and the seven Protection Others (the default set), from
+   the team row, on a member at hand whose own word says less than `top_up_within` is left.
+5. The escort heals the worst hurt member, as the Healer role does. *Built:* `Role::heals_mates`.
+6. The squad holds at the last cleared spot while the escort clears ahead. *Built:* a follower of
+   an escort that is fighting stands where it is, in both follow rows.
+7. The squad uses a loot profile that takes only what its quests want. *Built:* `Profile::squad`
+   ("Squad", the quest rule alone), shelved and set by the Squad role, which also clears the
+   player's quests.
 8. Escort jobs are chosen and pursued from the ranked list, with each member's 20 h timers read
-   from its quest log.
+   from its quest log. *Built (section 10):* `Team.jobs`, empty until phase 3 ranks it.
 9. The chain is sworn by fealty's `Chain` shape as each member leaves the Academy, before its first
-   hand-in.
+   hand-in. *Built:* the chain. The Squad role pursues nothing until a job is taken up, and a job
+   is taken up only once sworn (`autoplay_take_job`); the escort starts none until all are.
+
+## 10. Escort jobs (built 2026-11-20, unproven)
+
+The user's words: the squad plays together always and completes every quest together, so its
+timers stay aligned. Blargerton ignores what he passes and keeps their health up. The group
+recovers its own; what it cannot, it brings home and leaves for a human.
+
+**The board** (`Mate.squad`, `SquadWord`). Each member says its running quest timers, whether it
+is sworn, its working pursuit's place (`JobPlace`: the place, and the creatures sought when it is a
+hunt), its enchantments with time left, and whether following found no way to him. He says his
+job (`EscortJob`: quest, squad by name, stage).
+
+**Stages** (`autoplay/team/escort.rs`, moved on every tick by `autoplay_escort_job`):
+
+| stage | he | the squad |
+|---|---|---|
+| Park | goes to the town lifestone nearest; once they are there, hunts alone | stands at it |
+| Gather | goes to where they are parked | follows him |
+| Work | leads to each member's errand: a hunt while any still hunts, else the first member's visit by name; stands by there | follows; let go to its own errand once he stands at it (`is_released`); calls on a giver only then |
+| Fetch | goes back to the member that died (it rises at its lifestone) or found no way to him | follows |
+| Halt | goes to the town lifestone nearest and stands; status and a warning name the member and why | stands at it |
+
+- A job is the first of `Team.jobs` whose timers run for no member, every member sworn. Gather
+  turns to Work once all are within 20 m.
+- Work ends when every member's timer for the quest runs (each has handed in). The next job due for
+  all follows at once; with none, Park.
+- Fetch turns back to Work once the member is alive and within 20 m.
+- Halt comes when a member is gone from the board (logged off, process ended), or no journey
+  reaches the one to fetch. It stays until a human changes something (a restart clears it).
+- Members take the job up as a pursuit once sworn, and let it go when it parks or halts. Their own
+  pursuit finds the source, sought creatures, giver and hand-in. He hands in nothing.
+- Only quests with a timer belong in `Team.jobs`: one without never shows a member as done.
+
+**Not handled yet:** a member that loses the way again as soon as it is fetched loops between Work
+and Fetch. The live check will show whether that happens.
+
