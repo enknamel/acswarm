@@ -352,18 +352,12 @@ impl Client {
         }
         match &job.stage {
             JobStage::Halt { .. } => true,
-            JobStage::Park { cell, at } => self.my_position().is_some_and(|me| {
-                let stone = ac_world::Place {
-                    at: *at,
-                    cell: *cell,
-                };
-                // Parked once the squad stands there with him; then he hunts alone.
-                !self
-                    .squad()
-                    .iter()
-                    .all(|m| m.world.distance(stone.at) <= ESCORT_PARKED)
-                    && !reached(me, stone.at, crate::travel::ARRIVE)
-            }),
+            // He stays at the stone until the squad stands there sworn (rule 9: an oath is sent
+            // from beside the patron), then hunts alone.
+            JobStage::Park { at, .. } => !self
+                .squad()
+                .iter()
+                .all(|m| m.squad.sworn && m.world.distance(*at) <= ESCORT_PARKED),
             JobStage::Gather { .. } | JobStage::Fetch { .. } => true,
             // At the errand he stands by for the squad, his own hunting, town runs and grounds
             // left; at the source a fight in sight or in hand is the fight row's (rule 1).
@@ -413,7 +407,7 @@ impl Client {
                     at: *at,
                     cell: *cell,
                 },
-                "taking the squad to the lifestone".to_string(),
+                "with the squad at the lifestone".to_string(),
             ),
             JobStage::Fetch { who } => {
                 let Some(m) = self.squad().into_iter().find(|m| &m.name == who) else {

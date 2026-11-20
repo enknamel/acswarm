@@ -265,3 +265,46 @@ fn an_escort_puts_a_protection_on_a_member_whose_own_is_running_out() {
     assert!(c.autoplay_buff_squad(now), "{}", c.autoplay.status);
     assert!(c.autoplay.status.contains("protecting Squad A"));
 }
+
+#[test]
+fn a_parked_escort_stays_at_the_lifestone_until_the_squad_there_is_sworn() {
+    // Rule 9: an oath is sent from beside the patron, so he hunts alone only once all are sworn.
+    let now = Instant::now();
+    let mut c = escort_of(&["Squad A", "Squad B"]);
+    let me = c.my_position().unwrap();
+    c.autoplay.job = Some(EscortJob {
+        quest: String::new(),
+        squad: vec!["Squad A".into(), "Squad B".into()],
+        stage: JobStage::Park {
+            cell: 0xA9B4_0019,
+            at: me,
+        },
+    });
+    assert!(!c.escort_due(now), "all parked and sworn: he hunts alone");
+    c.autoplay.team.mates[1].squad.sworn = false;
+    assert!(c.escort_due(now), "he left one unsworn");
+    assert!(c.autoplay_escort(now), "{}", c.autoplay.status);
+    c.autoplay.team.mates[1].squad.sworn = true;
+    c.autoplay.team.mates[1].world = me + Vec3::new(60.0, 0.0, 0.0);
+    assert!(c.escort_due(now), "one not at the stone yet");
+}
+
+#[test]
+fn an_escorts_job_crosses_the_board() {
+    // The board is JSON between sessions: a row that will not read back is never heard.
+    let mut m = testkit::mate(0x5000_0002, "Blargerton");
+    m.squad.job = Some(EscortJob {
+        quest: "sword".into(),
+        squad: vec!["Squad A".into()],
+        stage: JobStage::Park {
+            cell: 0xA9B4_0019,
+            at: Vec3::new(1.0, 2.0, 3.0),
+        },
+    });
+    m.squad.waits = vec![("timer".into(), 7)];
+    m.squad.buffs = vec![(2, f32::MAX)];
+    let said = serde_json::to_value(&m).unwrap();
+    let heard: Mate =
+        serde_json::from_value(said.clone()).unwrap_or_else(|e| panic!("{e}: {said}"));
+    assert_eq!(heard, m);
+}

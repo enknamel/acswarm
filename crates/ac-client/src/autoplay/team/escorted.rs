@@ -64,7 +64,8 @@ impl Client {
         categories.dedup();
         categories
             .into_iter()
-            .filter_map(|c| Some((c, self.category_left(c, 0)?)))
+            // One with no end is infinity, which JSON cannot carry: the whole row would go unheard.
+            .filter_map(|c| Some((c, self.category_left(c, 0)?.min(f32::MAX))))
             .collect()
     }
 

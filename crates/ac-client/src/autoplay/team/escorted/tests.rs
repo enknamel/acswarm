@@ -106,3 +106,38 @@ fn a_member_calls_on_its_giver_only_with_its_escort_standing_there() {
     alone.autoplay.config.team.enabled = false;
     assert!(alone.may_call_on_giver(), "on its own, as before");
 }
+
+#[test]
+fn a_buff_with_no_end_is_said_as_a_number_the_board_can_carry() {
+    // `category_left` is infinity for one that never ends (an admin's `@god`); JSON writes that
+    // as null, and the escort's whole row went unheard by its squad.
+    let mut c = member_on(working("sword"));
+    let clock = ac_net::packet::build(
+        ac_net::packet::Header {
+            flags: ac_net::packet::flags::TIME_SYNC,
+            ..Default::default()
+        },
+        &100.0f64.to_le_bytes(),
+        &[],
+        0,
+    );
+    c.session.receive(&clock, Instant::now());
+    assert!(c.session.server_time().is_some(), "the clock was not taken");
+    c.world
+        .stats
+        .enchantments
+        .push(ac_world::stats::Enchantment {
+            spell_id: 1,
+            category: 7,
+            duration: -1.0,
+            received: Some(100.0),
+            ..Default::default()
+        });
+    let word = c.squad_word();
+    assert!(
+        word.buffs.iter().all(|(_, left)| left.is_finite()),
+        "{:?}",
+        word.buffs
+    );
+    assert!(serde_json::from_value::<SquadWord>(serde_json::to_value(&word).unwrap()).is_ok());
+}
