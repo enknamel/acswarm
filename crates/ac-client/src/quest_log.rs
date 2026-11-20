@@ -589,8 +589,19 @@ fn state_of(doing: &[&Row], facts: &QuestFacts, locks: &mut Locks) -> QuestState
             return QuestState::CantYet(Blocked::CantLearn);
         }
     }
+    // A wait under the wanted item's own pickup stamp (the Log Book's) turns down the next pickup
+    // only: the one carried is still handed in (Player_Inventory.cs:1249-1262).
+    let stamped_carried = match first.want {
+        Want::Item(w) => {
+            ac_world::quests::pickup_limit(w).is_some_and(|p| p.stamp == first.timer)
+                && facts.carried.get(&w).is_some_and(|&n| n >= first.count)
+        }
+        _ => false,
+    };
     if let Some(until) = facts.log.wait_until(first.timer, facts.now) {
-        return QuestState::Waiting { until };
+        if !stamped_carried {
+            return QuestState::Waiting { until };
+        }
     }
     // A once-quest's own flag held is done too: stamped before the log was kept.
     let flagged = !first.timer.is_empty() && holds(facts, first.timer);

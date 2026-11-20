@@ -316,9 +316,11 @@ impl Client {
                         who: m.name.clone(),
                     });
                 }
-                let done = squad
-                    .iter()
-                    .all(|m| is_waiting(&job.quest, &m.squad.waits, unix));
+                // A pickup stamp (the Log Book's) starts the timer before the hand-in: done also
+                // asks that no member has an errand left.
+                let done = squad.iter().all(|m| {
+                    is_waiting(&job.quest, &m.squad.waits, unix) && m.squad.errand.is_none()
+                });
                 if !done {
                     return None;
                 }

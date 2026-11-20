@@ -101,6 +101,25 @@ fn an_item_quest_needs_its_item_carried_and_one_done_by_talk_stays_done() {
 }
 
 #[test]
+fn a_book_carried_under_its_own_pickup_stamp_is_still_handed_in() {
+    // Lord Marsan's Log Book: picking it up stamps the timer its hand-in is kept under.
+    let id = "give:32847";
+    let mut facts = on();
+    facts
+        .log
+        .note_wait("lordmarsanslogbookpickup", facts.now + 72_000);
+    facts.carried.insert(32847, 1);
+    assert_eq!(state(id, &facts), QuestState::Ready);
+    facts.carried.clear();
+    assert_eq!(
+        state(id, &facts),
+        QuestState::Waiting {
+            until: facts.now + 72_000
+        }
+    );
+}
+
+#[test]
 fn the_board_wants_a_few_of_an_any_time_hand_in_and_nothing_once_switched_off() {
     let mut facts = on();
     let board = quest_board(&rows("give:3684:2470"), &facts);

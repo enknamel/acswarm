@@ -225,6 +225,41 @@ fn a_job_every_member_handed_in_parks_the_squad_when_nothing_else_is_due() {
 }
 
 #[test]
+fn a_timer_stamped_at_pickup_is_not_done_till_the_hand_in() {
+    // Lord Marsan's Log Book: its row's timer is the book's pickup stamp (Player_Inventory.cs:1249-1262).
+    let quest = "give:32847".to_string();
+    let now = Instant::now();
+    let unix = crate::holdings::unix_now();
+    let mut c = escort_of(&["Squad A"]);
+    c.autoplay.config.team.jobs = vec![quest.clone()];
+    c.autoplay.job = Some(EscortJob {
+        quest: quest.clone(),
+        squad: vec!["Squad A".into()],
+        stage: JobStage::Work,
+    });
+    let giver = JobPlace {
+        cell: 0x4AB5_0019,
+        at: Vec3::new(85.0, 15.0, 240.0),
+        hunt: Vec::new(),
+    };
+    let m = &mut c.autoplay.team.mates[0].squad;
+    m.waits = waiting_on(&quest, unix + 72_000);
+    m.errand = Some(giver);
+    c.autoplay_escort_job(now);
+    assert_eq!(
+        c.autoplay.job.as_ref().unwrap().stage,
+        JobStage::Work,
+        "picked up, the hand-in still to go"
+    );
+    c.autoplay.team.mates[0].squad.errand = None;
+    c.autoplay_escort_job(now);
+    assert!(matches!(
+        c.autoplay.job.as_ref().unwrap().stage,
+        JobStage::Park { .. }
+    ));
+}
+
+#[test]
 #[ignore = "needs AC_DATA_DIR"]
 fn an_escort_puts_a_protection_on_a_member_whose_own_is_running_out() {
     // Rule 4: by what the member says of its enchantments, before they lapse; one already up for
