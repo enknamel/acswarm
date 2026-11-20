@@ -178,6 +178,36 @@ fn a_low_pack_wants_a_mule_goes_to_it_loads_it_and_lets_it_go() {
 }
 
 #[test]
+fn a_mule_that_took_no_more_is_let_go_before_another_is_wanted() {
+    // A mule at its burden wall refused every give (error 0, Player_Inventory.cs:3335); the next
+    // ask wanted a mule again at once, so its host never read it full and he went back to it.
+    let now = Instant::now();
+    let mut c = hunter();
+    let load: Vec<u32> = (0..4).map(|g| 0x8000_0020 + g).collect();
+    for &g in &load {
+        carried(&mut c, g, "Breastplate", kind::ARMOR, LootAction::Keep);
+    }
+    assert!(c.is_mule_wanted());
+    let place = mule_at(&mut c, 2.0);
+    c.set_mule_meet(Some(Meet {
+        name: "Mule".into(),
+        place,
+    }));
+    assert!(c.autoplay_mule(now), "loading the mule");
+    c.tick_giving(now);
+    for &g in &load {
+        c.move_refused.insert(g, (0, Instant::now()));
+    }
+    c.tick_giving(Instant::now());
+    assert!(c.giving.is_none(), "the refusal ended the gives");
+    assert!(!c.autoplay_mule(now), "done with the mule");
+    assert!(!c.is_mule_wanted(), "the full mule wanted again");
+    assert!(c.is_mule_full(), "its host never hears it is full");
+    c.set_mule_meet(None);
+    assert!(c.is_mule_wanted(), "let go: another mule may take the rest");
+}
+
+#[test]
 fn a_character_fetching_a_delivery_goes_to_the_mule_and_waits_by_it() {
     let now = Instant::now();
     let mut c = hunter();
