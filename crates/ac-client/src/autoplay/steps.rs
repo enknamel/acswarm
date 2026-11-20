@@ -503,7 +503,7 @@ pub const STEPS: &[Step] = &[
         name: "mule",
         layer: Layer::Goal,
         base: TOWN_RUN - 1.0,
-        why: "a pack low on room with kept things goes to the mule its host logged in, as a town run goes and after one; under way it is carried on as a run is",
+        why: "a run to sell, or a pack low on room with kept things, goes to the mule its host logged in first; under way it is carried on as a run is",
         worth: worth_muling,
         run: claimed!(Client::autoplay_mule),
     },

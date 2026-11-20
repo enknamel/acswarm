@@ -852,3 +852,142 @@ fn a_journey_to_a_counter_ended_short_is_planned_again_before_the_counter_is_cro
     let next = c.autoplay.growth.run.as_ref().map(|r| (r.at, r.short_ends));
     assert_ne!(next, Some((at, SHORT_ENDS)), "never crossed off");
 }
+
+const MULE_GUID: u32 = 0x5000_0002;
+
+/// `name` of `item_type` in the pack, appraised, tagged `tag`.
+fn kept_or_sold(
+    c: &mut Client,
+    guid: u32,
+    name: &str,
+    item_type: u32,
+    tag: crate::profile::LootAction,
+) {
+    thing_in_the_pack(c, guid, name, 1);
+    c.world.objects.get_mut(&guid).unwrap().item_type = item_type;
+    let appraisal = ac_net::messages::Appraisal {
+        guid,
+        success: true,
+        ..Default::default()
+    };
+    c.appraisals.insert(guid, appraisal);
+    let stats = c.stats_of(guid).unwrap();
+    c.autoplay.ledger.remember(&stats, tag);
+}
+
+/// A mule called "Mule" 2 m east, in view.
+fn mule_beside(c: &mut Client) -> ac_world::Place {
+    let cell = 0xA9B4_0019;
+    let at = c.player.as_ref().unwrap().world_position() + glam::Vec3::X * 2.0;
+    let position =
+        ac_world::object::Position::new_flat(cell, at - ac_world::landblock_origin(cell));
+    let mule = ac_world::WorldObject {
+        guid: MULE_GUID,
+        name: "Mule".into(),
+        object_desc_flags: ac_world::object_desc_flags::PLAYER,
+        position: Some(position),
+        ..Default::default()
+    };
+    c.world.objects.insert(MULE_GUID, mule);
+    ac_world::Place { at, cell }
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_run_to_sell_loads_the_mule_first_then_sells() {
+    // The player's rule: he sold two things and went back to the mule three minutes later; a run
+    // that sells loads the mule first, for room for the pyreal, and sells after.
+    let now = Instant::now();
+    let mut c =
+        crate::testkit::standing_in_the_field(75, 0xA9B4_0019, glam::Vec3::new(84.0, 7.1, 94.0));
+    let keep = c.autoplay.config.team.restock.money_slots;
+    crate::testkit::with_a_pack(&mut c, 3 + keep);
+    crate::testkit::a_loot_profile(&mut c, "mule-before-sale-test");
+    c.autoplay.config.growth.mule_runs = true;
+    for g in 0..2 {
+        kept_or_sold(
+            &mut c,
+            0x8000_0041 + g,
+            "Breastplate",
+            ac_world::item_type::ARMOR,
+            crate::profile::LootAction::Keep,
+        );
+    }
+    kept_or_sold(
+        &mut c,
+        0x8000_0043,
+        "Dagger",
+        ac_world::item_type::MELEE_WEAPON,
+        crate::profile::LootAction::Sell,
+    );
+    c.world.objects.get_mut(&0x8000_0043).unwrap().value = 500;
+    let cfg = c.autoplay.config.growth.clone();
+    assert!(c.pack_low_on_room() && !c.salables(&cfg).is_empty());
+    assert!(!c.grow_town_run(now, &cfg), "off to sell before the mule");
+    assert!(c.autoplay.growth.run.is_none());
+    assert!(c.is_mule_wanted(), "a run to sell called no mule");
+    let place = mule_beside(&mut c);
+    c.set_mule_meet(Some(crate::autoplay::Meet {
+        name: "Mule".into(),
+        place,
+    }));
+    assert!(c.autoplay_mule(now), "the mule not loaded");
+    assert_eq!(c.giving.as_ref().map(|g| g.to), Some(MULE_GUID));
+    // All of it taken: the pack reads full no more, and the run goes all the same.
+    c.giving = None;
+    for g in 0..2 {
+        c.world.objects.remove(&(0x8000_0041 + g));
+    }
+    assert!(!c.autoplay_mule(now));
+    assert!(!c.is_mule_wanted(), "loaded: the mule may log off");
+    c.set_mule_meet(None);
+    assert!(!c.pack_low_on_room());
+    assert!(
+        c.grow_town_run(now, &cfg),
+        "{}",
+        c.autoplay.growth.held_back
+    );
+    assert!(
+        c.autoplay.growth.run.is_some(),
+        "no run to sell after the mule"
+    );
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_run_to_sell_with_no_mule_to_be_had_sells_without() {
+    let now = Instant::now();
+    let mut c =
+        crate::testkit::standing_in_the_field(75, 0xA9B4_0019, glam::Vec3::new(84.0, 7.1, 94.0));
+    let keep = c.autoplay.config.team.restock.money_slots;
+    crate::testkit::with_a_pack(&mut c, 3 + keep);
+    crate::testkit::a_loot_profile(&mut c, "mule-missed-test");
+    c.autoplay.config.growth.mule_runs = true;
+    kept_or_sold(
+        &mut c,
+        0x8000_0041,
+        "Breastplate",
+        ac_world::item_type::ARMOR,
+        crate::profile::LootAction::Keep,
+    );
+    kept_or_sold(
+        &mut c,
+        0x8000_0043,
+        "Dagger",
+        ac_world::item_type::MELEE_WEAPON,
+        crate::profile::LootAction::Sell,
+    );
+    c.world.objects.get_mut(&0x8000_0043).unwrap().value = 500;
+    let cfg = c.autoplay.config.growth.clone();
+    assert!(!c.grow_town_run(now, &cfg));
+    assert!(c.is_mule_wanted());
+    // Its host gave the mule up.
+    c.set_mule_meet(None);
+    assert!(!c.is_mule_wanted(), "still looking for a mule");
+    assert!(
+        c.grow_town_run(now, &cfg),
+        "{}",
+        c.autoplay.growth.held_back
+    );
+    assert!(c.autoplay.growth.run.is_some());
+}

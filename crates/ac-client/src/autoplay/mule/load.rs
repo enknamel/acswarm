@@ -1,6 +1,6 @@
 //! Loading a mule: what the character keeps and does not use goes to a mule on another account,
-//! met where it stands once a mule host (`ac_plugin::mules`) has logged it in. Asked for once the
-//! pack runs low with something to load; nothing tinkered, inscribed or attuned ever goes. A
+//! met where it stands once a mule host (`ac_plugin::mules`) has logged it in. Asked for by a run
+//! to sell, first, or the pack running low; nothing tinkered, inscribed or attuned ever goes. A
 //! delivery the other way: the character goes to the mule and waits while it hands things over.
 
 use std::time::Instant;
@@ -49,6 +49,10 @@ pub(crate) struct Muling {
     pub(crate) meet: Option<Meet>,
     /// The last mule's packs filled with things still to load: its host picks another.
     pub(crate) mule_full: bool,
+    /// A run with things to sell waits on the mule, loaded first for room for the pyreal.
+    pub(crate) before_sale: bool,
+    /// No mule could be had for the run waiting on one: it sells without (`is_mule_first`).
+    pub(crate) missed: bool,
     /// A mule with a delivery for this character, and where it stands.
     pub(crate) fetch: Option<Meet>,
     /// As a mule: what to hand over, and to whom.
@@ -82,7 +86,8 @@ impl Client {
         let cfg = self.autoplay.config.growth.clone();
         let sold_down =
             !cfg.town_runs || self.autoplay.growth.left_full || self.salables(&cfg).is_empty();
-        let full = (self.pack_low_on_room() || self.laden(&cfg)) && sold_down;
+        let full = ((self.pack_low_on_room() || self.laden(&cfg)) && sold_down)
+            || self.autoplay.muling.before_sale;
         if !self.autoplay.muling.loading && full {
             // Only an appraisal tells a tinkered or inscribed thing: asked before the load is read.
             let unknown = self.unappraised_load();
@@ -102,8 +107,15 @@ impl Client {
 
     /// Tell the character where the mule stands (`None`: logged off, or none could be had).
     pub fn set_mule_meet(&mut self, meet: Option<Meet>) {
-        if meet.is_none() && self.autoplay.muling.meet.is_some() {
-            self.autoplay.muling.loading = false;
+        let m = &mut self.autoplay.muling;
+        if meet.is_none() && m.meet.is_some() {
+            m.loading = false;
+        }
+        // No mule for a run waiting on one: the run sells without it, its host stops looking.
+        if meet.is_none() && m.loading && m.before_sale {
+            m.loading = false;
+            m.before_sale = false;
+            m.missed = true;
         }
         self.autoplay.muling.meet = meet;
     }
@@ -258,6 +270,7 @@ impl Client {
                 // Given all it would take: what the server held back stayed for want of room.
                 self.autoplay.muling.mule_full = held_back > 0;
                 self.autoplay.muling.loading = false;
+                self.autoplay.muling.before_sale = false;
                 self.autoplay.growth.left_full = false;
                 tracing::info!(held_back, "muling: done with {}", meet.name);
                 return false;
@@ -273,6 +286,17 @@ impl Client {
         self.autoplay
             .say(Doing::Traveling, format!("going to the mule {}", meet.name));
         self.journey_to(meet.place, GIVE_REACH * 0.5)
+    }
+
+    /// Whether a run selling `salables` loads the mule first, for room for the pyreal (the
+    /// player's rule): with mule runs on, something to load the mule takes, and a mule to be had.
+    pub(crate) fn is_mule_first(&self, salables: bool) -> bool {
+        let m = &self.autoplay.muling;
+        salables
+            && self.autoplay.config.growth.mule_runs
+            && !self.autoplay.config.mule
+            && !m.missed
+            && self.mule_load().iter().any(|g| !m.refused.contains(g))
     }
 
     /// Carried things of the kinds a mule holds, kept, and not yet appraised.

@@ -130,6 +130,8 @@ pub struct State {
     pub unpaid: bool,
     /// The last run ended low on room or laden: what is left is the mule's (`is_mule_wanted`).
     pub left_full: bool,
+    /// Why the run waiting on the mule goes: loaded, the pack may no longer read full.
+    pub(crate) after_mule: Option<String>,
     /// The character has given up, in town. Out of money, with nothing
     /// left to sell and too short of supplies to go on hunting, it
     /// stops where the shops are -- which is where the money and the

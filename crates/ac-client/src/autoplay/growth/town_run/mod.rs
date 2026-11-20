@@ -478,7 +478,9 @@ impl Client {
         // Low on room, not out of it: a run that waited for the last slot
         // arrived with nowhere for the money to go. Full of what it keeps, a counter cannot help.
         let full = self.pack_low_on_room() && !salables.is_empty();
-        if self.room_anywhere() == 0 {
+        // The player's rule: a run that sells loads the mule first, for room for the pyreal.
+        let mule_first = self.is_mule_first(!salables.is_empty());
+        if self.room_anywhere() == 0 && !mule_first {
             // No counter anywhere can pay out into a pack with no slot, and
             // buying needs one too: walking to one achieves nothing.
             self.autoplay.note(
@@ -576,8 +578,20 @@ impl Client {
                 0 => String::new(),
                 n => format!("; {n} thing(s) for a counter, sold on the next run"),
             };
-            return self.held_back(format!("nothing urgent (short of {}{sale})", a_few(&short)));
+            match self.autoplay.growth.after_mule.take() {
+                // Loaded, the run the mule was called for goes, though the pack reads full no more.
+                Some(why) if !salables.is_empty() => why,
+                _ => {
+                    let why = format!("nothing urgent (short of {}{sale})", a_few(&short));
+                    return self.held_back(why);
+                }
+            }
         };
+        if mule_first {
+            self.autoplay.muling.before_sale = true;
+            self.autoplay.growth.after_mule = Some(reason);
+            return self.held_back("the mule first, for room for the pyreal");
+        }
         // Know before setting off whether the trip can achieve anything.
         // A counter with nothing the character needs, or nothing it can
         // pay for, is a walk to town and back for its own sake -- and
@@ -590,6 +604,10 @@ impl Client {
         let errands = self.errands_for(cfg, &needs);
         match self.start_town_run(now, cfg, needs, reason, &errands, go_anyway) {
             Ok(true) => {
+                // The next run's mule is looked for again.
+                self.autoplay.growth.after_mule = None;
+                self.autoplay.muling.missed = false;
+                self.autoplay.muling.before_sale = false;
                 // Ordered once, at the start, with no later tick to take an answer on: planned now.
                 self.planned_now(|c| {
                     c.add_hand_ins(now);
