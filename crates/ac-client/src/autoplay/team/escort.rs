@@ -99,6 +99,8 @@ pub struct SquadWord {
     pub buffs: Vec<(u32, f32)>,
     /// A member found no way to its escort (`follow`'s refusal): it is fetched.
     pub lost: bool,
+    /// A member's level: a job is taken only when every member may reach its source (`can_reach`).
+    pub level: u32,
 }
 
 /// The timers of quest `id`'s rows.
@@ -117,6 +119,50 @@ pub(crate) fn is_waiting(id: &str, waits: &[(String, u64)], now: u64) -> bool {
     timers_of(id)
         .iter()
         .any(|t| waits.iter().any(|(w, until)| w == t && *until > now))
+}
+
+/// An escort's jobs by default, best first: the section-3 rows proven on local ACE with a level 1
+/// (docs/squad-design.md), by XP at level 1. Each is taken only when every member can reach its
+/// source (`can_reach`); the level-scaled ones (Sword, Log Book) last, when levels are highest.
+/// The Radiant Mana Infusion (275M) is left out: its Reinforced Door asks lockpicking 700.
+pub const JOBS: [&str; 12] = [
+    "gottamiannote4award",
+    "gottamianjournalaward",
+    "give:42111",
+    "goldknightmedallion",
+    "silverknightmedallion",
+    "copperknightmedallion",
+    "give:31725",
+    "give:24259",
+    "olthoihunting6",
+    "olthoihunting2",
+    "give:32832:32769",
+    "give:32847",
+];
+
+/// Portals into a source's landblock that the data does not list, and the level each asks: the
+/// Corcima Castle wards, opened only by Portal Gems (ace_world weenies 29429, 29432, 29430, int 86).
+const WARDS: [(u32, u32); 3] = [(0x3FE7, 50), (0x41E7, 65), (0x40E6, 80)];
+
+/// Whether a character of `level` may reach a source of what quest `id` wants: no portal on the
+/// way turns its level away. A quest wanting no item, or one with no source known, is reachable.
+pub(crate) fn can_reach(id: &str, level: u32) -> bool {
+    let admits = |landblock: u32| {
+        let lb = if landblock > 0xFFFF {
+            landblock >> 16
+        } else {
+            landblock
+        };
+        let ward = WARDS
+            .iter()
+            .find(|(w, _)| *w == lb)
+            .is_none_or(|(_, min)| level >= *min);
+        ward && ac_world::hunting::at(lb).is_none_or(|g| g.can_enter(level))
+    };
+    ac_world::quests::rows_of(id).any(|r| {
+        let mut sources = ac_world::quests::sources_of(&r.want).peekable();
+        sources.peek().is_none() || sources.any(|s| s.landblocks.iter().any(|(lb, _)| admits(*lb)))
+    })
 }
 
 /// The first of `jobs` due for every member (`waits` each), so all do it together.
@@ -173,6 +219,14 @@ impl Client {
             .collect();
         squad.sort_by(|a, b| a.name.cmp(&b.name));
         squad
+    }
+
+    /// The escort's jobs that every member of `squad` may reach the source of (`can_reach`).
+    fn jobs_open(&self, squad: &[Mate]) -> Vec<String> {
+        (self.autoplay.config.team.jobs.iter())
+            .filter(|q| squad.iter().all(|m| can_reach(q, m.squad.level)))
+            .cloned()
+            .collect()
     }
 
     /// The errand the job leads to now, from the squad's own (`errand_of`).
@@ -243,8 +297,8 @@ impl Client {
         let names: Vec<String> = squad.iter().map(|m| m.name.clone()).collect();
         let waits: Vec<&[(String, u64)]> = squad.iter().map(|m| m.squad.waits.as_slice()).collect();
         let ready = !squad.is_empty() && squad.iter().all(|m| m.squad.sworn);
-        let jobs = &self.autoplay.config.team.jobs;
-        if let Some(quest) = choose_job(jobs, &waits, unix).filter(|_| ready) {
+        let jobs = self.jobs_open(squad);
+        if let Some(quest) = choose_job(&jobs, &waits, unix).filter(|_| ready) {
             let at = parked.or_else(|| {
                 let first = squad.first()?;
                 Some(ac_world::Place {
@@ -326,7 +380,7 @@ impl Client {
                 }
                 let waits: Vec<&[(String, u64)]> =
                     squad.iter().map(|m| m.squad.waits.as_slice()).collect();
-                match choose_job(&self.autoplay.config.team.jobs, &waits, unix) {
+                match choose_job(&self.jobs_open(squad), &waits, unix) {
                     Some(quest) => Some(EscortJob {
                         quest: quest.to_string(),
                         ..job.clone()

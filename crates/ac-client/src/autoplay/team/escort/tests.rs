@@ -94,6 +94,7 @@ fn escort_of(squad: &[&str]) -> Client {
     team.enabled = true;
     team.role = Role::Escort;
     team.lead = true;
+    team.jobs = Vec::new();
     let me = c.my_position().unwrap();
     let mates = (0x5000_0002..)
         .zip(squad)
@@ -222,6 +223,34 @@ fn a_job_every_member_handed_in_parks_the_squad_when_nothing_else_is_due() {
         c.autoplay.job.as_ref().unwrap().stage,
         JobStage::Park { .. }
     ));
+}
+
+#[test]
+fn every_default_job_is_a_quest_with_a_timer() {
+    // Section 10: one with no timer never shows a member as done.
+    for q in JOBS {
+        assert!(!timers_of(q).is_empty(), "{q}");
+    }
+    let team = crate::autoplay::config::Team::default();
+    assert_eq!(team.jobs.len(), JOBS.len());
+}
+
+#[test]
+fn a_job_behind_a_ward_too_high_for_a_member_is_not_taken() {
+    // The Copper Medallion's Castellan stands behind Corcima Castle's Copper Ward, level 50 up.
+    let copper = "copperknightmedallion";
+    assert!(!can_reach(copper, 1));
+    assert!(can_reach(copper, 50));
+    assert!(can_reach("give:32847", 1), "the Log Book lies outdoors");
+    let now = Instant::now();
+    let mut c = escort_of(&["Squad A", "Squad B"]);
+    c.autoplay.config.team.jobs = vec![copper.to_string(), "give:32847".to_string()];
+    for m in &mut c.autoplay.team.mates {
+        m.squad.level = 50;
+    }
+    c.autoplay.team.mates[1].squad.level = 1;
+    c.autoplay_escort_job(now);
+    assert_eq!(c.autoplay.job.as_ref().unwrap().quest, "give:32847");
 }
 
 #[test]

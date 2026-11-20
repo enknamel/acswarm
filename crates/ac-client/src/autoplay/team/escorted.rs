@@ -27,6 +27,7 @@ impl Client {
             errand: self.errand(),
             buffs: self.buffs_left(),
             lost: self.autoplay.lost_leader,
+            level: self.world.stats.level.max(0) as u32,
         }
     }
 

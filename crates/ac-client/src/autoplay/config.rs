@@ -343,7 +343,7 @@ impl Default for Team {
             follow_distance: 4.0,
             fight_radius: 25.0,
             restock: crate::logistics::Restock::default(),
-            jobs: Vec::new(),
+            jobs: super::team::escort::JOBS.map(String::from).to_vec(),
         }
     }
 }
