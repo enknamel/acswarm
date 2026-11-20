@@ -196,7 +196,7 @@ each tool to each reached shape until nothing new appears. It never uses this ta
 | shape | reachable (steps) |
 |---|---|
 | coat, hauberk, cuirass, cowl (any with chest) | chest (1) |
-| robe or tattoo (chest and upper legs) | chest (1, main), upper legs (1, middle) |
+| robe or tattoo (chest and upper legs) | chest (1, main), upper legs (1, middle), lower legs (2, middle then lower) |
 | leggings (abdomen, upper, lower legs) | abdomen (1, main), upper legs (1, middle), lower legs (1, lower) |
 | leg pair (upper, lower legs) | upper legs (1, middle), lower legs (1, lower) |
 | sleeves (upper, lower arms) | upper arms (1, main), lower arms (1, lower) |
