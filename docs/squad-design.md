@@ -245,7 +245,7 @@ job (`EscortJob`: quest, squad by name, stage).
 
 | stage | he | the squad |
 |---|---|---|
-| Park | goes to the town lifestone nearest; once they are there, hunts alone | stands at it |
+| Park | goes to the town lifestone nearest; once they are there and all sworn (an oath is sent from beside the patron), hunts alone | stands at it |
 | Gather | goes to where they are parked | follows him |
 | Work | leads to each member's errand: a hunt while any still hunts, else the first member's visit by name; stands by there | follows; let go to its own errand once he stands at it (`is_released`); calls on a giver only then |
 | Fetch | goes back to the member that died (it rises at its lifestone) or found no way to him | follows |
@@ -261,6 +261,11 @@ job (`EscortJob`: quest, squad by name, stage).
 - Members take the job up as a pursuit once sworn, and let it go when it parks or halts. Their own
   pursuit finds the source, sought creatures, giver and hand-in. He hands in nothing.
 - Only quests with a timer belong in `Team.jobs`: one without never shows a member as done.
+
+**Checked live** on local ACE, 2026-11-20 (+Scn Mage and two fresh war mages, roles from the
+fleet's entries): both left the Academy, parked at the Holtburg lifestone, swore the chain
+(Gamma to +Scn Mage, Delta to Gamma), and fought nothing and joined no fellowship. Not yet live:
+a job (needs `Team.jobs` from phase 3), a hand-in's passup (ACE's `@grantxp` shares nothing).
 
 **Not handled yet:** a member that loses the way again as soon as it is fetched loops between Work
 and Fetch. The live check will show whether that happens.
