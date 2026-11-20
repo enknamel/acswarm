@@ -175,7 +175,11 @@ impl Client {
                         } else {
                             0.0
                         };
-                    } else if !manual && !reached(pl.world_position(), g, stop) {
+                    } else if !manual
+                        && (self.steering.flying || !reached(pl.world_position(), g, stop))
+                    {
+                        // Flown, followed down to its landing, the goal in reach from the air or
+                        // not (test: a_flown_walk_lands_though_its_goal_is_in_reach_from_the_air).
                         // Along the planned route only: the steering follows it, standing while
                         // it is planned and refusing when there is no way.
                         let goal_place = ac_world::Place {
