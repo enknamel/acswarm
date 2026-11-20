@@ -59,16 +59,32 @@ impl SelfHeal {
 /// the mana that goes into it is the mana the next real wound needs.
 /// So the cheapest heal that covers what is actually missing wins, and
 /// only when nothing covers it does the biggest go out. In an
-/// emergency the mana stops counting ([`emergency_heal`]).
+/// emergency the mana stops counting ([`emergency_heal`]); under attack, [`top_off_heal`].
 fn choose_heal(heals: &[SelfHeal], missing: u32, health: f32, cfg: &Survive) -> Option<u32> {
-    use ac_world::vitals::vital;
     if health <= EMERGENCY_HEALTH {
         return emergency_heal(heals, missing, health, cfg).map(|h| h.spell);
     }
-    // A transfer that empties the bar it draws on is a trade, not a
-    // heal: it buys health with the mana the next heal needs or the
-    // stamina that carries the fight. Left out of the reckoning while
-    // anything else will do, and only put back when nothing else will.
+    let pool = sparing_heals(heals, cfg);
+    pool.iter()
+        .copied()
+        .filter(|h| h.chance >= RELIABLE_CAST && h.worth() >= missing as f32)
+        // Cheapest in mana, then the smallest of the ones that cover:
+        // the rest of the heal is spilt on a full bar.
+        .min_by_key(|h| (h.mana, h.gain, h.spell))
+        .or_else(|| biggest_heal(&pool))
+        .map(|h| h.spell)
+}
+
+/// Under attack, outside an emergency: the biggest heal, topping the bar off. The cheapest that
+/// covers the wound lands under the heal line again with hits still coming, and nothing is cast back.
+fn top_off_heal(heals: &[SelfHeal], cfg: &Survive) -> Option<u32> {
+    biggest_heal(&sparing_heals(heals, cfg)).map(|h| h.spell)
+}
+
+/// The heals that leave the bar they draw on over its slider; all of them when none does.
+/// A transfer that empties its bar is a trade, not a heal: the next heal's mana, the fight's stamina.
+fn sparing_heals<'a>(heals: &'a [SelfHeal], cfg: &Survive) -> Vec<&'a SelfHeal> {
+    use ac_world::vitals::vital;
     let floor = |v: u32| match v {
         vital::STAMINA => cfg.stamina_below,
         vital::MANA => cfg.mana_below,
@@ -78,19 +94,11 @@ fn choose_heal(heals: &[SelfHeal], missing: u32, health: f32, cfg: &Survive) -> 
         .iter()
         .filter(|h| h.leaves.is_none_or(|(v, left)| left >= floor(v)))
         .collect();
-    let pool: Vec<&SelfHeal> = if sparing.is_empty() {
+    if sparing.is_empty() {
         heals.iter().collect()
     } else {
         sparing
-    };
-    pool.iter()
-        .copied()
-        .filter(|h| h.chance >= RELIABLE_CAST && h.worth() >= missing as f32)
-        // Cheapest in mana, then the smallest of the ones that cover:
-        // the rest of the heal is spilt on a full bar.
-        .min_by_key(|h| (h.mana, h.gain, h.spell))
-        .or_else(|| biggest_heal(&pool))
-        .map(|h| h.spell)
+    }
 }
 
 /// The heal that puts most of `missing` back on average, then the quickest, then the cheapest:
@@ -505,7 +513,13 @@ impl Client {
             .stats
             .vital_max_current(0)
             .saturating_sub(self.world.stats.vitals[0].current);
-        if let Some(spell) = choose_heal(&self.self_heals(), missing, health, &cfg) {
+        let heals = self.self_heals();
+        let chosen = if self.under_attack() && health > EMERGENCY_HEALTH {
+            top_off_heal(&heals, &cfg)
+        } else {
+            choose_heal(&heals, missing, health, &cfg)
+        };
+        if let Some(spell) = chosen {
             self.cast_paced(spell, now);
             self.autoplay.last_heal = Some(now);
             self.autoplay

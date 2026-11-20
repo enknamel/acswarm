@@ -20,6 +20,7 @@ use crate::autoplay::growth::road::RETRY_AFTER;
 use crate::autoplay::growth::{a_few, about, Growth};
 use crate::autoplay::Doing;
 use crate::logistics::Stage;
+use crate::trip_planner::Working;
 use crate::Client;
 
 /// Standing this close to a vendor is close enough to use it: the
@@ -307,7 +308,8 @@ impl Client {
     }
 
     /// The counter a stop goes to: the first of `errands` a counter answers, from every way out
-    /// (`ways`), passing the counters this run has `visited`.
+    /// (`ways`), passing the counters this run has `visited`; [`Working`] while a journey to one
+    /// is planned off the frame.
     pub(super) fn choose_stop(
         &mut self,
         cfg: &Growth,
@@ -316,12 +318,14 @@ impl Client {
         errands: &[Errand],
         visited: &[Vec2],
         now: Instant,
-    ) -> Option<(Errand, String, Vec2, Forecast)> {
-        errands.iter().find_map(|&errand| {
+    ) -> Result<Option<(Errand, String, Vec2, Forecast)>, Working> {
+        for &errand in errands {
             let stop = Stop { errand, visited };
-            self.pick_vendor(cfg, needs, ways, stop, now)
-                .map(|(vendor, at, look)| (errand, vendor, at, look))
-        })
+            if let Some((vendor, at, look)) = self.pick_vendor(cfg, needs, ways, stop, now)? {
+                return Ok(Some((errand, vendor, at, look)));
+            }
+        }
+        Ok(None)
     }
 
     /// Whether the character is stuck: short of something it needs to
@@ -474,7 +478,9 @@ impl Client {
         // Low on room, not out of it: a run that waited for the last slot
         // arrived with nowhere for the money to go. Full of what it keeps, a counter cannot help.
         let full = self.pack_low_on_room() && !salables.is_empty();
-        if self.room_anywhere() == 0 {
+        // The player's rule: a run that sells loads the mule first, for room for the pyreal.
+        let mule_first = self.is_mule_first(!salables.is_empty());
+        if self.room_anywhere() == 0 && !mule_first {
             // No counter anywhere can pay out into a pack with no slot, and
             // buying needs one too: walking to one achieves nothing.
             self.autoplay.note(
@@ -501,7 +507,7 @@ impl Client {
         let needs = self.needs_now(now, cfg);
         // The player's rule: a pursued quest is left only when it cannot go on -- its own buy, a
         // pack the server lets take nothing more, or a supply its spells burn run out.
-        if self.is_pursuing() && quest_buy.is_none() {
+        if (self.is_pursuing() || self.kept_waiting().is_some()) && quest_buy.is_none() {
             // The wall only once Strength is known: no capacity is no burden known yet.
             let walled = self.burden().1 > 0 && self.burden_room() == 0;
             let packed = self.packs().for_a_take() == 0 || walled;
@@ -572,8 +578,20 @@ impl Client {
                 0 => String::new(),
                 n => format!("; {n} thing(s) for a counter, sold on the next run"),
             };
-            return self.held_back(format!("nothing urgent (short of {}{sale})", a_few(&short)));
+            match self.autoplay.growth.after_mule.take() {
+                // Loaded, the run the mule was called for goes, though the pack reads full no more.
+                Some(why) if !salables.is_empty() => why,
+                _ => {
+                    let why = format!("nothing urgent (short of {}{sale})", a_few(&short));
+                    return self.held_back(why);
+                }
+            }
         };
+        if mule_first {
+            self.autoplay.muling.before_sale = true;
+            self.autoplay.growth.after_mule = Some(reason);
+            return self.held_back("the mule first, for room for the pyreal");
+        }
         // Know before setting off whether the trip can achieve anything.
         // A counter with nothing the character needs, or nothing it can
         // pay for, is a walk to town and back for its own sake -- and
@@ -585,9 +603,21 @@ impl Client {
         let go_anyway = self.stranded(&needs, cfg);
         let errands = self.errands_for(cfg, &needs);
         match self.start_town_run(now, cfg, needs, reason, &errands, go_anyway) {
-            Ok(()) => {
-                self.add_hand_ins(now);
-                self.add_gift_calls(now);
+            Ok(true) => {
+                // The next run's mule is looked for again.
+                self.autoplay.growth.after_mule = None;
+                self.autoplay.muling.missed = false;
+                self.autoplay.muling.before_sale = false;
+                // Ordered once, at the start, with no later tick to take an answer on: planned now.
+                self.planned_now(|c| {
+                    c.add_hand_ins(now);
+                    c.add_gift_calls(now);
+                });
+                true
+            }
+            Ok(false) => {
+                self.autoplay
+                    .say(Doing::Shopping, "working out a way to a counter");
                 true
             }
             Err(why) => {
@@ -608,7 +638,8 @@ impl Client {
     /// how long since the last run, whether anything is urgent, whether
     /// the party agrees -- are the caller's: autoplay's tick applies
     /// them ([`Self::grow_town_run`]) and the vendoring panel does not
-    /// ([`Self::town_run_by_hand`]).
+    /// ([`Self::town_run_by_hand`]). False, nothing set off, while a journey to a counter is
+    /// planned off the frame: asked again, it goes on.
     fn start_town_run(
         &mut self,
         now: Instant,
@@ -617,7 +648,7 @@ impl Client {
         reason: String,
         errands: &[Errand],
         go_anyway: bool,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let Some(me) = self.my_position() else {
             return Err("not placed in the world yet".into());
         };
@@ -632,9 +663,10 @@ impl Client {
         // somewhere particular; the shops worth considering are the
         // ones near *that*.
         let ways = self.ways_out(me);
-        let Some((errand, vendor, at, look)) =
-            self.choose_stop(cfg, &needs, &ways, errands, &[], now)
-        else {
+        let Ok(picked) = self.choose_stop(cfg, &needs, &ways, errands, &[], now) else {
+            return Ok(false);
+        };
+        let Some((errand, vendor, at, look)) = picked else {
             // Said with the count, so "nothing to sell" and "nothing anyone buys" differ.
             let selling = self.salables(cfg).len();
             let why = if errands == [Errand::Sell] && selling > 0 {
@@ -718,7 +750,7 @@ impl Client {
                 look.tell()
             ),
         );
-        Ok(())
+        Ok(true)
     }
 }
 

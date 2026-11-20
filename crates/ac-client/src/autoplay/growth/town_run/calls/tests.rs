@@ -754,3 +754,57 @@ fn the_guardian_teleporting_you_to_the_tomb_has_answered() {
     );
     assert!(c.autoplay.growth.run.is_none(), "{}", c.autoplay.status);
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_talk_answered_with_gifts_and_no_word_is_heard_and_made_once() {
+    // Blargerton at the Sarcophagus of Hizk Ri: it gave the gauntlets and boots in lines of no
+    // speaker's, the talk waited for a word, used it three times more, and asked after the gifts.
+    let row = ac_world::quests::rows_of("hizkrisarcophagus")
+        .find(|r| r.min_level == 100)
+        .expect("the Sarcophagus's band from 100");
+    let at = row.places[0];
+    let local = at.at - ac_world::landblock_origin(at.cell);
+    let mut c =
+        crate::testkit::standing_in_the_field(121, at.cell, local + glam::Vec3::new(1.0, 0.0, 0.0));
+    crate::testkit::standing_by(&mut c, 0x8000_0901, row.giver, 1.0);
+    let now = Instant::now();
+    assert!(c.start_quest_call(row, at, now));
+    let run = c
+        .autoplay
+        .growth
+        .run
+        .take()
+        .expect("a call on the Sarcophagus");
+    c.visits.current = None;
+    c.visits.finished = true;
+    let cfg = c.autoplay.config.growth.clone();
+    c.giver_step(run, now, &cfg);
+    assert!(c.is_awaiting_answer(row.id), "asked as the wait began");
+    // The gauntlets come, no word with them.
+    let me = c.world.player_guid.unwrap();
+    let (wcid, _) = row.gives[0];
+    c.world.objects.insert(
+        0x8000_0902,
+        ac_world::WorldObject {
+            guid: 0x8000_0902,
+            name: "Ancient Armored Gauntlets".into(),
+            weenie_class_id: wcid,
+            stack_size: 1,
+            container: Some(me),
+            ..Default::default()
+        },
+    );
+    let later = now + Duration::from_millis(300);
+    c.watch_quest_answer(later);
+    assert!(!c.is_awaiting_answer(row.id), "paid");
+    let run = c.autoplay.growth.run.take().expect("still calling");
+    c.giver_step(run, later, &cfg);
+    assert!(c.autoplay.growth.run.is_none(), "{}", c.autoplay.status);
+    assert!(!c.is_awaiting_answer(row.id), "asked again");
+    assert_eq!(
+        c.quest_log.done.get(row.id).map(|d| d.times),
+        Some(1),
+        "done once"
+    );
+}

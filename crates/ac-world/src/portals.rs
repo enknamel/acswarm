@@ -779,4 +779,37 @@ mod tests {
             && w.first.len() == 4
             && w.first.iter().all(|(_, p)| p.cell >> 16 == w.cell >> 16)));
     }
+
+    #[test]
+    fn hizk_ris_strange_device_asks_no_flag_held_and_uses_its_four_eyes_first() {
+        // Its use asks HizkRiEye1-4, flags with no wait each stamped by one Eye's use (27941-27944);
+        // the other Eyes (27945) erase them. Held as needs, no journey reached Jrvik's temple.
+        let device = super::npc_ways()
+            .iter()
+            .find(|w| w.npc == 27934)
+            .expect("Hizk Ri's Strange Device");
+        assert!(device.needs.is_empty(), "{:?}", device.needs);
+        assert_eq!(device.to_cell, 0x5F4C_0109);
+        let first: Vec<u32> = device.first.iter().map(|(w, _)| *w).collect();
+        assert_eq!(first, [27941, 27942, 27943, 27944]);
+        assert!(device.first.iter().all(|(_, p)| p.cell >> 16 == 0x5F49));
+    }
+
+    #[test]
+    fn liazk_itzis_strange_devices_ask_no_flag_held_and_use_their_three_eyes_first() {
+        // Each Eye stamps its TempleLiazk quest on the fellowship whatever the fellowship holds
+        // (StampFellowQuest on both answers): held as needs, no journey reached the Halls (0x6246).
+        let devices: Vec<&NpcWay> = super::npc_ways()
+            .iter()
+            .filter(|w| (27170..=27173).contains(&w.npc))
+            .collect();
+        assert_eq!(devices.len(), 4);
+        for d in devices {
+            assert!(d.needs.is_empty(), "{:?}", d.needs);
+            assert_eq!(d.to_cell >> 16, 0x6246);
+            let first: Vec<u32> = d.first.iter().map(|(w, _)| *w).collect();
+            assert_eq!(first, [27157, 27158, 27159]);
+            assert!(d.first.iter().all(|(_, p)| p.cell >> 16 == d.cell >> 16));
+        }
+    }
 }

@@ -10,6 +10,7 @@ use ac_world::trip::Prefs;
 use ac_world::Place;
 
 use super::{pace, stuck, Ask, Hunting, PursuitStep, PACED_GROUNDS, SWEEP_GROUNDS};
+use crate::trip_planner::{TripAsk, Working};
 use crate::Client;
 
 /// Seconds to walk into a portal come in view, as a kill's in a hunt's pace (guess).
@@ -33,11 +34,12 @@ impl Client {
         &mut self,
         grounds: &[(u32, Place)],
         quests: &[String],
-    ) -> Option<(PortalWanted, Option<String>)> {
+    ) -> Result<Option<(PortalWanted, Option<String>)>, Working> {
         let level = self.world.stats.level.max(1) as u32;
         let goals: Vec<Place> = grounds.iter().map(|g| self.planning_place(g.1)).collect();
         // (whether a flag is asked, -puts out a second), the portal, the flag
         let mut best: Option<((bool, f32), PortalWanted, Option<String>)> = None;
+        let mut working = false;
         let mut tried: Vec<u32> = Vec::new();
         for s in ac_world::portals::spawned() {
             if tried.contains(&s.wcid) {
@@ -55,21 +57,20 @@ impl Client {
                 at: s.way.to,
                 cell: s.way.to_cell,
             };
-            let prefs: Prefs = self.travel_prefs().in_dungeon(exit.is_indoors());
-            let on = goals.iter().any(|goal| {
-                let plan = ac_world::trip::plan_with_recalls_and_gems(
-                    exit,
-                    *goal,
-                    level,
-                    quests,
-                    &[],
-                    &[],
-                    &[],
-                    &[],
-                    prefs,
-                );
-                plan.is_some()
-            });
+            let prefs: [Prefs; 1] = [self.travel_prefs().in_dungeon(exit.is_indoors())];
+            let mut on = false;
+            for goal in &goals {
+                match self
+                    .trip_planner
+                    .ask(&TripAsk::bare(exit, *goal, level, quests, &prefs))
+                {
+                    Ok(trip) => on = trip.is_some(),
+                    Err(_) => working = true,
+                }
+                if on {
+                    break;
+                }
+            }
             if !on {
                 continue;
             }
@@ -90,12 +91,17 @@ impl Client {
             };
             best = Some((key, wanted, flag));
         }
-        best.map(|(_, p, f)| (p, f))
+        // One still planned may put out the better portal: asked again, all are answered.
+        if working {
+            return Err(Working);
+        }
+        Ok(best.map(|(_, p, f)| (p, f)))
     }
 
     /// With no journey to `grounds` (`what` in words), have quest `id` (`title`) hunt a
-    /// camp-made portal whose exit leads on first; whether one was wanted. Once a quest's: the
-    /// portal's own camps out of reach are not looked past again.
+    /// camp-made portal whose exit leads on first; whether one was wanted, `None` while the
+    /// journeys from their exits are planned off the frame. Once a quest's: the portal's own camps
+    /// out of reach are not looked past again.
     pub(super) fn want_portal_way(
         &mut self,
         (id, title): (&str, &str),
@@ -103,7 +109,7 @@ impl Client {
         grounds: &[(u32, Place)],
         quests: &[String],
         now: Instant,
-    ) -> bool {
+    ) -> Option<bool> {
         if self
             .autoplay
             .growth
@@ -111,10 +117,10 @@ impl Client {
             .iter()
             .any(|p| p.quest == id)
         {
-            return false;
+            return Some(false);
         }
-        let Some((portal, flag)) = self.portal_way(grounds, quests) else {
-            return false;
+        let Some((portal, flag)) = self.portal_way(grounds, quests).ok()? else {
+            return Some(false);
         };
         // Its flag first: once held, the next plan with no way finds the portal usable.
         if let Some(flag) = flag {
@@ -126,7 +132,7 @@ impl Client {
             self.autoplay.note(why, now);
             self.autoplay.growth.want_flag(id, flag);
             self.quest_board_at = None;
-            return true;
+            return Some(true);
         }
         let why = format!(
             "for {title}: a {} first, to reach {what}: hunted where camps put it out",
@@ -144,7 +150,7 @@ impl Client {
             st.skip.forget(lb);
         }
         self.quest_board_at = None;
-        true
+        Some(true)
     }
 
     /// Let each wanted portal go once its exit's landblock is stood in: gone through.

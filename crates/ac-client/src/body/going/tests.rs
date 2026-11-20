@@ -520,10 +520,29 @@ fn a_spot_in_the_dungeon_is_named_by_its_room() {
     let legionary = c.place_at(Vec3::new(606.9, 23_635.9, -6.0));
     assert!(legionary.is_indoors(), "{:#010x}", legionary.cell);
     assert_eq!(legionary.cell & 0xFFFF_0000, 0x027C_0000);
-    let trip = c.plan_trip(legionary, true).expect("a way");
+    let trip = c.plan_trip(legionary, true).ok().flatten().expect("a way");
     let portals = trip
         .steps
         .iter()
         .filter(|s| matches!(s, ac_world::trip::Step::Portal { .. }));
     assert_eq!(portals.count(), 0, "{trip:?}");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_flown_walk_lands_though_its_goal_is_in_reach_from_the_air() {
+    // Blargerton flew a corpse walk across Matron Hive's floorless doorway into 0x227 and hung
+    // 2 m over the corpse: in reach from there, the walk was steered no more, the crossing never
+    // came down, and every goal waited for the landing.
+    let o = ac_world::landblock_origin(0x6146_0000);
+    let mut c = testkit::standing_in_the_field(121, 0x6146_0226, Vec3::new(138.02, -82.26, -19.65));
+    let corpse = o + Vec3::new(135.17, -88.77, -18.0);
+    assert!(c.go_to(Owner::Hand, corpse, 1.0).acting());
+    walk_trial::play(&mut c, Instant::now(), 8.0);
+    let at = c.my_position().unwrap();
+    assert!(
+        !c.is_aloft() && (at.z - corpse.z).abs() < 0.1,
+        "hung at {:?} over the corpse",
+        at - o
+    );
 }

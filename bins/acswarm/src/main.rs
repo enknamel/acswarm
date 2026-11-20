@@ -1268,6 +1268,10 @@ impl App {
                     if net.client.combat {
                         s += "  [melee]";
                     }
+                    // Journeys planned off the frame: the client is thinking, not stuck.
+                    if let Some(r) = net.client.trip_planner.routing(Instant::now()) {
+                        s += &format!("  [{}]", r.words());
+                    }
                 }
                 None => s += "  connecting...",
             }

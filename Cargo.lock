@@ -54,6 +54,7 @@ dependencies = [
  "ac-net",
  "ac-scene",
  "ac-store",
+ "ac-suit",
  "ac-vendor",
  "ac-world",
  "glam 0.30.10",
@@ -129,6 +130,7 @@ dependencies = [
  "ac-net",
  "ac-scene",
  "ac-store",
+ "ac-suit",
  "ac-vendor",
  "ac-world",
  "egui",
@@ -172,6 +174,13 @@ version = "0.0.5"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ac-suit"
+version = "0.0.5"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

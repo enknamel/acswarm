@@ -218,6 +218,9 @@ pub struct ObjectCreate {
     /// EquipMask bits the item can be wielded in.
     pub valid_locations: u32,
     pub wielded_location: u32,
+    /// `ClothingPriority`, the CoverageMask: worn pieces whose masks overlap conflict
+    /// (Creature_Equipment.cs:86-105); 0 for anything else.
+    pub coverage: u32,
     pub no_draw: bool,
     /// The shared cooldown the item starts when used, and how long it
     /// lasts in seconds (a summoning essence's), 0 unless sent.
@@ -312,6 +315,8 @@ pub struct WeenieDesc {
     pub wielder: Option<u32>,
     pub valid_locations: u32,
     pub wielded_location: u32,
+    /// `ClothingPriority`, sent under the `PRIORITY` flag (WorldObject_Networking.cs:141-142).
+    pub coverage: u32,
     pub icon_overlay: u32,
     pub icon_underlay: u32,
     /// Spell a scroll teaches / an item casts, or 0.
@@ -448,9 +453,11 @@ impl WeenieDesc {
         } else {
             0
         };
-        if weenie_flags & PRIORITY != 0 {
-            r.u32()?;
-        }
+        let coverage = if weenie_flags & PRIORITY != 0 {
+            r.u32()?
+        } else {
+            0
+        };
         if weenie_flags & RADAR_BLIP_COLOR != 0 {
             r.u8()?;
         }
@@ -547,6 +554,7 @@ impl WeenieDesc {
             wielder,
             valid_locations,
             wielded_location,
+            coverage,
             icon_overlay,
             icon_underlay,
             spell_id,
@@ -763,6 +771,7 @@ impl ObjectCreate {
             wielder,
             valid_locations,
             wielded_location,
+            coverage,
             icon_overlay,
             icon_underlay,
             spell_id,
@@ -829,6 +838,7 @@ impl ObjectCreate {
             containers_capacity,
             valid_locations,
             wielded_location,
+            coverage,
             cooldown_id,
             cooldown_duration,
             pet_owner,
@@ -1160,6 +1170,10 @@ impl PropertyUpdate<String> {
 
 /// ACE `PropertyInt` ids the world applies to objects.
 pub mod property_int {
+    /// `ClothingPriority`, the coverage a reduction tool leaves (Tailoring.cs:459).
+    pub const CLOTHING_PRIORITY: u32 = 4;
+    /// EquipMask bits it can be worn in; a reduction tool narrows it (Tailoring.cs:405-445).
+    pub const VALID_LOCATIONS: u32 = 9;
     /// EquipMask of where a wielded item sits; 0 when unwielded.
     pub const CURRENT_WIELDED_LOCATION: u32 = 10;
     pub const UI_EFFECTS: u32 = 18;
@@ -1264,4 +1278,28 @@ impl ParentEvent {
 pub fn parse_pickup_event(body: &[u8]) -> Result<(u32, u16, u16)> {
     let mut r = Reader::new(body);
     Ok((r.u32()?, r.u16()?, r.u16()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ac_net::wire::Writer;
+
+    #[test]
+    fn weenie_header_keeps_the_coverage() {
+        // Leggings: ValidLocations, then ClothingPriority (WorldObject_Networking.cs:136-142).
+        let mut w = Writer::new();
+        w.u32(weenie_flags::VALID_LOCATIONS | weenie_flags::PRIORITY)
+            .string16("Leggings")
+            .packed_u32(1234)
+            .packed_u32(0x1000)
+            .u32(2)
+            .u32(0)
+            .align4()
+            .u32(0x6400)
+            .u32(0xB00);
+        let bytes = w.finish();
+        let desc = WeenieDesc::parse(&mut Reader::new(&bytes)).unwrap();
+        assert_eq!((desc.valid_locations, desc.coverage), (0x6400, 0xB00));
+    }
 }

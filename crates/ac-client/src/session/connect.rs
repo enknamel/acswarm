@@ -46,6 +46,8 @@ impl Client {
         c.server_quests_read = true;
         #[cfg(any(test, feature = "testkit"))]
         c.pathfinder.build_when_planning();
+        #[cfg(any(test, feature = "testkit"))]
+        c.trip_planner.plan_in_place(true);
         c
     }
 
@@ -119,6 +121,7 @@ impl Client {
             walk_frame: None,
             blows: Default::default(),
             pathfinder,
+            trip_planner: Default::default(),
             travel: Default::default(),
             visits: Default::default(),
             quest_log: Default::default(),

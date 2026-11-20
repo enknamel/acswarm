@@ -27,6 +27,8 @@ impl Client {
         self.tick_appraise();
         // What the server has let go of out of view, set aside before autoplay reads the world.
         self.tick_sight(now);
+        // Journeys planned off the frame come in before anything asks for them again.
+        self.trip_planner.tick();
         // What the giver asked last answered, then each quest's state and the Quests section,
         // before autoplay reads them; none sends anything.
         self.watch_quest_answer(now);

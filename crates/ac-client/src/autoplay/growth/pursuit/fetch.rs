@@ -2,14 +2,14 @@
 //! section (`section`), picked up off the floor, or taken out of a chest, a locked one opened with
 //! its key first (UseWithTarget: `Key.cs:54-79`, `Lock.cs:119-193`), then emptied by the loot rules
 //! as a corpse is, or made by using a carried item on a placed object (`RecipeManager.cs:43-145`).
-//! A refused act drops that source for [`PURSUIT_RETRY`]; the next is worked.
+//! A refused act drops that source for [`super::PURSUIT_RETRY`]; the next is worked.
 
 use std::time::{Duration, Instant};
 
 use ac_world::quests::{Source, Want, Yield};
 use ac_world::Place;
 
-use super::{Ask, PursuitLine, PursuitStep, PURSUIT_RETRY};
+use super::{Ask, PursuitLine, PursuitStep};
 use crate::autoplay::hands::weapon::STANCE_CHANGE;
 use crate::autoplay::Doing;
 use crate::Client;
@@ -186,7 +186,10 @@ impl Ask<'_> {
                     cell: 0,
                 };
                 let combine = (s.kind == Yield::Combine).then_some(here);
-                let Some(at) = s.nearest(me).or(combine) else {
+                // A spot with no journey to it lately is passed for the next: straight distance
+                // between dungeons says nothing (Hizk Ri's Philter, in each band's copy).
+                let open = |p: &Place| !(self.place_dropped)(s.wcid, p.cell);
+                let Some(at) = s.nearest_open(me, open).or(combine) else {
                     continue;
                 };
                 // No way into its dungeon is in the game: no journey could ever end there.
@@ -223,7 +226,12 @@ impl Ask<'_> {
                         let missing: Vec<_> = s
                             .keys
                             .iter()
-                            .filter(|k| (self.asking.carried)(k.0) == 0)
+                            .filter(|k| {
+                                // One item used on another of its kind is two of it, never one on
+                                // itself (ACE: "cannot be combined with itself").
+                                let twice = s.keys.iter().filter(|o| o.0 == k.0).count();
+                                (self.asking.carried)(k.0) < twice as u32
+                            })
                             .collect();
                         match (missing.is_empty(), s.keys.as_slice()) {
                             (true, [with, on, ..]) => PursuitStep::Combine {
@@ -325,7 +333,7 @@ fn fetch_key(step: &PursuitStep) -> Option<(u32, u32)> {
 }
 
 impl Client {
-    /// Whether a step at source `s` was refused within [`PURSUIT_RETRY`] of `now`.
+    /// Whether a step at source `s` was refused within [`Self::pursuit_retry`] of `now`.
     pub(crate) fn is_source_dropped(&self, s: &Source, now: Instant) -> bool {
         // A give is dropped by the item it is handed, as `fetch_key` keys it.
         let w = match s.want {
@@ -334,10 +342,10 @@ impl Client {
             _ => return false,
         };
         let dropped = &self.autoplay.growth.sources_dropped;
-        dropped.within(&(w, s.wcid), now, PURSUIT_RETRY)
+        dropped.within(&(w, s.wcid), now, self.pursuit_retry())
     }
 
-    /// Leave the source `key` (wanted item, source class) out for [`PURSUIT_RETRY`], saying `why`;
+    /// Leave the source `key` (wanted item, source class) out for [`Self::pursuit_retry`], saying `why`;
     /// the board is worked out again at once, so the next source takes its turn.
     pub(crate) fn drop_source(&mut self, key: (u32, u32), why: String, now: Instant) {
         tracing::info!("pursuit: source {} of {} dropped: {why}", key.1, key.0);
@@ -346,6 +354,26 @@ impl Client {
         st.sources_dropped.mark(key, now);
         st.fetching = None;
         self.quest_board_at = None;
+    }
+
+    /// Leave `source`'s spot `place`, with no journey to it, out for [`Self::pursuit_retry`]: true, the
+    /// board worked out again, when another of its spots is left to try.
+    fn drop_place(&mut self, source: u32, place: Place, now: Instant) -> bool {
+        let retry = self.pursuit_retry();
+        let st = &mut self.autoplay.growth;
+        st.places_dropped.mark((source, place.cell), now);
+        let open = |p: &Place| !st.places_dropped.within(&(source, p.cell), now, retry);
+        let mut theirs = ac_world::quests::sources()
+            .iter()
+            .filter(|s| s.wcid == source);
+        if !theirs.any(|s| s.places.iter().any(open)) {
+            return false;
+        }
+        let to = ac_world::quest_chain::place_name(place.cell);
+        tracing::info!("pursuit: source {source}: no way to it in {to}; another of its spots");
+        st.fetching = None;
+        self.quest_board_at = None;
+        true
     }
 
     /// The working pursuit's walk to what it fetches and its act there, from `grow_pursuit`.
@@ -461,6 +489,9 @@ impl Client {
             if self.want_way_to((&line.id, &line.title), &label, goal, now) {
                 return Some(false);
             }
+            if self.drop_place(key.1, place, now) {
+                return Some(false);
+            }
             self.drop_source(key, format!("no way to {label}"), now);
             return Some(false);
         }
@@ -472,13 +503,17 @@ impl Client {
                 .say(Doing::Looting, format!("looking for {label}"));
             return Some(true);
         };
-        // An event's starter is used stood in its reach and landed, as a journey's NPC step's
-        // objects are: the server walks a flying body no further (Xi Ru's Eyes, live).
+        // An event's starter is used stood in its reach, as a journey's NPC step's objects are: the
+        // server walks a flying body no further (Xi Ru's Eyes, live).
         let starts =
             matches!(line.step, PursuitStep::AskFor { source, .. } if source.kind == Yield::Start);
         if let Some(crate::Goal::At { place, within }) =
             starts.then(|| self.approach_use(guid)).flatten()
         {
+            // In reach, still moving: stopped before the use.
+            if me.distance(place.at) <= within {
+                return Some(true);
+            }
             if self.journey_to(place, within) {
                 self.autoplay.say(
                     Doing::Traveling,
@@ -582,7 +617,7 @@ impl Client {
                 let held = self
                     .world
                     .inventory()
-                    .find(|o| o.weenie_class_id == with && o.wielder.is_none())?
+                    .find(|o| o.weenie_class_id == with && o.wielder.is_none() && o.guid != guid)?
                     .guid;
                 self.autoplay.growth.unlock_with = with;
                 self.use_on(held, guid).then_some(Act::Use)
@@ -829,18 +864,38 @@ impl Client {
         // flag first; else a gem's exit (the Mistress' Chest on Ithaenc's island); else an event.
         let quests = self.travel.quests_done.clone();
         let place = [(goal.cell >> 16, goal)];
-        let first = if let Some(flag) = self.flag_way(&place, &quests) {
+        use super::gem_way::GemWay;
+        // Each planned off the frame (`trip_planner`): while one is, wanted, nothing yet.
+        let Ok(flag) = self.flag_way(&place, &quests) else {
+            return true;
+        };
+        let gem = match flag {
+            Some(_) => GemWay::Nothing,
+            None => self.gem_way(&place, &quests),
+        };
+        let event = match (&flag, &gem) {
+            (None, GemWay::Nothing) => self.event_way(&place, &quests, now),
+            _ => Ok(None),
+        };
+        let Ok(event) = event else {
+            return true;
+        };
+        let first = if let Some(flag) = flag {
             self.autoplay.growth.want_flag(id, flag.clone());
             format!("the {flag} flag")
-        } else if let Some(gem) = self.gem_way(&place, &quests) {
+        } else if let GemWay::Found(gem) = gem {
             let name = gem.name.clone();
             self.autoplay.growth.want_gem(id, gem);
             name
-        } else if let Some(e) = self.event_way(&place, &quests, now) {
+        } else if gem == GemWay::Working {
+            // Its plans go on next tick: wanted, nothing yet.
+            return true;
+        } else if let Some(e) = event {
             self.autoplay.growth.want_event(id, e.clone());
             format!("the {e} event")
         } else {
-            return self.want_portal_way((id, title), label, &place, &quests, now);
+            let wanted = self.want_portal_way((id, title), label, &place, &quests, now);
+            return wanted.unwrap_or(true);
         };
         let why = format!("for {title}: {first} first, to reach {label}");
         tracing::info!("pursuit: {id}: {why}");

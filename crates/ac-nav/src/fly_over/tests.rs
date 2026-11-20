@@ -31,7 +31,7 @@ fn a_walk_over_a_buff_stripping_plate_is_flown_over_it() {
     let (c, r) = t.sphere();
     let (start, route) = through(t);
     let flown = over_traps(route, start, 0.48);
-    let reach = r + 0.48 + TRAP_BERTH;
+    let reach = r + 0.48 + TRAP_BERTH + LAND_CLEAR;
     let kinds: Vec<EdgeKind> = flown.waypoints.iter().map(|w| w.kind).collect();
     use EdgeKind::{Fly, Walk};
     assert_eq!(kinds, [Walk, Walk, Fly, Fly, Fly, Walk, Walk], "{flown:?}");

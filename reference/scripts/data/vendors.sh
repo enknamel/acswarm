@@ -34,7 +34,8 @@ set -e
 SQL='SET SESSION max_execution_time=20000; select distinct li.weenie_Class_Id, vn.value, hex(li.obj_Cell_Id),
   round(li.origin_X,1), round(li.origin_Y,1), round(li.origin_Z,1),
   cl.weenie_Class_Id, itn.value,
-  hex(coalesce(it.value, 0) & 4294967295), coalesce(val.value, 0)
+  hex(coalesce(it.value, 0) & 4294967295), coalesce(val.value, 0),
+  hex(coalesce(loc.value, 0) & 4294967295)
 from landblock_instance li
 join weenie v on v.class_Id = li.weenie_Class_Id and v.type = 12 and v.class_Id <> 6826
 join weenie_properties_bool peace
@@ -48,15 +49,19 @@ join weenie_properties_string itn
 left join weenie_properties_int it
   on it.object_Id = cl.weenie_Class_Id and it.type = 1
 left join weenie_properties_int val
-  on val.object_Id = cl.weenie_Class_Id and val.type = 19;'
+  on val.object_Id = cl.weenie_Class_Id and val.type = 19
+left join weenie_properties_int loc
+  on loc.object_Id = cl.weenie_Class_Id and loc.type = 9;'
 
 cat <<'HEADER'
 # Shops of Dereth: one row per thing a vendor has for sale.
-# vendor_wcid,vendor_name,cell,x,y,z,item_wcid,item_name,item_type,value
+# vendor_wcid,vendor_name,cell,x,y,z,item_wcid,item_name,item_type,value,slots
 # Cells are hex; the x/y/z are the vendor's, local to the cell's
 # landblock. item_type is hex ItemType bits (ac_world::item_type), so
 # comps are 1000, missile weapons 100; value is the item's base pyreal
-# worth, which the vendor marks up by the sell rate in vendor_buys.csv.
+# worth, which the vendor marks up by the sell rate in vendor_buys.csv;
+# slots is hex ValidLocations (PropertyInt 9, EquipMask.cs:12-42), 0 when
+# it is worn nowhere.
 # A vendor's stock is endless: these are the kinds sold, not a count.
 # Regenerate with reference/scripts/data/vendors.sh (reads the ACE
 # world database, the community's reconstruction of retail's server
@@ -66,10 +71,10 @@ HEADER
 docker exec ace-db sh -c \
   "mysql -uroot -p\"\$MYSQL_ROOT_PASSWORD\" -N --batch ace_world -e '$SQL'" \
   2>/dev/null |
-  awk -F'\t' 'NF == 10 {
+  awk -F'\t' 'NF == 11 {
     gsub(/,/, ";", $2)
     gsub(/,/, ";", $8)
-    printf "%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n",
-      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+    printf "%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n",
+      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
   }' |
   LC_ALL=C sort -t, -k2,2 -k3,3 -k8,8

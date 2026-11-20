@@ -98,7 +98,7 @@ target covers its submodules, and a rule's own status line (`note`, `say`) comes
 | XP spending | `autoplay_spend_xp`, `grow_spend_xp`, `raise_offers`, `batch_raise` | `autoplay/growth/xp.rs`, `autoplay/growth/raise.rs`, `advance.rs` | `growth::State.pending`, `growth::State.sulking` | experience | autoplay::growth::xp | raise |
 | hunting ground and area | `autoplay_grow`, `grow_hunt`, `autoplay_watch_the_ground`, `autoplay_keep_to_area` | `autoplay/growth/mod.rs`, `autoplay/growth/hunt.rs`, `autoplay/growth/quest_bonus.rs`, `hunt.rs` | `growth::State.bound`, `growth::State.quiet_since`, `Fight.area` | ground | autoplay::growth::hunt | ground, area |
 | walk | `go`, `go_to`, `stop_going`, `settle_going`, `walk_journey` | `body/going.rs`, `body/player_tick.rs`, `body/standing.rs`, `pathfinder.rs`, `crates/ac-nav/src/steering.rs`, `crates/ac-nav/src/routing.rs` | `Client.going`, `Client.steering`, `Client.refusals` | going | body::going | walk |
-| travel | `travel_to`, `travel_about`, `set_off`, `keep_journey`, `settle_journey`, `autoplay_resume_journey` | `travel.rs`, `travel/overland.rs`, `gem_room.rs`, `recalls.rs`, `autoplay/journey.rs` | `Client.travel`, `Autoplay.resume_trip` | travel | travel | journey |
+| travel | `travel_to`, `travel_about`, `set_off`, `keep_journey`, `settle_journey`, `autoplay_resume_journey` | `travel.rs`, `travel/overland.rs`, `gem_room.rs`, `recalls.rs`, `autoplay/journey.rs`, `trip_planner.rs` (journeys planned on threads, the frame holding meanwhile) | `Client.travel`, `Autoplay.resume_trip`, `Client.trip_planner` | travel | travel | journey |
 | visits | `visit_landmark`, `tick_visit`, `visit_person` | `visit.rs` | `Client.visits` | visit | visit | visit |
 | dungeon explore | `autoplay_explore`, `spot_in_room`, `past_the_door` | `explore.rs`, `crates/ac-nav/src/explore.rs` | `Autoplay.room_bound`, `Autoplay.rooms_seen` | explore | explore | explore |
 | dodge | `autoplay_dodge`, `autoplay_approach`, `sidestep`, `threat` | `dodge.rs`, `aim.rs`, `doorway.rs` | `Client.dodge`, `Client.dodge_to` | dodge | dodge | dodge |
@@ -187,7 +187,7 @@ target covers its submodules, and a rule's own status line (`note`, `say`) comes
 | `magic.rs` | spellbook, spell bars, enchantments, components, cast checks |
 | `items.rs` | appraisal requests and answers; the item vocabulary is `ac_loot::items` |
 | `profile.rs`, `weapons.rs`, `daytime.rs`, `augmentations.rs` | shims re-exporting `ac_loot::profile` and `ac_loot::weapons`; Dereth's time of day; augmentation gems |
-| `holdings.rs` | every character's inventory snapshots, for the Items window |
+| `holdings.rs`, `suit.rs` | every character's inventory snapshots, for the Items window; their gear, a sheet and the spell table as the Suit Builder's inputs (`ac_suit`) |
 | `reconnect.rs`, `logoff.rs`, `options.rs`, `emotes.rs`, `position.rs` | whether and when a dropped session logs back in; logging every session off on exit; character option bits; soul emotes; `my_position()`: the character's world position |
 | `tally.rs`, `advance.rs` | what the character did lately, for telemetry: this frame's walk (`WalkFrame`), blows traded (`Blows`), supplies short (`SupplyLine`); experience costs and raise messages |
 | `recalls.rs`, `quest_flags.rs`, `quest_log.rs` | recall spells the journey planner can use; the portal quest flags it may plan through, earned by talking to whoever stamps one; each character's quest log |

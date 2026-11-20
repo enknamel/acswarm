@@ -379,10 +379,12 @@ impl Client {
         // Another row's journey is not the visit's: the visit's own replaces it.
         let mine = self.journey_row().is_none() || self.journey_owner() == v.owner;
         let traveling = self.traveling() && mine;
+        // A flown journey is the way there, the visit's or its row's: no walk from the air.
+        let flown = v.flown || self.is_journey_flown();
         let held = self.is_in_region(ac_world::Place {
             at: v.goal,
             cell: v.cell,
-        }) && !(v.flown && traveling);
+        }) && !(flown && traveling);
         // Put down as its row stood aside: set off again once that row acts and ticks the visit.
         let journeyed = v.journeyed && !self.journey_broken_off();
         match next(me, v.goal, held, traveling, journeyed) {
@@ -659,6 +661,48 @@ mod tests {
         assert!(
             me.distance(mug.at) <= REACH,
             "stopped at {me}, short of the mug"
+        );
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn a_visit_whose_journey_is_flown_is_not_walked_from_the_air() {
+        // Blargerton, from a Seer Watcher's room in Liazk Itzi's Halls to the Sarcophagus in the
+        // crypt no walk reaches: the journey flew up, the visit walked from the air (Stranded).
+        let mut c = Client::offline(crate::testkit::game_data());
+        c.movement_rules = crate::player::MovementRules::Unrestricted;
+        crate::testkit::stand(&mut c, 0x6246_017C, Vec3::new(333.1, -379.3, -24.0));
+        c.steering.reset();
+        let sarcophagus = Landmark {
+            kind: Kind::Lifestone,
+            name: "the Sarcophagus".into(),
+            cell: 0x6246_05CF,
+            at: ac_world::landblock_origin(0x6246_05CF) + Vec3::new(10.0, -98.0, 0.0),
+        };
+        let mut now = Instant::now();
+        let goal = Goal::At {
+            place: ac_world::Place {
+                at: sarcophagus.at,
+                cell: sarcophagus.cell,
+            },
+            within: REACH,
+        };
+        let flown = c.fly_journey(Owner::Visit, goal, now);
+        assert!(!matches!(flown, Did::Blocked(_)), "the journey is flown");
+        assert!(c.visit_landmark(&sarcophagus), "set off");
+        for _ in 0..2400 {
+            if c.visiting().is_none() {
+                break;
+            }
+            c.frame_at = now;
+            c.tick_player(crate::player::Input::default(), 0.05, now);
+            c.pathfinder.settle(Duration::from_secs(5));
+            now += Duration::from_millis(50);
+        }
+        let me = c.my_position().unwrap();
+        assert!(
+            me.distance(sarcophagus.at) <= REACH,
+            "stopped at {me}, short of the Sarcophagus"
         );
     }
 

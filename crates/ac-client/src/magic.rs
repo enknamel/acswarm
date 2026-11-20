@@ -318,12 +318,7 @@ impl Client {
         if !trained || sp.bitfield & flags::IGNORES_MANA_CONVERSION != 0 {
             return base;
         }
-        let table = self.assets.skill_table().ok();
-        let conversion = stats
-            .skill(16)
-            .map(|s| stats.skill_current(s, table.as_ref().and_then(|t| t.get(16))))
-            .unwrap_or(0);
-        expected_mana_cost(base, sp.power, conversion)
+        expected_mana_cost(base, sp.power, self.skill_now(16))
     }
 
     /// The pieces an armour-wide item spell (a bane, an impenetrability) costs extra for: worn
@@ -365,15 +360,7 @@ impl Client {
         let Some(sp) = table.as_ref().and_then(|t| t.get(spell)) else {
             return 0;
         };
-        let Some(skill_id) = Self::school_skill(sp.school) else {
-            return 0;
-        };
-        let stats = &self.world.stats;
-        let Some(sk) = stats.skill(skill_id) else {
-            return 0;
-        };
-        let skills = self.assets.skill_table().ok();
-        stats.skill_current(sk, skills.as_ref().and_then(|t| t.get(skill_id)))
+        Self::school_skill(sp.school).map_or(0, |id| self.skill_now(id))
     }
 
     /// How likely a cast of `spell` is to succeed rather than fizzle,

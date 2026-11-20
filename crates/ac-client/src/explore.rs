@@ -5,6 +5,7 @@
 //! and walks into the room chosen, to [`spot_in_room`].
 
 use crate::autoplay::Doing;
+use crate::body::server_walk::reached;
 use crate::did::Did;
 use crate::{Client, Goal};
 use ac_nav::explore::{next_step, Doors};
@@ -262,7 +263,7 @@ impl Client {
             // (Mossy Cave's 0x0178 over 0x0179, which six rooms open off: shut, it cut them off).
             let at_spot = self
                 .my_position()
-                .is_some_and(|p| p.distance(at.at) <= within.max(STOP));
+                .is_some_and(|p| reached(p, at.at, within.max(STOP)));
             if matches!(did, Did::Done) && at_spot {
                 self.autoplay.rooms_seen.insert(room);
                 self.autoplay.room_bound = None;
@@ -583,6 +584,29 @@ mod tests {
         assert!(shallow < 0.5, "{shallow} lets the walk stop on the sill");
         assert_eq!(within_room(sill, aim, Vec3::new(110.0, -148.0, 0.0)), STOP);
         assert_eq!(within_room(sill, sill, Vec3::new(110.0, -146.0, 0.0)), STOP);
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn exploring_matron_hive_east_climbs_out_of_its_chamber() {
+        // Blargerton (level 121) stood waiting in a chamber of Matron Hive East: its one way on,
+        // the ramp up into 0x2BD, ended 0.98 m short on the flat and 0.56 m down the slope, an
+        // arrival to the walk, and the room was shut as one it could not get into.
+        let mut c = crate::testkit::standing_in_the_field(
+            121,
+            0x6146_023F,
+            glam::Vec3::new(218.48, -215.36, -18.0),
+        );
+        c.world.player_guid = Some(crate::testkit::ME);
+        c.autoplay.config.enabled = true;
+        c.autoplay.config.fight.enabled = true;
+        play(&mut c, 60);
+        let ramp = 0x6146_02BD;
+        assert!(
+            c.autoplay.rooms_seen.contains(&ramp) && !c.autoplay.rooms_shut.contains(&ramp),
+            "shut {:x?}",
+            c.autoplay.rooms_shut
+        );
     }
 
     /// In every twenty seconds of `stood` (a place a second), the character gets six metres from

@@ -812,6 +812,7 @@ impl Client {
         self.autoplay
             .kill_spots
             .retain(|(_, t)| now.duration_since(*t) < CORPSE_LIFE);
+        (self.autoplay.growth.sought_spots).retain(|(_, t)| now.duration_since(*t) < CORPSE_LIFE);
         // A corpse set aside is tried again once its wait is up, and its
         // wait is remembered until the corpse is gone (see
         // `Autoplay::forget_corpses_gone`).
@@ -843,8 +844,17 @@ impl Client {
                 return false;
             };
             // Never mid-cast, unless the body will not be there when the
-            // spell lands.
-            if pressed && left > CORPSE_URGENT {
+            // spell lands. Between casts a body opened under blows is gone to even so (the
+            // player's rule, `can_open_under_blows`), and a spell on its way is let land first.
+            let under_blows = self
+                .world
+                .objects
+                .get(&guid)
+                .is_some_and(|o| self.can_open_under_blows(o, me));
+            if pressed && left > CORPSE_URGENT && !under_blows {
+                return false;
+            }
+            if (pressed || self.under_attack()) && self.autoplay.cast_in_flight(now) {
                 return false;
             }
             // Breaking off a fight means breaking it off. The server marks
@@ -890,17 +900,19 @@ impl Client {
         }
     }
 
-    /// The corpse to open next and how long it has left, how far off it is and its name: the
-    /// pursued hunt's creature's body first, which alone is worth looting under blows
-    /// (`worth_looting`; a_sought_body_is_opened_before_the_nearer_ones), then the one closest
-    /// to rotting, and among the ones in no danger, the nearest.
+    /// The corpse to open next and how long it has left, how far off it is and its name: a
+    /// pursued hunt's creature's body first (a_sought_body_is_opened_before_the_nearer_ones), then
+    /// the one closest to rotting, then the nearest; hit lately, only one opened under blows.
     fn corpse_to_open(&self, me: glam::Vec3, now: Instant) -> Option<(Duration, f32, u32, String)> {
         let seen_at = &self.autoplay.corpse_seen;
         let room = self.room_for_loot();
         let sought = self.sought_body();
+        // Hit lately, only a body opened under blows (`can_open_under_blows`), as the worth says.
+        let hit = self.under_attack() && self.world.open_container.is_none();
         self.world
             .objects
             .values()
+            .filter(|o| !hit || self.can_open_under_blows(o, me))
             // Not emptied, not set aside, something there is room for,
             // close by on this floor or where one of this character's
             // kills fell, not one of the others' to open, and not another
@@ -912,16 +924,18 @@ impl Client {
             .map(|(d, o)| {
                 let seen = seen_at.since(&o.guid).unwrap_or(now);
                 let left = CORPSE_LIFE.saturating_sub(now.duration_since(seen));
-                (left, d, o.guid, o.name.clone())
+                let it = sought == Some(o.guid)
+                    || o.world_pos().is_some_and(|at| self.is_sought_corpse(at));
+                (left, d, o.guid, o.name.clone(), it)
             })
             .min_by(|a, b| {
                 let urgent = |l: Duration| l <= CORPSE_URGENT;
-                let it = |g: u32| sought == Some(g);
-                it(b.2)
-                    .cmp(&it(a.2))
+                (b.4)
+                    .cmp(&a.4)
                     .then_with(|| urgent(b.0).cmp(&urgent(a.0)))
                     .then_with(|| a.1.total_cmp(&b.1))
             })
+            .map(|(left, d, guid, name, _)| (left, d, guid, name))
     }
 }
 

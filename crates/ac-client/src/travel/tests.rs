@@ -1,4 +1,5 @@
 use super::*;
+use ac_world::trip;
 
 /// A journey's goal: `place` to within [`ARRIVE`].
 fn within_reach(place: Place) -> Goal {
@@ -66,6 +67,43 @@ fn a_walk_left_behind_by_a_recall_is_let_go() {
     };
     c.going_to();
     assert!(c.going.is_none());
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_journey_planned_off_the_frame_is_waited_for_then_set_off_on() {
+    let mut c = crate::testkit::standing_at(0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
+    c.world.player_guid = Some(crate::testkit::ME);
+    c.trip_planner.plan_in_place(false);
+    let me = c.my_position().unwrap();
+    let far = c.place_at(me + Vec3::new(600.0, 300.0, 0.0));
+    let t0 = Instant::now();
+    assert!(
+        c.journey_to(far, 5.0),
+        "a journey being planned is no refusal"
+    );
+    assert!(
+        t0.elapsed() < Duration::from_millis(100),
+        "the frame waited {:?}",
+        t0.elapsed()
+    );
+    assert!(!c.traveling(), "set off before its plan was in");
+    assert!(
+        c.trip_planner.routing(Instant::now()).is_some(),
+        "no routing shown"
+    );
+    let until = Instant::now() + Duration::from_secs(30);
+    while !c.traveling() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+        c.trip_planner.tick();
+        assert!(c.journey_to(far, 5.0), "refused while planned");
+    }
+    assert!(c.traveling(), "never set off once the plan was in");
+    assert_eq!(
+        c.trip_planner.routing(Instant::now()),
+        None,
+        "routing shown once in"
+    );
 }
 
 #[test]
@@ -1553,7 +1591,11 @@ fn the_mines_of_despair_are_reached_through_the_portal_in_a_building() {
         to(0x02AB_010A, Vec3::new(0.0, -180.0, -11.995)),
         to(0x0188_010D, Vec3::new(41.1, -95.8, -24.0)),
     ] {
-        let trip = c.plan_trip(goal, false).expect("no trip into the Mines");
+        let trip = c
+            .plan_trip(goal, false)
+            .ok()
+            .flatten()
+            .expect("no trip into the Mines");
         assert!(
             trip.steps
                 .iter()
@@ -2117,7 +2159,7 @@ fn a_walk_refused_after_a_recall_into_a_building_is_not_planned_again() {
         at: ac_world::landblock_origin(0x93CB_0000) + to,
         cell: ac_world::outdoor_cell(0x93CB_0000, to),
     };
-    let trip = c.plan_trip(goal, true).expect("a trip");
+    let trip = c.plan_trip(goal, true).ok().flatten().expect("a trip");
     let landing = trip
         .steps
         .iter()
@@ -2129,7 +2171,7 @@ fn a_walk_refused_after_a_recall_into_a_building_is_not_planned_again() {
         to: c.planning_place(goal),
     };
     c.travel.refused_walks.push(refused);
-    let again = c.plan_trip(goal, true);
+    let again = c.plan_trip(goal, true).ok().flatten();
     let walks_from_landing = again.iter().any(|t| {
         t.steps.windows(2).any(|w| {
             w[0].exit()
@@ -2618,6 +2660,41 @@ fn an_npc_way_with_no_walk_to_it_is_flown() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
+fn an_npc_step_flown_keeps_its_journey_while_planned() {
+    // In Hizk Ri's Test the walk to the Strange Device had no way on foot: the journey was
+    // cancelled for its flight, and the hunt read no journey while it was planned as no way.
+    let (mut c, step) = by_faladha();
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    c.world.stats.level = 200;
+    c.trip_planner.plan_in_place(false);
+    let Step::Npc { exit, .. } = step.clone() else {
+        unreachable!()
+    };
+    let trip = Trip {
+        steps: vec![step, Step::Walk(exit)],
+        seconds: 60.0,
+    };
+    crate::testkit::set_out_on(&mut c, trip, within_reach(exit));
+    c.refuse_step("no way there: Planner(Unreached)");
+    assert!(c.traveling(), "cancelled for its flight");
+    assert!(c.is_journey_flown(), "the step was not flown");
+    let until = Instant::now() + Duration::from_secs(30);
+    while c.travel.replan_due && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+        c.trip_planner.tick();
+        let did = c.walk_journey(Instant::now());
+        assert!(
+            c.traveling(),
+            "no journey while its flight was planned: {did:?}"
+        );
+    }
+    assert!(c.traveling(), "the flight never set off");
+    assert!(!c.travel.replan_due, "the flight never planned");
+    assert!(c.is_journey_flown(), "set off on foot");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
 fn a_corridor_stretch_with_no_way_on_foot_is_flown() {
     // The walk to the Halls of Metos portal met a stretch end the planner could not reach
     // (Planner(Unreached)), and the corridor was planned round it: 1.5 km became 3.5 km.
@@ -2735,7 +2812,11 @@ fn kivik_lirs_gallery_is_reached_through_the_haven_and_trial_devices() {
         (0x0272_0136, Vec3::new(60.0, -80.0, 0.005)),
     ] {
         let mut c = crate::testkit::standing_in_the_field(120, cell, local);
-        let trip = c.plan_trip(goal, false).expect("no trip to Coglock");
+        let trip = c
+            .plan_trip(goal, false)
+            .ok()
+            .flatten()
+            .expect("no trip to Coglock");
         assert!(trip.seconds < 3_600.0, "{} s", trip.seconds);
         let npcs: Vec<(u32, Vec<u32>, u32)> = trip
             .steps
@@ -2784,4 +2865,228 @@ fn an_npc_not_yet_sent_is_waited_for_at_its_spot() {
     let _ = c.travel_npc_wait(&step, t0);
     let _ = c.travel_npc_wait(&step, t0 + NPC_LOOK);
     assert!(c.is_npc_way_refused(7403), "never given up");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn hizk_ris_temple_is_planned_on_through_the_strange_device_and_guardian() {
+    // Blargerton (level 121) passed over hizkrisarcophagus: "no journey reaches any place Jrvik
+    // is found". The device asks four flags its Eyes stamp; read as held first, it was no way on,
+    // so the Phial the way in takes was never wanted (`gem_way`). Zixki is the 100+ band's.
+    let goal = Place {
+        at: ac_world::landblock_origin(0x5F51_01B1) + Vec3::new(70.0, -80.0, 0.0),
+        cell: 0x5F51_01B1,
+    };
+    let mut c =
+        crate::testkit::standing_in_the_field(121, 0x5F4B_05A9, Vec3::new(80.0, -70.0, -5.99));
+    let trip = c
+        .plan_trip(goal, false)
+        .ok()
+        .flatten()
+        .expect("no trip on to Zixki");
+    let npcs: Vec<(u32, Vec<u32>)> = trip
+        .steps
+        .iter()
+        .filter_map(|s| match s {
+            Step::Npc { npc, first, .. } => Some((*npc, first.iter().map(|f| f.0).collect())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        npcs,
+        [(27936, vec![27941, 27942, 27943, 27944]), (27959, vec![])],
+        "the device after its Eyes, then the sewer's Guardian"
+    );
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_npc_step_on_a_flown_journey_is_flown_to_not_walked_over_the_terrain() {
+    // Blargerton, landed by Primary Portal Recall 800 m off Hizk Ri's Pillar: the step was flown,
+    // then its walk planned over the terrain again (no corridor into the crater) and refused.
+    let mut c = crate::testkit::standing_at(0x2E43_000C, Vec3::new(33.0, 80.0, 7.5));
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    c.world.stats.level = 121;
+    let mouth = Place {
+        at: ac_world::landblock_origin(0x2A3F_010A) + Vec3::new(108.0, 27.0, -11.99),
+        cell: 0x2A3F_010A,
+    };
+    let exit = Place {
+        at: ac_world::landblock_origin(0x5C4C_039E) + Vec3::new(70.0, 0.0, 0.0),
+        cell: 0x5C4C_039E,
+    };
+    let step = Step::Npc {
+        npc: 27963,
+        name: "Pillar".into(),
+        item: Some(27926),
+        portal: None,
+        secs: 7.0,
+        first: Vec::new(),
+        mouth,
+        exit,
+    };
+    let trip = Trip {
+        steps: vec![step, Step::Walk(exit)],
+        seconds: 60.0,
+    };
+    crate::testkit::set_out_on(&mut c, trip, within_reach(exit));
+    c.travel.state.flown = true;
+    let goal = c.step_goal(Instant::now()).and_then(Goal::place);
+    assert_eq!(goal, Some(mouth), "not flown to the Pillar");
+    assert!(c.travel.trip.is_some(), "the journey refused");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_step_flown_past_a_hop_forgets_its_walks_refusal_on_foot() {
+    // Through Hizk Ri's Pillar on a flown journey, the walk to the Guardian 24 m down was refused
+    // (Planner(Apart)) and the step flown; the walk's kept refusal answered 19 ms on, and the
+    // journey was refused.
+    let mut c = crate::testkit::standing_at(0x5C4C_039E, Vec3::new(70.0, 0.0, 0.01));
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    c.world.stats.level = 121;
+    let mouth = Place {
+        at: ac_world::landblock_origin(0x5C4C_0112) + Vec3::new(135.04, -120.0, -53.99),
+        cell: 0x5C4C_0112,
+    };
+    let exit = Place {
+        at: ac_world::landblock_origin(0x5C4F_0605) + Vec3::new(70.0, -73.04, 0.0),
+        cell: 0x5C4F_0605,
+    };
+    let step = Step::Npc {
+        npc: 27952,
+        name: "Guardian".into(),
+        item: None,
+        portal: None,
+        secs: 0.0,
+        first: Vec::new(),
+        mouth,
+        exit,
+    };
+    let trip = Trip {
+        steps: vec![step, Step::Walk(exit)],
+        seconds: 60.0,
+    };
+    let goal = within_reach(exit);
+    crate::testkit::set_out_on(&mut c, trip, goal);
+    c.flown_to_a_hop(goal);
+    let me = c.my_position().unwrap();
+    let owner = c.travel.owner.expect("the journey's owner");
+    let to = Goal::At {
+        place: mouth,
+        within: 1.5,
+    };
+    c.refuse(owner, to, me, mouth.at, "no way there: Planner(Apart)");
+    c.refuse_step("no way there: Planner(Apart)");
+    assert!(c.is_journey_flown(), "the step was not flown");
+    assert!(c.refusals.is_empty(), "the walk's refusal still stands");
+    assert!(c.travel.trip.is_some(), "the journey refused");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_eye_flown_up_to_is_used_in_the_air_once_stopped() {
+    // Hizk Ri's four Eyes, some up the walls: flown into reach, the body landed first and dropped
+    // out of reach; then, flying, each use went out the frame the walk arrived, ahead of the
+    // position that stopped it, and the server did nothing. Stopped and used flying, by hand,
+    // each took.
+    let mut c = crate::testkit::standing_at(0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
+    c.world.player_guid = Some(crate::testkit::ME);
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    let me = c.my_position().unwrap();
+    let spot = me + Vec3::new(1.0, 0.0, 0.0);
+    let mut eye = crate::testkit::creature(0x7000_0001, "Eye of the Watcher");
+    eye.weenie_class_id = 27941;
+    eye.use_radius = Some(1.0);
+    eye.position = crate::testkit::placed(0xA9B4_0019, spot);
+    c.world.objects.insert(eye.guid, eye);
+    let mut device = crate::testkit::creature(0x7000_0003, "Strange Device");
+    device.weenie_class_id = 27936;
+    device.position = crate::testkit::placed(0xA9B4_0019, me + Vec3::new(0.0, 10.0, 0.0));
+    c.world.objects.insert(device.guid, device);
+    let step = Step::Npc {
+        npc: 27936,
+        name: "Strange Device".into(),
+        item: None,
+        portal: None,
+        secs: 0.0,
+        first: vec![(27941, c.place_at(spot))],
+        mouth: c.place_at(me + Vec3::new(0.0, 10.0, 0.0)),
+        exit: c.place_at(me),
+    };
+    assert!(c.set_noclip(true), "flying");
+    // Just moved: the server has the body where it last reported, so the use waits a frame.
+    let t0 = Instant::now();
+    let goal = c.travel_npc_wait(&step, t0);
+    assert!(matches!(goal, Some(Goal::At { .. })), "{goal:?}");
+    assert!(c.travel.state.firsts_used.is_empty(), "used while moving");
+    // A still frame, its stop reported: used, flying.
+    let t1 = t0 + Duration::from_millis(50);
+    c.tick_player(crate::player::Input::default(), 0.05, t1);
+    let _ = c.travel_npc_wait(&step, t1);
+    assert_eq!(c.travel.state.firsts_used, [27941], "not used");
+    assert!(c.noclip(), "landed to use it");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn liazk_itzis_halls_are_planned_on_through_a_strange_device_and_its_eyes() {
+    // Blargerton (level 121), in Hizk Ri's crypt, passed over receivedliazkarmor: "no journey
+    // reaches any place Burun Ruuk Adherent Overseer is found". The devices into the Halls (0x6246)
+    // ask TempleLiazkA-C on the fellowship, which each Eye's use stamps whatever it holds.
+    let goal = Place {
+        at: ac_world::landblock_origin(0x6246_0102) + Vec3::new(70.0, -330.0, 0.0),
+        cell: 0x6246_0102,
+    };
+    let mut c =
+        crate::testkit::standing_in_the_field(121, 0x5C4C_03A8, Vec3::new(150.0, -0.56, 0.005));
+    // Out of the crypt by /lifestone: Blargerton's recalls stand in for the cast ones.
+    let holtburg = ac_world::landmarks::nearest_lifestone(Vec2::new(32532.0, 34567.0))
+        .expect("Holtburg's lifestone");
+    c.world.stats.set_recall_position(
+        ac_world::recalls::position_type::SANCTUARY,
+        ac_world::object::Position::new_flat(
+            holtburg.cell,
+            holtburg.at - ac_world::landblock_origin(holtburg.cell),
+        ),
+    );
+    let trip = c
+        .plan_trip(goal, false)
+        .ok()
+        .flatten()
+        .expect("no trip on to the Overseer");
+    let npcs: Vec<(u32, Vec<u32>)> = trip
+        .steps
+        .iter()
+        .filter_map(|s| match s {
+            Step::Npc { npc, first, .. } => Some((*npc, first.iter().map(|f| f.0).collect())),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        npcs.iter()
+            .any(|(n, f)| (27170..=27173).contains(n) && f == &[27157, 27158, 27159]),
+        "{npcs:?}"
+    );
+}
+
+#[test]
+fn a_way_asking_a_fellowship_quest_is_open_once_the_fellowship_holds_it() {
+    // The Defender of Liazk Itzi's Crypt sends a fellowship that beat a Halls boss into the
+    // crypt (fellow:liazkbeaten): only the character's own flags were read, so it never was.
+    let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 121);
+    let defenders = |c: &Client| {
+        let ways = c.standing_ways();
+        ways.npcs.iter().filter(|w| w.npc == 27169).count()
+    };
+    c.world.fellowship = Some(ac_world::Fellowship {
+        name: "acreborn".into(),
+        leader: crate::testkit::ME,
+        ..Default::default()
+    });
+    assert_eq!(defenders(&c), 0, "no boss beaten, no sending");
+    c.autoplay.growth.fellow_earned = vec!["liazkbeaten".into()];
+    assert_eq!(defenders(&c), 4, "each of the four Defenders sends him in");
 }

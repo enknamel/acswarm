@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use ac_world::quest_chain::ROTATE_SECS;
 use ac_world::quests::SpawnRate;
@@ -18,6 +19,8 @@ pub(crate) const CAST_SECS: f32 = 2.5;
 pub(crate) const KILL_WALK_SECS: f32 = 8.0;
 /// A kill with no offline estimate, a swing's or a shot's: Blargerton's telemetry, 14 s a kill.
 pub(crate) const KILL_SECS: f32 = 14.0;
+/// Seconds kept kill seconds stand at most: the mana and stamina they were worked out at drift.
+pub(crate) const KILLS_KEPT_FOR: Duration = Duration::from_secs(30);
 
 /// How soon one ground gives the item, in seconds there.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -165,9 +168,41 @@ pub(crate) struct Killing<'a> {
     wands: Vec<Wand>,
     survived: u32,
     seen: RefCell<HashMap<u32, Option<f32>>>,
+    from: KilledFrom,
+    /// When `seen` was begun: the board it came from, when kept ([`Client::killing_kept`]).
+    since: Option<Instant>,
+    _skills: crate::autoplay::SkillsHeld<'a>,
+}
+
+/// What kill seconds turn on, but for the mana and stamina of the moment: kept ones stand while
+/// it does. The spells ready are left out but for whether there are any, as they come and go with mana.
+#[derive(PartialEq)]
+struct KilledFrom {
+    spells: Vec<u32>,
+    wands: Vec<(u32, bool)>,
+    survived: u32,
+    /// Creature, Item, Life, War and Void Magic, then Mana Conversion.
+    skills: [u32; 6],
+    any_ready: bool,
+}
+
+/// Kill seconds kept from one board to the next ([`Killing::keep`]).
+pub(crate) struct Kept {
+    from: KilledFrom,
+    since: Instant,
+    seen: HashMap<u32, Option<f32>>,
 }
 
 impl Killing<'_> {
+    /// The seconds worked out, to stand for the next board (`Client::killing_kept`).
+    pub(crate) fn keep(self, now: Instant) -> Kept {
+        Kept {
+            from: self.from,
+            since: self.since.unwrap_or(now),
+            seen: self.seen.into_inner(),
+        }
+    }
+
     /// Seconds a kill of creature `wcid` takes, the walk to the next counted.
     pub(crate) fn secs(&self, wcid: u32) -> Option<f32> {
         if let Some(s) = self.seen.borrow().get(&wcid) {
@@ -202,6 +237,7 @@ impl Client {
     /// What a kill of each creature costs this character as it stands: its spells ready and wands,
     /// as `best_ground` weighs a ground (a melee character's kills are [`KILL_SECS`] each).
     pub(crate) fn killing(&self) -> Killing<'_> {
+        let skills = self.hold_skills();
         let fight = crate::autoplay::Fight {
             pick_weapon: false,
             ..self.autoplay.config.fight.clone()
@@ -212,13 +248,38 @@ impl Client {
             let ready = self.ready_spells(&fight).into_iter();
             ready.map(|(id, _)| id).collect()
         };
+        let wands = self.wands_to_hand(&fight);
+        let survived = self.proven_tier() + 1;
+        let from = KilledFrom {
+            spells: self.world.stats.spells.clone(),
+            wands: wands.iter().map(|w| (w.guid, w.held)).collect(),
+            survived,
+            skills: [31, 32, 33, 34, 43, 16].map(|id| self.skill_now(id)),
+            any_ready: !ready.is_empty(),
+        };
         Killing {
             client: self,
-            wands: self.wands_to_hand(&fight),
+            wands,
             ready,
-            survived: self.proven_tier() + 1,
+            survived,
             seen: RefCell::new(HashMap::new()),
+            from,
+            since: None,
+            _skills: skills,
         }
+    }
+
+    /// [`Self::killing`], with `kept`'s seconds standing while they were worked out from the same
+    /// and not [`KILLS_KEPT_FOR`] ago.
+    pub(crate) fn killing_kept(&self, kept: Option<Kept>, now: Instant) -> Killing<'_> {
+        let mut killing = self.killing();
+        killing.since = Some(now);
+        let fresh = |k: &Kept| now.saturating_duration_since(k.since) < KILLS_KEPT_FOR;
+        if let Some(k) = kept.filter(|k| k.from == killing.from && fresh(k)) {
+            killing.seen = RefCell::new(k.seen);
+            killing.since = Some(k.since);
+        }
+        killing
     }
 }
 
@@ -313,5 +374,32 @@ mod tests {
         let a = ground_pace(&[camped], ROTATE_SECS).unwrap().soonest();
         let b = ground_pace(&[rotated], ROTATE_SECS).unwrap().soonest();
         assert_eq!(p.soonest(), a.min(b), "{p:?}");
+    }
+
+    #[test]
+    fn kill_seconds_stand_from_board_to_board_till_what_they_turn_on_changes_or_they_age() {
+        let mut c = crate::testkit::offline_client();
+        let now = Instant::now();
+        let first = c.killing_kept(None, now);
+        let secs = first.secs(7102);
+        let kept = first.keep(now);
+        let later = now + Duration::from_secs(2);
+        let again = c.killing_kept(Some(kept), later);
+        assert_eq!(
+            again.seen.borrow().get(&7102),
+            Some(&secs),
+            "kept for the next board"
+        );
+        let kept = again.keep(later);
+        let aged = now + KILLS_KEPT_FOR;
+        let old = c.killing_kept(Some(kept), aged);
+        assert!(old.seen.borrow().is_empty(), "worked out afresh once aged");
+        let kept = old.keep(aged);
+        c.world.stats.spells.push(27);
+        let learned = c.killing_kept(Some(kept), aged);
+        assert!(
+            learned.seen.borrow().is_empty(),
+            "worked out afresh with a spell learned"
+        );
     }
 }

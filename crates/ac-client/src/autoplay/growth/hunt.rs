@@ -7,8 +7,10 @@ use super::road::{on_the_way, OnTheWay, RETRY_AFTER, WALK_ON_EVERY};
 use super::{about, Growth};
 use crate::autoplay::{Doing, CORPSE_LIFE};
 use crate::did::Did;
+use crate::trip_planner::{TripAsk, Working};
 use crate::Client;
 use ac_world::object_desc_flags;
+use ac_world::trip::Trip;
 use ac_world::Place;
 
 /// Standing this close to a ground's middle counts as being there.
@@ -232,7 +234,10 @@ impl Client {
             // Another row's journey elsewhere is no walk to the ground: this one is walked on.
             // A recall still going up carries the body off whatever became of the journey.
             let hopping = self.autoplay.is_hopping(now);
-            let broken_off = self.journey_broken_off() || self.traveling() || hopping;
+            // A plan still out is no ground out of reach: asked again each tick, so its answer,
+            // in between ticks, is taken at once (a_ground_whose_plan_comes_in_between_ticks_is_walked_to).
+            let planning = self.is_planning_journey(ground);
+            let broken_off = self.journey_broken_off() || self.traveling() || hopping || planning;
             // A pursued creature's room in a dungeon is reached at the room, not the way in; a
             // journey there that ended in its dungeon is there, wherever explore has walked since.
             let spawn_room = self.pursued_place(lb).filter(|p| p.is_indoors());
@@ -257,7 +262,7 @@ impl Client {
                 .growth
                 .bound_walked_on
                 .is_some_and(|t| now.duration_since(t) < WALK_ON_EVERY);
-            match on_the_way(there, broken_off, busy || hopping, lately) {
+            match on_the_way(there, broken_off, busy || hopping, lately && !planning) {
                 OnTheWay::Wait => return true,
                 OnTheWay::WalkOn => {
                     if self.grow_travel(place, self.ground_reach(lb)) {
@@ -520,7 +525,13 @@ impl Client {
         if self.autoplay.config.fight.area.is_some() {
             return false;
         }
-        let Some((g, earn)) = self.best_ground(level as u32, &skip, now) else {
+        let Ok(best) = self.best_ground(level as u32, &skip, now) else {
+            // Stood still meanwhile: the journeys are planned off the frame (`trip_planner`).
+            let why = "working out a way to a hunting ground";
+            self.autoplay.say(Doing::Traveling, why);
+            return true;
+        };
+        let Some((g, earn)) = best else {
             let tier = self.proven_tier() + 1;
             self.autoplay.note(
                 format!("no hunting ground it can kill in, up to loot tier {tier}"),
@@ -586,10 +597,7 @@ impl Client {
         level: u32,
         skip: &[u32],
         now: Instant,
-    ) -> Option<(
-        &'static ac_world::hunting::Ground,
-        Option<&'static ac_world::unlocks::Unlock>,
-    )> {
+    ) -> Result<Option<GroundWay>, Working> {
         let to_next = self
             .assets
             .xp_table()
@@ -634,8 +642,9 @@ impl Client {
             |g: &ac_world::hunting::Ground| worths.get(&g.landblock).copied().unwrap_or(0.0);
         let ranked = ac_world::hunting::ranked_with(level, skip, worth);
         self.autoplay.growth.unlock_tried.expire(now, UNLOCK_RETRY);
-        ranked.into_iter().take(CANDIDATES).find_map(|g| {
-            let way = self.journey_way(g.place());
+        // In rank order: a better ground still planned is waited for, not passed for a worse one.
+        for g in ranked.into_iter().take(CANDIDATES) {
+            let way = self.journey_way(g.place())?;
             let bonus = ground_bonus(&pay, g);
             tracing::debug!(
                 "ground: {} {:#06x} worth {:.0} (quests {bonus:.0} XP a kill), journey {:?} s",
@@ -644,20 +653,20 @@ impl Client {
                 worth(g),
                 way.map(|w| w.0)
             );
-            way.map(|(_, earn)| (g, earn))
-        })
+            if let Some((_, earn)) = way {
+                return Ok(Some((g, earn)));
+            }
+        }
+        Ok(None)
     }
 
     /// How a journey from here to `goal` would go, planned as `set_off` plans it but not set off
     /// on: its seconds, and the unlock to earn first when the only way runs through a portal
     /// behind a flag that a Warden gives at this level (`ac_world::unlocks`).
-    fn journey_way(
-        &mut self,
-        goal: Place,
-    ) -> Option<(f32, Option<&'static ac_world::unlocks::Unlock>)> {
+    fn journey_way(&mut self, goal: Place) -> Result<Option<JourneyWay>, Working> {
         let held = self.travel.quests_done.clone();
-        if let Some(t) = self.journey_plan(goal, &held) {
-            return Some((t.seconds, None));
+        if let Some(t) = self.journey_plan(goal, &held)? {
+            return Ok(Some((t.seconds, None)));
         }
         let level = self.world.stats.level.max(0) as u32;
         let tried = &self.autoplay.growth.unlock_tried;
@@ -667,13 +676,15 @@ impl Client {
                 .filter(|u| tried.since(&u.flag).is_none())
                 .collect();
         if earn.is_empty() {
-            return None;
+            return Ok(None);
         }
         let with: Vec<String> = held
             .into_iter()
             .chain(earn.iter().map(|u| u.flag.clone()))
             .collect();
-        let t = self.journey_plan(goal, &with)?;
+        let Some(t) = self.journey_plan(goal, &with)? else {
+            return Ok(None);
+        };
         // The first portal on the way whose flag is not held; a second one is earned on the next pick.
         let u = t.steps.iter().find_map(|s| match s {
             ac_world::trip::Step::Portal { mouth, .. } => {
@@ -686,8 +697,8 @@ impl Client {
                     })
             }
             _ => None,
-        })?;
-        Some((t.seconds, Some(u)))
+        });
+        Ok(u.map(|u| (t.seconds, Some(u))))
     }
 
     /// A journey from here to `goal` with the quest flags `quests`, planned but not set off on.
@@ -695,7 +706,7 @@ impl Client {
         &mut self,
         goal: Place,
         quests: &[String],
-    ) -> Option<ac_world::trip::Trip> {
+    ) -> Result<Option<Trip>, Working> {
         self.journey_plan_with(goal, quests, None)
     }
 
@@ -705,7 +716,7 @@ impl Client {
         goal: Place,
         quests: &[String],
         flag_seconds: Option<f32>,
-    ) -> Option<ac_world::trip::Trip> {
+    ) -> Result<Option<Trip>, Working> {
         self.tell_building_cells();
         let underground = self.underground();
         let goal = self.planning_place(goal);
@@ -720,8 +731,10 @@ impl Client {
         quests: &[String],
         flag_seconds: Option<f32>,
         underground: bool,
-    ) -> Option<ac_world::trip::Trip> {
-        let pl = self.player.as_ref()?;
+    ) -> Result<Option<Trip>, Working> {
+        let Some(pl) = self.player.as_ref() else {
+            return Ok(None);
+        };
         let (me, cell) = (pl.world_position(), pl.cell);
         let prefs = ac_world::trip::Prefs {
             flag_seconds,
@@ -746,32 +759,33 @@ impl Client {
             ways.portals
                 .extend(shut.map(|e| e.way.clone()).collect::<Vec<_>>());
         }
-        let plan = |p| {
-            ac_world::trip::plan_with_ways(
-                from,
-                goal,
-                level,
-                quests,
-                &[],
-                &[],
-                &recalls,
-                &gems,
-                p,
-                &ways,
-            )
-        };
         let far = ac_world::trip::Prefs {
             walk_reach: far.walk_reach,
             portal_reach: far.portal_reach,
             ..prefs
         };
         // No way on foot: a body that may fly flies it (`travel::flown`), over any cliff.
-        let flies = self.movement_rules.limits().noclip;
-        plan(prefs)
-            .or_else(|| plan(far))
-            .or_else(|| flies.then(|| plan(far.flown())).flatten())
+        let mut tried = vec![prefs, far];
+        if self.movement_rules.limits().noclip {
+            tried.push(far.flown());
+        }
+        let ask = TripAsk {
+            recalls: &recalls,
+            gems: &gems,
+            ways: &ways,
+            ..TripAsk::bare(from, goal, level, quests, &tried)
+        };
+        self.trip_planner.ask(&ask)
     }
 }
+
+/// A journey's seconds and the unlock to earn first ([`Client::journey_way`]).
+type JourneyWay = (f32, Option<&'static ac_world::unlocks::Unlock>);
+/// A ground and the unlock to earn on the way ([`Client::best_ground`]).
+type GroundWay = (
+    &'static ac_world::hunting::Ground,
+    Option<&'static ac_world::unlocks::Unlock>,
+);
 
 /// Where a journey to the ground of `lb` (its spawns' middle at `at`) ends (`Ground::place`).
 pub(super) fn ground_place(lb: u32, at: Vec2) -> Place {

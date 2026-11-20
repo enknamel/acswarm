@@ -11,7 +11,9 @@
 #
 # One row per cell and creature (weenie class): outdoors the cell is the
 # outdoor cell the generators stand in, indoors the dungeon room. x/y/z are
-# the average position of those generators, local to the landblock, and
+# the average position of those generators, local to the landblock, or of the
+# entry's own spot when it names one (where_Create Specific with a cell:
+# GeneratorProfile.cs:320-324; the Liazk Itzi bosses' three rooms each), and
 # count is how many generator entries spawn that creature there. Two kinds
 # can share a name (the Catacombs of Ithaenc's key-carrying Putrid Moarsman,
 # 8866, and its thirteen others, 4248), so the class is kept beside it.
@@ -26,21 +28,24 @@
 # Usage: reference/scripts/data/spawns.sh > crates/ac-world/data/spawns.csv.gz
 set -e
 
-SQL='set session max_execution_time=20000; with recursive spawn(inst, wcid, depth) as (
-  select li.guid, li.weenie_Class_Id, 0 from landblock_instance li
+SQL='set session max_execution_time=20000; with recursive spawn(inst, wcid, depth, cell, x, y, z) as (
+  select li.guid, li.weenie_Class_Id, 0, li.obj_Cell_Id, li.origin_X, li.origin_Y, li.origin_Z
+  from landblock_instance li
   union all
-  select s.inst, g.weenie_Class_Id, s.depth + 1 from spawn s
-  join weenie_properties_generator g on g.object_Id = s.wcid
+  select s.inst, g.weenie_Class_Id, s.depth + 1,
+    if(spot, g.obj_Cell_Id, s.cell), if(spot, g.origin_X, s.x),
+    if(spot, g.origin_Y, s.y), if(spot, g.origin_Z, s.z)
+  from spawn s
+  join (select *, (where_Create & 4) <> 0 and coalesce(obj_Cell_Id, 0) > 0 spot
+    from weenie_properties_generator) g on g.object_Id = s.wcid
   where s.depth < 4
     -- an entry put in a container, a hand or a shop (where_Create Contain, Wield, Shop:
     -- RegenLocationType.cs:12-16) puts nothing in the world, as the guardians a chest holds
     and (g.where_Create & 56) = 0
 ),
 mon as (
-  select distinct s.inst, s.wcid, li.obj_Cell_Id cell,
-    li.origin_X x, li.origin_Y y, li.origin_Z z, nm.value nm, coalesce(lv.value, 0) lv
+  select distinct s.inst, s.wcid, s.cell, s.x, s.y, s.z, nm.value nm, coalesce(lv.value, 0) lv
   from spawn s
-  join landblock_instance li on li.guid = s.inst
   join weenie c on c.class_Id = s.wcid and c.type = 10
   left join weenie_properties_int lv on lv.object_Id = c.class_Id and lv.type = 25
   join weenie_properties_string nm on nm.object_Id = c.class_Id and nm.type = 1

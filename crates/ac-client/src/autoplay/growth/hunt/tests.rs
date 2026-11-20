@@ -618,7 +618,11 @@ fn a_better_ground_further_off_is_chosen() {
     );
     // Tusker Guards killed: tier 4 survived, so the Tusker dungeons are in reach.
     c.autoplay.growth.proven_tier = 4;
-    let (best, _) = c.best_ground(37, &[], Instant::now()).expect("a ground");
+    let (best, _) = c
+        .best_ground(37, &[], Instant::now())
+        .ok()
+        .flatten()
+        .expect("a ground");
     println!("chose {} {:#06x}", best.name, best.landblock);
     assert_ne!(best.landblock, 0x0286, "the nearer Hea dungeon");
     let hea = ac_world::hunting::at(0x0286).expect("the Hea dungeon");
@@ -635,7 +639,11 @@ fn a_character_beside_a_warden_takes_no_flag_its_ground_does_not_need() {
     let cfg = Growth::default();
     let now = Instant::now();
     c.autoplay.growth.quiet_since = Some(now - std::time::Duration::from_secs(1));
-    let (g, earn) = c.best_ground(20, &[], now).expect("a ground");
+    let (g, earn) = c
+        .best_ground(20, &[], now)
+        .ok()
+        .flatten()
+        .expect("a ground");
     assert!(earn.is_none(), "{} asks for {earn:?}", g.name);
     assert!(c.grow_hunt(now, &cfg));
     assert!(c.visiting().is_none(), "{}", c.autoplay.status);
@@ -654,7 +662,11 @@ fn a_kill_task_taken_up_sends_the_character_to_hunt_its_creature() {
     let shreth = "killtaskbloodshreth";
     let mut c =
         crate::testkit::standing_in_the_field(15, 0xA9B4_0019, glam::Vec3::new(83.3, 14.04, 94.0));
-    let (plain, _) = c.best_ground(15, &[], Instant::now()).expect("a ground");
+    let (plain, _) = c
+        .best_ground(15, &[], Instant::now())
+        .ok()
+        .flatten()
+        .expect("a ground");
     let mut off: Vec<String> = ac_world::quests::all()
         .iter()
         .map(|r| r.id.to_string())
@@ -668,7 +680,11 @@ fn a_kill_task_taken_up_sends_the_character_to_hunt_its_creature() {
     };
     c.quest_log.note_kills(shreth, 0);
     c.refresh_quests(Instant::now());
-    let (drawn, _) = c.best_ground(15, &[], Instant::now()).expect("a ground");
+    let (drawn, _) = c
+        .best_ground(15, &[], Instant::now())
+        .ok()
+        .flatten()
+        .expect("a ground");
     let want = ac_world::quests::Want::Kill(shreth.into());
     let spawns_shreth = ac_world::quests::sources_of(&want)
         .any(|s| s.landblocks.iter().any(|&(lb, _)| lb == drawn.landblock));
@@ -708,10 +724,18 @@ fn the_banderling_blade_is_walked_into_through_a_cave_with_no_warden_flag() {
     let mut c =
         crate::testkit::standing_in_the_field(45, 0xA9B4_0019, glam::Vec3::new(84.0, 7.1, 94.0));
     let g = ac_world::hunting::at(0x018B).expect("the Banderling Blade ground");
-    let (_, earn) = c.journey_way(g.place()).expect("a way there");
+    let (_, earn) = c
+        .journey_way(g.place())
+        .ok()
+        .flatten()
+        .expect("a way there");
     assert!(earn.is_none(), "{earn:?} asked for");
     let held = c.travel.quests_done.clone();
-    let trip = c.journey_plan(g.place(), &held).expect("a trip");
+    let trip = c
+        .journey_plan(g.place(), &held)
+        .ok()
+        .flatten()
+        .expect("a trip");
     assert!(
         trip.steps
             .iter()
@@ -801,7 +825,7 @@ fn a_level_40_whose_ground_needs_no_flag_visits_no_warden() {
     let cfg = Growth::default();
     let t0 = Instant::now();
     c.autoplay.growth.quiet_since = Some(t0 - Duration::from_secs(1));
-    let (g, earn) = c.best_ground(40, &[], t0).expect("a ground");
+    let (g, earn) = c.best_ground(40, &[], t0).ok().flatten().expect("a ground");
     assert!(earn.is_none(), "{} asks for {earn:?}", g.name);
     assert!(c.grow_hunt(t0, &cfg), "stood about in town");
     assert_eq!(c.visiting(), None, "off to a Warden for {}", g.name);
@@ -908,7 +932,11 @@ fn a_mage_hunts_where_it_kills_fastest() {
     }
     c.world.stats.level = 50;
     c.autoplay.growth.proven_tier = 4;
-    let (best, _) = c.best_ground(50, &[], now).expect("a ground");
+    let (best, _) = c
+        .best_ground(50, &[], now)
+        .ok()
+        .flatten()
+        .expect("a ground");
     println!(
         "chose {} {:#06x}, tier {:?}",
         best.name,
@@ -1259,4 +1287,105 @@ fn a_walk_to_a_ground_held_for_a_buff_is_no_ground_out_of_reach() {
     assert!(c.grow_hunt(now, &cfg), "gave the ground up while buffing");
     assert!(c.autoplay.growth.bound.is_some());
     assert!(c.autoplay.growth.skip.is_empty(), "the ground was skipped");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_ground_whose_plan_comes_in_between_ticks_is_walked_to() {
+    // Blargerton in Hizk Ri's sewer: the plan to Jrvik's ground came in off the frame between two
+    // ticks, the next look found no journey, none broken off and none planning, and struck the
+    // ground off as out of reach; every ground went so, and the quest went back for the Philter.
+    let mut c = standing_at(0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    c.autoplay.config.enabled = true;
+    c.trip_planner.plan_in_place(false);
+    let cfg = Growth::default();
+    let me = c.player.as_ref().unwrap().world_position();
+    let at = Vec2::new(me.x + 250.0, me.y);
+    let lb = (((at.x / 192.0) as u32) << 8) | (at.y / 192.0) as u32;
+    assert!(c.grow_travel(ground_place(lb, at), c.ground_reach(lb)));
+    assert!(!c.traveling(), "planned on the frame");
+    c.autoplay.growth.bound = Some((lb, at, "Jrvik".into()));
+    // The answer in, taken off the line by the frame's tick before the hunt looks again.
+    let asked = Instant::now();
+    while c.trip_planner.routing(Instant::now()).is_some() {
+        assert!(asked.elapsed() < Duration::from_secs(30), "no plan came");
+        std::thread::sleep(Duration::from_millis(5));
+        c.trip_planner.tick();
+    }
+    assert!(c.grow_hunt(Instant::now(), &cfg), "gave the ground up");
+    assert!(
+        c.autoplay.growth.skip.is_empty(),
+        "the ground was struck off"
+    );
+    assert!(c.traveling(), "the plan in was not taken");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_boss_absent_from_its_room_is_looked_for_in_its_others_under_blows() {
+    // Blargerton stood in the Liazk Itzi Overseer's first room fighting Adherents for minutes; the
+    // Overseer spawns in one of three rooms, as do the three other bosses whose kill counts.
+    let room = glam::Vec3::new(72.1, -328.2, -24.0);
+    let mut c = crate::testkit::standing_in_the_field(121, 0x6246_0102, room);
+    c.autoplay.config.enabled = true;
+    let me = c.my_position().unwrap();
+    pursuing_the_jaw(
+        &mut c,
+        0x6246,
+        Place {
+            at: me,
+            cell: 0x6246_0102,
+        },
+    );
+    c.autoplay.growth.pursuit_sought = vec![27131, 27132, 27133, 27134];
+    let rooms: Vec<Place> = ac_world::spawns::in_block(0x6246_0000)
+        .iter()
+        .filter(|s| c.autoplay.growth.pursuit_sought.contains(&s.wcid))
+        .map(|s| Place {
+            at: s.at,
+            cell: s.cell,
+        })
+        .collect();
+    let others = |at: glam::Vec3| {
+        rooms
+            .iter()
+            .filter(|r| r.cell != 0x6246_0102)
+            .map(|r| r.at.distance(at))
+            .fold(f32::MAX, f32::min)
+    };
+    let start = others(me);
+    let dt = 0.05;
+    let t0 = Instant::now();
+    let mut fought = 0;
+    let mut nearest = start;
+    for frame in 0..120 * 20 {
+        let now = t0 + Duration::from_secs_f32(frame as f32 * dt);
+        // An Adherent at his heels, hitting him, all the way.
+        let pl = c.player.as_ref().unwrap();
+        let (cell, at) = (pl.cell, pl.world_position());
+        let mut adherent = crate::testkit::creature(0x8000_0002, "Burun Ruuk Adherent");
+        adherent.weenie_class_id = 27130;
+        adherent.object_desc_flags = ac_world::object_desc_flags::ATTACKABLE;
+        adherent.position = Some(ac_world::object::Position::new_flat(
+            cell,
+            at + glam::Vec3::new(2.0, 0.0, 0.0) - ac_world::landblock_origin(cell),
+        ));
+        c.world.objects.insert(adherent.guid, adherent);
+        crate::testkit::appraised_as(&mut c, 0x8000_0002, Some(110), 900);
+        c.autoplay.attacked_by("Burun Ruuk Adherent", now);
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt, now);
+        if c.autoplay.step == Some("fight") {
+            fought += 1;
+        }
+        nearest = nearest.min(others(c.my_position().unwrap()));
+    }
+    // Unfixed he fought it 22 s, till "no damage in a while" let go one that never dies; in the
+    // Halls each dies and the next comes.
+    assert_eq!(fought, 0, "stood fighting an Adherent with rooms left");
+    assert!(
+        nearest < 8.0,
+        "no other room reached: {start:.0} m -> {nearest:.0} m, {}",
+        c.autoplay.status
+    );
 }

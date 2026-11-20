@@ -13,6 +13,7 @@ use super::pace::{Missed, Pace, MISSED_FOR};
 use super::{PursuitStep, HUNT_GROUNDS};
 use crate::autoplay::fight::melee::GIVE_UP_FOR;
 use crate::autoplay::Doing;
+use crate::trip_planner::Working;
 use crate::Client;
 
 /// How long a ground with no spawn spot known is looked over from its place: a generator's
@@ -238,14 +239,24 @@ impl Client {
             self.leave_ground(here, now);
             return None;
         }
+        let stayed = self.autoplay.growth.staying.filter(|(lb, _)| *lb == here);
+        let waiting = stayed.is_some_and(|(_, until)| now < until);
+        // The others' journeys, planned off the frame, are in before anything here is marked.
+        let mut move_secs = f32::INFINITY;
+        if !waiting && self.pursued_pace(here).is_some() {
+            let Ok(secs) = self.move_secs(here, now) else {
+                return Some(self.work_out_way(title, creature));
+            };
+            move_secs = secs;
+        }
         let st = &mut self.autoplay.growth;
-        let choice = match st.staying.filter(|(lb, _)| *lb == here) {
-            Some((_, until)) if now < until => Absent::Stay,
+        let choice = match stayed {
+            Some(_) if waiting => Absent::Stay,
             // Waited out with nothing come: camping it counts as never coming a while.
             Some(_) => {
                 st.missed_stay.expire(now, MISSED_FOR);
                 st.missed_stay.mark(here, now);
-                self.choose_when_absent(here, place, now)
+                self.choose_when_absent(here, place, move_secs, now)
             }
             // Absent again on coming back: its load counts as none a while.
             None => {
@@ -253,7 +264,7 @@ impl Client {
                     st.missed_back.expire(now, MISSED_FOR);
                     st.missed_back.mark(here, now);
                 }
-                self.choose_when_absent(here, place, now)
+                self.choose_when_absent(here, place, move_secs, now)
             }
         };
         match choice {
@@ -286,9 +297,15 @@ impl Client {
     }
 
     /// The soonest way to the item from the pursued ground `here` (at `place`) with its creature
-    /// absent: waiting, its unload waited out of reach, or the best of the nearest few others
-    /// by journey ([`super::pace::Ground::swept_secs`]). A wait is held a while.
-    fn choose_when_absent(&mut self, here: u32, place: Place, now: Instant) -> Absent {
+    /// absent: waiting, its unload waited out of reach, or the best of the nearest few others,
+    /// `move_secs` ([`Self::move_secs`]). A wait is held a while.
+    fn choose_when_absent(
+        &mut self,
+        here: u32,
+        place: Place,
+        move_secs: f32,
+        now: Instant,
+    ) -> Absent {
         let st = &mut self.autoplay.growth;
         st.found_empty.expire(now, MISSED_FOR);
         st.found_empty.mark(here, now);
@@ -297,32 +314,6 @@ impl Client {
             self.autoplay.growth.staying = Some((here, now + STAY_MOST));
             return Absent::Stay;
         };
-        let me = self.my_position().map(|m| m.truncate());
-        let swept = &self.autoplay.growth.swept;
-        let mut others: Vec<(u32, Place)> = self
-            .autoplay
-            .growth
-            .pursuit_grounds
-            .iter()
-            .filter(|(lb, _)| *lb != here && swept.since(lb).is_none())
-            .copied()
-            .collect();
-        others.sort_by(|a, b| {
-            let away = |p: &Place| me.map_or(0.0, |m| p.at.truncate().distance(m));
-            away(&a.1).total_cmp(&away(&b.1))
-        });
-        others.truncate(HUNT_GROUNDS);
-        let quests = self.travel.quests_done.clone();
-        let mut move_secs = f32::INFINITY;
-        for (lb, at) in others {
-            let Some(t) = self.journey_plan(at, &quests) else {
-                continue;
-            };
-            let missed = self.ground_missed(lb, now);
-            if let Some(g) = self.pursued_pace(lb) {
-                move_secs = move_secs.min(g.swept_secs(t.seconds, missed));
-            }
-        }
         let (stay, rotate) = (pace.camp, pace.rotate);
         let spot = if rotate < stay.min(move_secs) {
             self.out_of_reach(here, place)
@@ -344,6 +335,45 @@ impl Client {
                 Absent::Stay
             }
         }
+    }
+
+    /// The best of the nearest few pursued grounds other than `here` by journey and pace
+    /// ([`super::pace::Ground::swept_secs`]); [`Working`] while one's journey is planned.
+    fn move_secs(&mut self, here: u32, now: Instant) -> Result<f32, Working> {
+        let me = self.my_position().map(|m| m.truncate());
+        let swept = &self.autoplay.growth.swept;
+        let mut others: Vec<(u32, Place)> = self
+            .autoplay
+            .growth
+            .pursuit_grounds
+            .iter()
+            .filter(|(lb, _)| *lb != here && swept.since(lb).is_none())
+            .copied()
+            .collect();
+        others.sort_by(|a, b| {
+            let away = |p: &Place| me.map_or(0.0, |m| p.at.truncate().distance(m));
+            away(&a.1).total_cmp(&away(&b.1))
+        });
+        others.truncate(HUNT_GROUNDS);
+        let quests = self.travel.quests_done.clone();
+        let (mut move_secs, mut working) = (f32::INFINITY, false);
+        for (lb, at) in others {
+            let Ok(trip) = self.journey_plan(at, &quests) else {
+                working = true;
+                continue;
+            };
+            let Some(t) = trip else {
+                continue;
+            };
+            let missed = self.ground_missed(lb, now);
+            if let Some(g) = self.pursued_pace(lb) {
+                move_secs = move_secs.min(g.swept_secs(t.seconds, missed));
+            }
+        }
+        if working {
+            return Err(Working);
+        }
+        Ok(move_secs)
     }
 
     /// A spot out of reach of landblock `lb` (its ground at `place`), so it unloads: a dungeon's
@@ -476,9 +506,14 @@ impl Client {
         let near = it.distance(me) <= radius * 0.8;
         // Its journey over (arrived or refused, not put down for a fight) and it still out of
         // reach: given up as one with no way is, or a Done short of it is set off again each tick.
+        let goal = crate::Goal::At {
+            place: self.place_at(it),
+            within: radius * 0.5,
+        };
         let ended = self.autoplay.growth.chased == Some(guid)
             && !self.traveling()
             && !self.journey_broken_off()
+            && !self.is_planning_journey(goal)
             && !self.is_planning_held(now);
         if near || (!ended && self.grow_travel(self.place_at(it), radius * 0.5)) {
             self.autoplay.growth.looking = None;
@@ -581,6 +616,19 @@ impl Client {
             .into_iter()
             .filter(|r| !walked.contains(&r.cell))
             .min_by(|a, b| a.at.distance(me).total_cmp(&b.at.distance(me)))
+    }
+
+    /// Whether `lb`'s round of spawn spots is under way: a spot left to go to and no wait held
+    /// there. Mid-round the character is between spots, not stood waiting at one.
+    pub(crate) fn is_going_round(&self, lb: u32, now: Instant) -> bool {
+        let st = &self.autoplay.growth;
+        let held = st.staying.is_some_and(|(l, until)| l == lb && now < until);
+        let Some(me) = self.my_position().filter(|_| !held) else {
+            return false;
+        };
+        self.spawn_spots(lb).iter().any(|r| {
+            !st.spawns_walked.contains(&r.cell) && r.at.distance(me) > super::super::hunt::ROOM_HELD
+        })
     }
 
     /// Start the round of `lb`'s spawn spots again, the one stood at counted as gone round.

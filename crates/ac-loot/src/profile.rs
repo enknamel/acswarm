@@ -5,6 +5,8 @@
 //! One JSON file each ([`Profile::save`]); [`Library`] shares them live across characters.
 
 use crate::items::{ItemStats, NumKey, Op, Query, Term};
+use crate::text_match::contains_fold;
+pub use crate::text_match::{pattern_error, TextOp};
 use crate::weapons::Wielder;
 use ac_net::messages::Appraisal;
 use serde::{Deserialize, Serialize};
@@ -130,86 +132,13 @@ impl Mine {
     }
 }
 
-/// How a piece of text is matched.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum TextOp {
-    /// Contains it, ignoring case. What most rules want.
-    #[default]
-    Has,
-    /// Does not contain it: "armour, but not Covenant" without a lookahead.
-    HasNot,
-    /// Matches this regular expression.
-    Like,
-    /// Does not match it.
-    Unlike,
-}
-
-impl TextOp {
-    pub const ALL: [TextOp; 4] = [TextOp::Has, TextOp::HasNot, TextOp::Like, TextOp::Unlike];
-
-    pub fn word(self) -> &'static str {
-        match self {
-            TextOp::Has => "contains",
-            TextOp::HasNot => "does not contain",
-            TextOp::Like => "matches",
-            TextOp::Unlike => "does not match",
-        }
-    }
-
-    /// Whether it is a regular expression rather than a plain word.
-    pub fn is_regex(self) -> bool {
-        matches!(self, TextOp::Like | TextOp::Unlike)
-    }
-
-    /// Whether `text` answers this test against `pattern`.
-    /// A pattern that will not compile matches nothing: a rule with a typo takes no loot, not all.
-    pub fn holds(self, text: &str, pattern: &str) -> bool {
-        match self {
-            TextOp::Has => contains_fold(text, pattern),
-            TextOp::HasNot => !contains_fold(text, pattern),
-            TextOp::Like => regex_for(pattern).is_some_and(|r| r.is_match(text)),
-            TextOp::Unlike => !regex_for(pattern).is_some_and(|r| r.is_match(text)),
-        }
-    }
-}
-
-fn contains_fold(text: &str, needle: &str) -> bool {
-    let needle = needle.trim();
-    !needle.is_empty() && text.to_lowercase().contains(&needle.to_lowercase())
-}
-
-/// The compiled pattern, cached because rules are read on every item of every corpse.
-fn regex_for(pattern: &str) -> Option<regex::Regex> {
-    use std::sync::{Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<std::collections::HashMap<String, Option<regex::Regex>>>> =
-        OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
-    let mut cache = cache.lock().ok()?;
-    cache
-        .entry(pattern.to_string())
-        .or_insert_with(|| {
-            regex::RegexBuilder::new(pattern)
-                .case_insensitive(true)
-                .size_limit(1 << 20)
-                .build()
-                .map_err(|e| tracing::warn!("loot rule: {pattern:?} is not a pattern: {e}"))
-                .ok()
-        })
-        .clone()
-}
-
-/// Why a pattern will not compile, for the editor to say before the rule ever runs.
-pub fn pattern_error(pattern: &str) -> Option<String> {
-    regex::Regex::new(pattern).err().map(|e| e.to_string())
-}
-
 /// One condition of a rule.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Ask {
     /// About the item: every term the search language understands.
     Item(Term),
     /// A search line in the inventory window's language: `(ring or bracelet) not minors>0`.
-    /// Prefer the typed conditions an editor draws; this gives `or` and `not`, which a rule lacks.
+    /// Prefer the typed conditions an editor draws, with [`Ask::Not`] and [`Ask::Any`] for `not` and `or`.
     Search(String),
     /// About the character reading the profile.
     Me(Mine),
@@ -229,6 +158,10 @@ pub enum Ask {
     /// Wanted by an active quest: one switched on wants it and fewer are carried than it needs
     /// ([`Wielder::quest_wants`], filled from the client's quest board).
     Quest,
+    /// Holds when the condition inside does not: epic spells, `Not` a weapon.
+    Not(Box<Ask>),
+    /// Holds when any one of these does: a wand or an orb, as one condition. None holds empty.
+    Any(Vec<Ask>),
 }
 
 /// Which bag of an identify a property lives in. A mirror of
@@ -303,6 +236,8 @@ impl Ask {
     pub fn needs_id(&self) -> bool {
         let term = match self {
             Ask::Me(_) | Ask::Quest => return false,
+            Ask::Not(inner) => return inner.needs_id(),
+            Ask::Any(asks) => return asks.iter().any(Ask::needs_id),
             Ask::Prop { .. } | Ask::Text { .. } | Ask::Spell { .. } => return true,
             Ask::Search(line) => return Query::parse(line).needs_appraisal(),
             Ask::Item(t) => t,
@@ -339,6 +274,12 @@ impl Ask {
             ),
             Ask::Spell { op, value } => format!("a spell {} \"{value}\"", op.word()),
             Ask::Quest => "wanted by an active quest".to_string(),
+            Ask::Not(inner) => format!("not ({})", inner.tell()),
+            Ask::Any(asks) if asks.is_empty() => "any of nothing".to_string(),
+            Ask::Any(asks) => {
+                let each: Vec<String> = asks.iter().map(Ask::tell).collect();
+                format!("({})", each.join(" or "))
+            }
         }
     }
 }
@@ -353,7 +294,7 @@ pub fn needs_id(key: NumKey) -> bool {
 }
 
 /// One rule: a name, what to do, and conditions that must all hold.
-/// No "or" on purpose: two rules say it more plainly, and an editor can show a list but not a tree.
+/// An "or" is one condition ([`Ask::Any`]) and a "not" wraps one ([`Ask::Not`]): still a list.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Rule {
@@ -521,6 +462,8 @@ fn holds(
             TextOp::Unlike => !item.spells.iter().any(|s| TextOp::Like.holds(s, value)),
         },
         Ask::Quest => crate::quest_wants::wanted(&me.quest_wants, item.wcid, held),
+        Ask::Not(inner) => !holds(inner, item, id, me, name, held),
+        Ask::Any(asks) => asks.iter().any(|a| holds(a, item, id, me, name, held)),
     }
 }
 
@@ -2537,6 +2480,92 @@ mod tests {
             profile.judge_test(&plain(1004), &me, "Aldric", 0),
             Verdict::None
         );
+    }
+
+    #[test]
+    fn anything_with_epic_spells_that_is_not_a_weapon_keeps_the_jewel_and_leaves_the_sword() {
+        // The player's own example, as typed conditions: epics at least one, not a weapon.
+        let epics = Ask::Item(Term::Num(NumKey::Epics, Op::Ge, 1.0));
+        let weapon = Ask::Item(Term::Kind("weapon".into()));
+        let profile = Profile {
+            name: "test".into(),
+            rules: vec![rule(
+                "epics, not weapons",
+                LootAction::Keep,
+                vec![epics, Ask::Not(Box::new(weapon))],
+            )],
+            ..Default::default()
+        };
+        let mut profile = profile;
+        profile.looting.mana_junk = false;
+        let me = me(50, &[]);
+        let epic = |name: &str, kind: u32| ItemStats {
+            appraised: true,
+            spells: vec!["Epic Strength".into()],
+            ..item(name, kind, 500)
+        };
+        let keep = Verdict::Decided(LootAction::Keep, "epics, not weapons".into());
+        let ring = epic("Ring", item_type::JEWELRY);
+        assert_eq!(profile.judge_test(&ring, &me, "Aldric", 0), keep);
+        let sword = epic("Sword", item_type::MELEE_WEAPON);
+        assert_eq!(profile.judge_test(&sword, &me, "Aldric", 0), Verdict::None);
+        // A sword unappraised is out on its kind alone: the "not" needs no round trip.
+        let blade = item("Sword", item_type::MELEE_WEAPON, 500);
+        assert_eq!(profile.judge_test(&blade, &me, "Aldric", 0), Verdict::None);
+        let band = item("Ring", item_type::JEWELRY, 500);
+        assert_eq!(
+            profile.judge_test(&band, &me, "Aldric", 0),
+            Verdict::NeedsId("epics, not weapons".into())
+        );
+        assert_eq!(
+            profile.rules[0].tell(),
+            "epics is at least 1, not (is weapon)"
+        );
+    }
+
+    #[test]
+    fn any_of_holds_when_one_choice_does_and_saves_as_a_plain_list() {
+        let either = Ask::Any(vec![
+            Ask::Item(Term::Kind("caster".into())),
+            Ask::Item(Term::Word("orb".into())),
+        ]);
+        let profile = Profile {
+            name: "test".into(),
+            rules: vec![rule("casters", LootAction::Keep, vec![either.clone()])],
+            ..Default::default()
+        };
+        let mut profile = profile;
+        profile.looting.mana_junk = false;
+        let me = me(50, &[]);
+        let keep = Verdict::Decided(LootAction::Keep, "casters".into());
+        let wand = item("Wand", item_type::CASTER, 100);
+        assert_eq!(profile.judge_test(&wand, &me, "Aldric", 0), keep);
+        let orb = item("Glowing Orb", item_type::GEM, 100);
+        assert_eq!(profile.judge_test(&orb, &me, "Aldric", 0), keep);
+        let helm = item("Helm", item_type::ARMOR, 100);
+        assert_eq!(profile.judge_test(&helm, &me, "Aldric", 0), Verdict::None);
+        assert!(!Ask::Any(Vec::new()).needs_id());
+        let mut p = Profile {
+            rules: vec![rule("none", LootAction::Keep, vec![Ask::Any(Vec::new())])],
+            ..Default::default()
+        };
+        p.looting.mana_junk = false;
+        assert_eq!(
+            p.judge_test(&helm, &me, "Aldric", 0),
+            Verdict::None,
+            "any of nothing"
+        );
+
+        // Saved as tagged conditions beside the old ones, which still load as they were.
+        let saved = serde_json::to_string(&profile.rules[0].all).unwrap();
+        assert_eq!(
+            saved,
+            r#"[{"Any":[{"Item":{"Kind":"caster"}},{"Item":{"Word":"orb"}}]}]"#
+        );
+        let not = serde_json::to_string(&Ask::Not(Box::new(Ask::Quest))).unwrap();
+        assert_eq!(not, r#"{"Not":"Quest"}"#);
+        let back: Vec<Ask> = serde_json::from_str(&saved).unwrap();
+        assert_eq!(back, vec![either]);
     }
 
     #[test]

@@ -20,8 +20,7 @@ Data tests are `#[ignore = "needs AC_DATA_DIR"]` (folder: `ac_dat::test_data_dir
 `ac_client::testkit`); run `cargo test-data` before calling a change done. CI also gates intra-doc
 links (`rustdoc` job). Golden files: `tests/golden` (`tools/regen-golden.sh`).
 
-Local ACE server in Docker (needs the ACE source cloned to reference/ext/ACE and `AC_DATA_DIR`
-set; login on udp/9000; the first login creates its account):
+Local ACE in Docker (needs ACE cloned to reference/ext/ACE, `AC_DATA_DIR`; udp/9000; first login makes the account):
 
 ```sh
 tools/ace/up.sh      # build and start
@@ -50,9 +49,10 @@ dir gives false compile errors); check `df -g /` first, stop below 15 GB free, d
 | ac-nav | getting somewhere: one planner's whole walks (`routing::plan`), the follower of a planned route, objects in the way, dungeon doorways; answers `Aim::NoWay` instead of walking at a wall | `Steering`, `routing::plan`, `obstacles::detour` | formats, scene, world |
 | ac-loot | item vocabulary and search language, loot profiles, ledger, emptying a corpse, sale fate, weapon choice, quest wants | `Profile`, `Run::step`, `Ledger` | agent, net, world |
 | ac-vendor | the town run at a counter, decided from a snapshot with no server | `Run::step`, `Snapshot` | agent, loot |
-| ac-client | one headless game session: socket, world, body, manual actions, autoplay | `Client::tick` | agent, formats, loot, nav, net, scene, vendor, world |
+| ac-suit | the Suit Builder: gear that meets every spell, rating and set requirement, with the most armour; tailoring cuts, exact search, the blocking requirements (docs/suit-builder-design.md) | `build_suits`, `Brief`, `Gear` | - |
+| ac-client | one headless game session: socket, world, body, manual actions, autoplay | `Client::tick` | agent, formats, loot, nav, net, scene, suit, vendor, world |
 | ac-bus | cross-process bus: JSON lines over loopback TCP, hosted by the first process | `BusServer`, `BusClient` | - |
-| ac-plugin | plugin trait and host, blackboard, settings, built-in panels, team and fleet, servers store, the sessions a host runs (start, stop, reconnect), mules, an allegiance raised to a rank (`fealty`) | `Plugin`, `Host`, `Ctx`, `Sessions` | bus, client, formats, net, scene, vendor, world |
+| ac-plugin | plugin trait and host, blackboard, settings, built-in panels, team and fleet, servers store, the sessions a host runs (start, stop, reconnect), mules, an allegiance raised to a rank (`fealty`) | `Plugin`, `Host`, `Ctx`, `Sessions` | bus, client, formats, net, scene, suit, vendor, world |
 | ac-script | Rhai scripts as a plugin, hot-reloaded; `crates/ac-script/src/api.rs` lists every script call | `ScriptPlugin`, `Api` | client, net, plugin, world |
 
 | bin | role | entry |

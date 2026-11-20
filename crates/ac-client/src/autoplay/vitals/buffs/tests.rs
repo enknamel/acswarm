@@ -262,9 +262,9 @@ fn a_buff_weaker_than_one_up_is_layered_under_it_as_it_nears_its_end() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
-fn an_item_buff_from_before_login_is_cast_again_and_a_weaker_one_not_under_a_stronger() {
-    // Item enchantments come only in an appraisal of each piece, with no time left on them:
-    // Blargerton logged in under last night's Frost Bane VI and never put it back up.
+fn an_item_buff_is_cast_whatever_the_worn_pieces_carry_of_their_own() {
+    // Blargerton logged in under last night's Frost Bane VI and never put it back up, and his
+    // Ancient Armored pieces' own Skin of the Fiazhat kept Brogard's Defiance off every piece.
     let now = Instant::now();
     let (mut c, ids) = crate::testkit::a_caster_knowing(now, &["Frost Bane VI", "Frost Bane I"]);
     let me = c.world.player_guid.unwrap();
@@ -282,27 +282,21 @@ fn an_item_buff_from_before_login_is_cast_again_and_a_weaker_one_not_under_a_str
         "the bane is wanted: {wants:?}"
     );
 
-    // Logged in: the pieces are asked about, and nothing is due until they answer.
-    assert!(
-        !c.autoplay_buff(now, false),
-        "cast before the armour answered"
-    );
-    assert_eq!(c.autoplay.armour_looked, Some(now));
-    // Frost Bane VI listed on the helm, for how long unknown: cast again.
+    // Frost Bane VI on the helm from before, for how long unknown: cast again.
     let mut a = ac_net::messages::Appraisal {
         guid: HELM,
         success: true,
         ..Default::default()
     };
-    a.spells = vec![vi | ENCHANTMENT_BIT];
+    a.spells = vec![vi | 0x8000_0000];
     c.appraisals.insert(HELM, a);
-    let later = now + ARMOUR_ANSWERS;
+    let later = now;
     assert_eq!(
         c.due_buff(300.0, later).map(|d| d.0),
         Some(vi),
         "VI not put back"
     );
-    // Short of what VI burns, I is all there is: under VI it would be surpassed for nothing.
+    // A weaker one is cast too, whatever the pieces carry of their own.
     assert_eq!(
         c.due_buff_among(
             &[crate::buffs::Want {
@@ -313,9 +307,10 @@ fn an_item_buff_from_before_login_is_cast_again_and_a_weaker_one_not_under_a_str
             }],
             300.0,
             later
-        ),
-        None,
-        "Frost Bane I cast under Frost Bane VI"
+        )
+        .map(|d| d.0),
+        Some(i),
+        "Frost Bane I kept off by the helm's Frost Bane VI"
     );
 
     // Cast, and turned away busy as Blargerton's were just after login: still due.
@@ -377,8 +372,7 @@ fn a_second_item_buff_waits_for_the_first_to_be_answered() {
     helm.item_type = ac_world::item_type::ARMOR;
     helm.container = None;
     helm.wielder = Some(me);
-    let start = now + ARMOUR_ANSWERS;
-    c.autoplay.armour_looked = Some(now);
+    let start = now;
     c.autoplay.cast_sent = None;
     assert!(c.autoplay_buff(start, false), "the first bane is cast");
     let first = c.autoplay.item_buff_sent.map(|s| s.1);
@@ -428,8 +422,7 @@ fn buffs_coming_due_together_are_started_soon_enough_to_all_go_back_up() {
     assert_eq!(widened(0.0, &twenty), 0.0);
 }
 
-/// A caster wearing a helm, knowing `banes`, the helm's answer in and nothing on it: every bane
-/// lapsed, and the max mana with `base` 1000.
+/// A caster wearing a helm, knowing `banes`: every bane lapsed, and the max mana with `base` 1000.
 fn a_caster_with_banes_lapsed(now: Instant, banes: &[&str]) -> (Client, u32) {
     let (mut c, _) = crate::testkit::a_caster_knowing(now, banes);
     let me = c.world.player_guid.unwrap();
@@ -439,7 +432,6 @@ fn a_caster_with_banes_lapsed(now: Instant, banes: &[&str]) -> (Client, u32) {
     helm.item_type = ac_world::item_type::ARMOR;
     helm.container = None;
     helm.wielder = Some(me);
-    c.autoplay.armour_looked = Some(now - ARMOUR_ANSWERS);
     c.world.stats.vitals[2].base = 1000;
     c.autoplay.cast_sent = None;
     (c, me)
@@ -495,7 +487,10 @@ fn in_a_fight_the_urgent_window_pulls_the_queue_in_too() {
         .collect();
     drop(table);
     // Four with 20 s left each: past 5 s, but inside 5 s and four casts of 4 s.
-    c.autoplay.item_buffs = categories.iter().map(|&k| (me, k, now, 20.0)).collect();
+    let worn = c.worn_pieces();
+    c.autoplay.item_buffs = (categories.iter())
+        .map(|&k| (me, k, now, 20.0, worn.clone()))
+        .collect();
     assert!(
         c.has_urgent_buff_due(now),
         "out of a fight the queue is pulled in"
@@ -586,4 +581,35 @@ fn a_journey_sets_off_while_the_server_has_us_in_the_air() {
         c.held_for_buffs(later).is_some(),
         "the wait out, it holds again"
     );
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn no_journey_sets_off_with_a_piece_put_on_since_the_banes() {
+    // The Vestment worn since the banes went up had none at all.
+    let now = Instant::now();
+    let (mut c, me) = a_caster_with_banes_lapsed(now, &FOUR_BANES);
+    c.autoplay.config.enabled = true;
+    let worn = c.worn_pieces();
+    let categories: Vec<u32> = c
+        .wanted_buffs()
+        .iter()
+        .filter(|w| matches!(w.target, crate::buffs::Target::Item(_)))
+        .map(|w| w.category)
+        .collect();
+    assert_eq!(categories.len(), FOUR_BANES.len());
+    c.autoplay.item_buffs = (categories.iter())
+        .map(|&k| (me, k, now, 2700.0, worn.clone()))
+        .collect();
+    assert_eq!(c.buff_down(now), None, "every bane up over what is worn");
+    let answered = now;
+
+    // A piece put on since: every bane cast before it is down again.
+    const VEST: u32 = 0x8000_0601;
+    crate::testkit::thing_in_the_pack(&mut c, VEST, "Ancient Armored Vestment", 1);
+    let vest = c.world.objects.get_mut(&VEST).unwrap();
+    vest.item_type = ac_world::item_type::ARMOR;
+    vest.container = None;
+    vest.wielder = Some(me);
+    assert!(c.buff_down(answered).is_some(), "the vestment has none");
 }

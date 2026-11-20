@@ -19,6 +19,7 @@ ac-formats = { path = "../ac-formats" }
 ac-net = { path = "../ac-net" }
 ac-scene = { path = "../ac-scene" }
 ac-store = { path = "../ac-store" }
+ac-suit = { path = "../ac-suit" }
 ac-world = { path = "../ac-world" }
 glam.workspace = true
 serde.workspace = true

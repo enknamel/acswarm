@@ -1,0 +1,9 @@
+[package]
+name = "ac-suit"
+description = "The Suit Builder: the armour, underclothes and jewellery that meet every spell, rating and set requirement, with the most armour"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true

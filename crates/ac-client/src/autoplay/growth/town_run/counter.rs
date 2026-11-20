@@ -710,7 +710,11 @@ impl Client {
                 true => self.errands_for(cfg, &needs),
                 false => vec![Errand::Notes],
             };
-            let picked = self.choose_stop(cfg, &needs, &ways, &errands, &run.visited, now);
+            // Chosen once, leaving the counter, with no later tick to take an answer on: planned now.
+            let visited = &run.visited;
+            let picked =
+                self.planned_now(|c| c.choose_stop(cfg, &needs, &ways, &errands, visited, now));
+            let picked = picked.unwrap_or_default();
             if let Some((errand, vendor, at, look)) = picked {
                 let worth = look.worth_going() || errand == Errand::Notes;
                 if worth && self.grow_travel(counter_place(at), VENDOR_REACH) {
@@ -809,6 +813,11 @@ impl Client {
         st.needs.clear();
         st.skip_vendors.tidy(now);
         let by_hand = std::mem::take(&mut st.by_hand);
+        // Done with, the counter's window is shut: left open, it read as the player's own and held
+        // the buffs, which setting off waits on (a_counter_done_with_holds_no_buffs).
+        if !by_hand {
+            self.close_vendor();
+        }
         let sold = run.sold;
         let full = if still_full { ", pack still full" } else { "" };
         let leaving = left.map_or(String::new(), |why| format!("; {why}"));

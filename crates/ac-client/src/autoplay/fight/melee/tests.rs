@@ -58,3 +58,29 @@ fn a_spot_nothing_lands_from_at_arms_length_is_left_for_another() {
     assert!(c.is_dud_spot(me), "this spot is left for another");
     assert_eq!(c.autoplay.casting_at, Some(foe.guid));
 }
+
+#[test]
+fn a_kept_pursuit_s_quarry_taking_no_damage_is_kept_at() {
+    // Blargerton, 2026-11-19: "keep pursuing should keep at it" -- a quest boss is not let go
+    // after STALL_AFTER without a hit while quests are kept; anything else still is.
+    let t0 = Instant::now();
+    let mut c = crate::testkit::offline_client();
+    let boss = in_view(&mut c, 0x8000_0001, 27131, "Adherent Overseer");
+    let other = in_view(&mut c, 0x8000_0002, 27130, "Adherent");
+    c.autoplay.growth.pursuit_sought = vec![27131];
+    c.autoplay.config.quests.keep_pursuing = true;
+    let late = t0 + STALL_AFTER + Duration::from_secs(1);
+    c.autoplay.engaged = Some((boss.guid, t0, 1.0));
+    assert!(!c.stalled_on(boss.guid, late), "the quest boss is kept at");
+    c.autoplay.engaged = Some((other.guid, t0, 1.0));
+    assert!(
+        c.stalled_on(other.guid, late),
+        "what the quest does not want is let go"
+    );
+    c.autoplay.config.quests.keep_pursuing = false;
+    c.autoplay.engaged = Some((boss.guid, t0, 1.0));
+    assert!(
+        c.stalled_on(boss.guid, late),
+        "quests not kept, the boss is let go too"
+    );
+}

@@ -2129,7 +2129,7 @@ impl Fleet {
             .filter_map(|(i, c)| {
                 let mate = team::describe(c, i)?;
                 let doing =
-                    super::autoplay::status_line(c.autoplay.doing.label(), &c.autoplay.status);
+                    super::autoplay::status_line(c.autoplay.doing.label(), &c.shown_status());
                 Some(Seen {
                     key: Key::new(&me, i),
                     local: true,
