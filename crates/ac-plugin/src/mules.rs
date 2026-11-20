@@ -152,10 +152,7 @@ impl Mules {
             mule_rules(c, cx.now);
             if c.is_mule_holding() {
                 self.roster[i].ready = true;
-                // Slots and weight both: a full one refuses with slots to spare (Str 10, 4499 of
-                // 4500), and counted by slots it was picked, and refused, again and again.
-                let by_weight = c.burden_room() / LOAD_BURDEN;
-                self.roster[i].room = Some(c.room_anywhere().min(by_weight));
+                self.roster[i].room = Some(room_of(c));
             }
         }
         if let Some(account) = self.refused.take() {
@@ -225,7 +222,9 @@ impl Mules {
             if !wanted.contains(&account) {
                 if let Some(s) = at {
                     if self.roster[i].ready {
-                        self.roster[i].room = Some(cx.clients[s].room_anywhere());
+                        // A full load's 0 stays (`tend_loading`): the server's no outranks a count.
+                        let had = self.roster[i].room.unwrap_or(u32::MAX);
+                        self.roster[i].room = Some(room_of(cx.clients[s]).min(had));
                     }
                     tracing::info!("mules: {} logs off", self.roster[i].character);
                     cx.stop_session(s);
@@ -450,6 +449,12 @@ fn packs_wanted(c: &Client) -> Option<u32> {
         .filter(|o| o.name == PACK)
         .count() as u32;
     Some(packs + slots.saturating_sub(held))
+}
+
+/// The room a mule `c` has for a load: slots and weight both. A full one refuses with slots to
+/// spare (Str 10, 4499 of 4500); counted by slots it was picked, and refused, again and again.
+fn room_of(c: &Client) -> u32 {
+    c.room_anywhere().min(c.burden_room() / LOAD_BURDEN)
 }
 
 /// The session index of `account` on `host`.

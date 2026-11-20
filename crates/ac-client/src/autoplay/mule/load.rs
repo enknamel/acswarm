@@ -95,7 +95,10 @@ impl Client {
                 self.appraise_many(unknown);
             }
         }
-        if !self.autoplay.muling.loading && full && !self.mule_load().is_empty() {
+        // Not while the last mule is still met: its host reads it loaded or full and lets it go
+        // first, or a full one is gone back to for ever (a_mule_that_took_no_more_is_let_go_*).
+        let met = self.autoplay.muling.meet.is_some();
+        if !self.autoplay.muling.loading && !met && full && !self.mule_load().is_empty() {
             tracing::info!("muling: the pack is low or heavy, a mule is wanted");
             self.autoplay.muling.loading = true;
             self.autoplay.muling.mule_full = false;
