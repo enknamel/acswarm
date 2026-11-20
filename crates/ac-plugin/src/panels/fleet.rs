@@ -1943,8 +1943,6 @@ impl Fleet {
         self.rebuild();
     }
 
-    /// The fleet's own knowledge (roles, creation rules, leaders): the
-    /// accounts themselves live in the login store, not here.
     /// Make the squad of the form's template for the session being played, its escort; true when
     /// the roster changed.
     fn make_squad(&mut self, cx: &mut Ctx) -> bool {
@@ -1975,6 +1973,8 @@ impl Fleet {
         true
     }
 
+    /// The fleet's own knowledge (roles, creation rules, leaders): the
+    /// accounts themselves live in the login store, not here.
     fn save_roster(&self, cx: &mut Ctx) {
         cx.settings.set(ENTRIES_KEY, &self.entries);
         cx.settings.set(LEADS_KEY, &self.leads);
