@@ -182,7 +182,9 @@ graph scope, and one meaning of "walkable".
   - Asking again with the same goal is cheap and does not replan.
 - **Ownership is explicit.**
   - A request from another owner replaces the walk and is logged. The replaced owner's next ask
-    says "taken by <owner>".
+    says "taken by <owner>". One for the same goal takes the walk over as it was planned, never
+    planned again from mid-leg: the body may stand where the graph has no node (a hillside too
+    steep for one, crossed by a leg), and a plan from there is Stranded.
   - The walk ends when its owner stops asking: the step that asked loses the tick, so a walk can
     no longer outlive its step.
 - **One give-up policy**, in the slot. Callers keep their own reasons to stop that are not about
