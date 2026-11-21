@@ -1191,7 +1191,10 @@ impl Client {
             self.travel.state.portal_since = None;
             self.walk_afresh();
         }
-        if portal && reached(me3, end.at, ARRIVE) && !self.wait_at_mouth(now) {
+        // Flown, the mouth is reached on its height, not a storey under it: let go there, the body fell.
+        let level =
+            !self.is_journey_flown() || (me3.z - end.at.z).abs() <= ac_nav::steering::FLY_ARRIVE.1;
+        if portal && reached(me3, end.at, ARRIVE) && level && !self.wait_at_mouth(now) {
             return None;
         }
         if self.is_in_region(end) {
