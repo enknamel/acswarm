@@ -243,7 +243,23 @@ impl<'a> Ground<'a> {
     /// Whether a route's leg from `a` to `b` (feet, each with its cell) is walked: the chest line
     /// clear and the body's step one way, as [`hop`](Self::hop) tests an edge.
     pub fn can_walk(&self, a: (Vec3, u32), b: (Vec3, u32), cap: &Capsule) -> bool {
-        is_chest_clear(self.collision, a.0, b.0) && self.body_reaches(a.0, a.1, b.0, cap)
+        if !is_chest_clear(self.collision, a.0, b.0) {
+            return false;
+        }
+        // A shortcut is an edge too: its strides keep their floor either side ([`Self::keeps_its_floor`]).
+        let mut track = vec![a.0];
+        let near = a.0 + (b.0 - a.0).clamp_length_max(SWEPT_SPAN);
+        let reach = self.stride_over(
+            &mut Swept::over(self, a.0, near, cap),
+            a.0,
+            a.1,
+            b.0,
+            BODY_ARRIVE,
+            BODY_STEP,
+            cap,
+            Some(&mut track),
+        );
+        matches!(reach, Reach::Reached { .. }) && self.keeps_its_floor(&track, a.0, b.0, cap)
     }
 
     /// The height of the body's own step from `a` (feet, in `cell`) to `b` at [`LEG_SAMPLES`] even
