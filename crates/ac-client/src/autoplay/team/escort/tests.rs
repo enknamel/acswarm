@@ -337,6 +337,46 @@ fn a_job_a_member_cannot_go_on_with_halts_for_a_human() {
 }
 
 #[test]
+fn a_job_with_no_timer_is_never_taken() {
+    // The Lugian Commander's Insignia is handed in any time: nothing would show it done.
+    let (first, _) = two_timed();
+    assert!(timers_of("give:31346").is_empty());
+    let now = Instant::now();
+    let mut c = escort_of(&["Squad A"]);
+    c.autoplay.on_map = c.my_position();
+    c.autoplay.config.team.jobs = vec!["give:31346".into(), first.clone()];
+    c.autoplay_escort_job(now);
+    assert_eq!(c.autoplay.job.as_ref().unwrap().quest, first);
+}
+
+#[test]
+fn a_member_fetched_but_still_lost_is_waited_on_not_flapped() {
+    let (first, _) = two_timed();
+    let now = Instant::now();
+    let mut c = escort_of(&["Squad A"]);
+    c.autoplay.on_map = c.my_position();
+    c.autoplay.job = Some(EscortJob {
+        quest: first,
+        squad: vec!["Squad A".into()],
+        stage: JobStage::Fetch {
+            who: "Squad A".into(),
+        },
+    });
+    c.autoplay.team.mates[0].squad.lost = true;
+    c.autoplay_escort_job(now);
+    assert!(
+        matches!(
+            c.autoplay.job.as_ref().unwrap().stage,
+            JobStage::Fetch { .. }
+        ),
+        "near but its word still lost"
+    );
+    c.autoplay.team.mates[0].squad.lost = false;
+    c.autoplay_escort_job(now);
+    assert_eq!(c.autoplay.job.as_ref().unwrap().stage, JobStage::Work);
+}
+
+#[test]
 fn a_timer_stamped_at_pickup_is_not_done_till_the_hand_in() {
     // Lord Marsan's Log Book: its row's timer is the book's pickup stamp (Player_Inventory.cs:1249-1262).
     let quest = "give:32847".to_string();

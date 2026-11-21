@@ -294,7 +294,8 @@ impl Client {
     }
 
     /// The escort's jobs that every member of `squad` may reach the source of (`can_reach`), the
-    /// party's best lockpicking counted for each.
+    /// party's best lockpicking counted for each. One with no timer is never taken: nothing would
+    /// show it done, and Work would never end.
     fn jobs_open(&self, squad: &[Mate]) -> Vec<String> {
         let lockpick = (squad.iter().map(|m| m.squad.lockpick))
             .chain([self.lockpick()])
@@ -309,6 +310,7 @@ impl Client {
             can_reach(q, &who)
         };
         (self.autoplay.config.team.jobs.iter())
+            .filter(|q| !timers_of(q).is_empty())
             .filter(|q| squad.iter().all(|m| reaches(q, m)))
             .cloned()
             .collect()
@@ -468,7 +470,10 @@ impl Client {
         let near = |m: &Mate| m.health > 0.0 && m.world.distance(me) <= crate::plan::ESCORT_BEHIND;
         match &job.stage {
             JobStage::Fetch { who } => {
-                let fetched = squad.iter().find(|m| &m.name == who).is_none_or(near);
+                // Back with him and saying it has its way again: a word still lost would send
+                // Work straight back to Fetch.
+                let found = |m: &Mate| near(m) && !m.squad.lost;
+                let fetched = squad.iter().find(|m| &m.name == who).is_none_or(found);
                 fetched.then(|| with(JobStage::Work)).flatten()
             }
             JobStage::Gather { .. } => squad
