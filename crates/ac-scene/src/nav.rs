@@ -217,7 +217,7 @@ impl<'a> Ground<'a> {
                 ),
                 Reach::Reached { .. }
             );
-            (reached && self.keeps_its_floor(&track, p.pos, q.pos, cap))
+            (reached && self.has_floor_beside(&track, p.pos, q.pos, cap))
                 .then(|| walk_kind(p.cell, q.cell))
         };
         let there = one_way(a, b);
@@ -228,7 +228,7 @@ impl<'a> Ground<'a> {
     /// side of the line, as the body's own floor test reads it: under its middle a floor more than a
     /// step off is what it takes (none there, it stands on the rest of its feet). No edge is held
     /// that a body a hair off it steps off (docs/movement-plan.md, one walk test).
-    fn keeps_its_floor(&self, track: &[Vec3], a: Vec3, b: Vec3, cap: &Capsule) -> bool {
+    fn has_floor_beside(&self, track: &[Vec3], a: Vec3, b: Vec3, cap: &Capsule) -> bool {
         let along = flat(b - a);
         if along.length_squared() < 1e-6 {
             return true;
@@ -249,7 +249,7 @@ impl<'a> Ground<'a> {
         if !is_chest_clear(self.collision, a.0, b.0) {
             return false;
         }
-        // A shortcut is an edge too: its strides keep their floor either side ([`Self::keeps_its_floor`]).
+        // A shortcut is an edge too: its strides keep their floor either side ([`Self::has_floor_beside`]).
         let mut track = vec![a.0];
         let near = a.0 + (b.0 - a.0).clamp_length_max(SWEPT_SPAN);
         let reach = self.stride_over(
@@ -262,7 +262,7 @@ impl<'a> Ground<'a> {
             cap,
             Some(&mut track),
         );
-        matches!(reach, Reach::Reached { .. }) && self.keeps_its_floor(&track, a.0, b.0, cap)
+        matches!(reach, Reach::Reached { .. }) && self.has_floor_beside(&track, a.0, b.0, cap)
     }
 
     /// The height of the body's own step from `a` (feet, in `cell`) to `b` at [`LEG_SAMPLES`] even
