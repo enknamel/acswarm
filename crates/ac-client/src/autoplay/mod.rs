@@ -484,8 +484,8 @@ pub struct Autoplay {
     pub team: TeamView,
     /// Targets this character has landed its debuffs on.
     pub debuffed: Vec<u32>,
-    /// What this character is short of, for the others to hand over.
-    pub wants: Vec<String>,
+    /// What this character is short of and how many, for the others to hand over.
+    pub short_of: Vec<(String, u32)>,
     last_debuff: Option<Instant>,
     last_give: Option<Instant>,
     /// Hand-overs that have not gone through, by what was being handed

@@ -50,8 +50,9 @@ pub struct Mate {
     pub target: Option<u32>,
     pub target_name: String,
     pub in_fellowship: bool,
-    /// Items it is short of, by name.
-    pub wants: Vec<String>,
+    /// Items it is short of, by buy-line name, and how many short. Named apart from an older
+    /// build's `wants` (names only), whose rows still read: a field of another shape would not.
+    pub short_of: Vec<(String, u32)>,
     /// Targets it has already debuffed.
     pub debuffed: Vec<u32>,
     /// The body it has open or is walking to, and how long it has been
@@ -336,7 +337,7 @@ impl TeamView {
     pub fn wanting(&self, me: glam::Vec3, radius: f32) -> Option<&Mate> {
         self.mates
             .iter()
-            .filter(|m| !m.wants.is_empty() && m.world.distance(me) <= radius)
+            .filter(|m| m.short_of.iter().any(|(_, n)| *n > 0) && m.world.distance(me) <= radius)
             .min_by(|a, b| a.world.distance(me).total_cmp(&b.world.distance(me)))
     }
 
