@@ -12,10 +12,7 @@ pub(super) fn squad_form(
     a: &mut Actions,
 ) {
     let pick = |ui: &mut egui::Ui, id: &str, value: &mut String, labels: &[&str]| {
-        let mut i = labels
-            .iter()
-            .position(|l| l.eq_ignore_ascii_case(value))
-            .unwrap_or(0);
+        let mut i = shown(value, labels);
         if combo(ui, id, &mut i, labels) {
             *value = labels[i].to_string();
         }
@@ -44,4 +41,33 @@ pub(super) fn squad_form(
             a.make_squad = true;
         }
     });
+}
+
+/// The entry the box shows for `value`; a saved value no longer offered (a game template) becomes
+/// the first, so what is made is what is shown.
+fn shown(value: &mut String, labels: &[&str]) -> usize {
+    match labels.iter().position(|l| l.eq_ignore_ascii_case(value)) {
+        Some(i) => i,
+        None => {
+            if let Some(first) = labels.first() {
+                *value = first.to_string();
+            }
+            0
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_template_no_longer_offered_becomes_the_one_shown() {
+        let mut saved = "War Mage".to_string();
+        assert_eq!(shown(&mut saved, &TEMPLATES), 0);
+        assert_eq!(saved, "All-School Mage");
+        let mut town = "yaraq".to_string();
+        assert_eq!(shown(&mut town, &TOWNS), 2);
+        assert_eq!(town, "yaraq", "an offered one is left as it is");
+    }
 }

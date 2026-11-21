@@ -106,17 +106,9 @@ pub(crate) const HERITAGES: [&str; 11] = [
     "Gearknight",
 ];
 pub(crate) const SEXES: [(&str, &str); 2] = [("m", "male"), ("f", "female")];
-/// The game's templates, then ours (`ac_client::creation::PRESETS`), kept last so saved indices hold.
-pub(crate) const TEMPLATES: [&str; 8] = [
-    "Adventurer",
-    "Bow Hunter",
-    "Swashbuckler",
-    "Life Caster",
-    "War Mage",
-    "Wayfarer",
-    "Soldier",
-    "All-School Mage",
-];
+/// What the forms create: our builds only (`ac_client::creation::PRESETS`); the game's templates
+/// leave a character half-trained. A saved entry naming one of them still builds.
+pub(crate) const TEMPLATES: [&str; 1] = [ac_client::creation::PRESETS[0].name];
 pub(crate) const TOWNS: [&str; 4] = ["Holtburg", "Shoushi", "Yaraq", "Sanamar"];
 
 /// What the fleet knows about one remembered account on one server, on
@@ -3020,7 +3012,7 @@ mod tests {
         f.password = "testpass".into();
         assert!(f.spec().unwrap_err().contains("character name"));
         f.character = "Fleetbot One".into();
-        f.template = 1;
+        f.template = 0;
         f.town = 0;
         f.sex = 1;
         let s = f.spec().unwrap();
@@ -3028,7 +3020,7 @@ mod tests {
         assert_eq!(s.character, None, "created, so not named twice");
         let c = s.create.unwrap();
         assert_eq!(c.name, "Fleetbot One");
-        assert_eq!(c.template.as_deref(), Some("Bow Hunter"));
+        assert_eq!(c.template.as_deref(), Some("All-School Mage"));
         assert_eq!(c.town.as_deref(), Some("Holtburg"));
         assert_eq!(c.heritage.as_deref(), Some("Aluvian"));
         assert_eq!(c.sex.as_deref(), Some("f"));
