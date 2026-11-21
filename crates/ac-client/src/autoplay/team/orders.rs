@@ -372,6 +372,12 @@ impl Client {
             h.world = mate
                 .and_then(|m| self.offset_of(m))
                 .map_or(h.world, |d| me + d);
+            // One played here walking his route says how far behind him it is along it: a portal
+            // he went through first does not put it the map's width off.
+            if let Some(b) = mate.and_then(|m| m.live.as_ref()).and_then(|l| l.behind) {
+                let toward = (h.world - me).truncate().normalize_or(glam::Vec2::X);
+                h.world = me + (toward * b).extend(0.0);
+            }
         }
         let limit = if self.autoplay.squad_waiting {
             self.squad_inner()

@@ -1,6 +1,13 @@
 use std::time::{Duration, Instant};
 
-use super::view::Mate;
+use std::collections::VecDeque;
+
+use ac_nav::routing::Waypoint;
+use ac_scene::nav::EdgeKind;
+use ac_world::trip::Step;
+use ac_world::Place;
+
+use super::view::{Live, Mate};
 use crate::autoplay::{Doing, Release, Role};
 use crate::body::server_walk::reached;
 use crate::did::Did;
@@ -18,6 +25,189 @@ const FOLLOW_TRIP_MOVED: f32 = 30.0;
 /// before following comes before everything else.
 pub fn follow_break(keep: f32) -> f32 {
     (2.0 * keep).max(FOLLOW_BREAK)
+}
+
+/// A leader's route as his follower walks it (docs/movement-plan.md, a follower walks its leader's
+/// route): his courses joined where he left each, cut at the portals he took.
+#[derive(Debug)]
+pub(crate) struct LeadTrack {
+    /// Whose route it is.
+    guid: u32,
+    /// Its stretches, the first the one walked; each but the last ends at a portal he took.
+    stretches: VecDeque<Stretch>,
+    /// His course last seen: when planned, where its waypoints begin in the last stretch, and
+    /// the one he walked at.
+    his: Option<(Instant, usize, usize)>,
+    /// Where he stood last tick, the portal step he was on, and his last teleport.
+    last_at: Place,
+    portal: Option<Step>,
+    teleported_at: Option<Instant>,
+    /// Bumped when the stretches change: the walk along the first is taken up afresh.
+    version: u64,
+    /// The version the walk in the slot was taken up at, and where in the first stretch it began.
+    walked: Option<(u64, usize)>,
+    /// Where in the first stretch the follower walks at.
+    mine: usize,
+    /// The follower's own last teleport when it took up the first stretch: a new one is its portal.
+    my_teleport: Option<Instant>,
+    /// The first stretch's portal set off for, its journey under way.
+    hopping: bool,
+    /// How far behind him along his route the follower is this tick ([`LeadTrack::behind`]);
+    /// `None` while it is not on his route.
+    pub(crate) gap: Option<f32>,
+}
+
+/// One stretch of a leader's route, and the portal he took at its end.
+#[derive(Debug)]
+struct Stretch {
+    points: Vec<Waypoint>,
+    portal: Option<Step>,
+}
+
+/// A route point at `at`, walked into by `kind`.
+fn point(at: Place, kind: EdgeKind) -> Waypoint {
+    Waypoint {
+        place: at,
+        kind,
+        floor: None,
+    }
+}
+
+impl LeadTrack {
+    /// A track of `leader`'s, begun with what he does this tick.
+    fn of(leader: &Mate, live: &Live) -> Self {
+        let here = Place {
+            at: leader.world,
+            cell: leader.cell,
+        };
+        LeadTrack {
+            guid: leader.guid,
+            stretches: VecDeque::from([Stretch {
+                points: Vec::new(),
+                portal: None,
+            }]),
+            his: None,
+            last_at: here,
+            portal: None,
+            teleported_at: live.teleported_at,
+            version: 1,
+            walked: None,
+            mine: 0,
+            my_teleport: None,
+            hopping: false,
+            gap: None,
+        }
+    }
+
+    /// Take in what `leader` does this tick: a portal gone through, a course planned afresh or
+    /// put down, the waypoint he walks at.
+    fn see(&mut self, leader: &Mate, live: &Live) {
+        let here = Place {
+            at: leader.world,
+            cell: leader.cell,
+        };
+        if live.teleported_at != self.teleported_at {
+            self.teleported_at = live.teleported_at;
+            if let Some(step) = self.portal.take() {
+                // Through his portal: the stretch ends where he last stood, then in its mouth,
+                // which carries off whoever walks into it (`Portal.cs:103`).
+                let last_at = self.last_at;
+                self.cut(last_at);
+                if let Some(last) = self.stretches.back_mut() {
+                    if let Step::Portal { mouth, .. } = &step {
+                        last.points.push(point(*mouth, EdgeKind::Walk));
+                    }
+                    last.portal = Some(step);
+                }
+                self.stretches.push_back(Stretch {
+                    points: vec![point(here, EdgeKind::Walk)],
+                    portal: None,
+                });
+                self.his = None;
+                self.version += 1;
+            }
+        }
+        match (&live.course, self.his) {
+            (Some(c), Some((planned, base, _))) if c.planned == planned => {
+                self.his = Some((planned, base, c.next));
+            }
+            (None, None) => {
+                // Moved with no course (a server walk, a sidestep): where he stood is on it.
+                let last = self.stretches.back().and_then(|s| s.points.last());
+                if last.is_none_or(|w| w.place.at.distance(here.at) > ac_nav::steering::ARRIVE) {
+                    self.cut(here);
+                    self.version += 1;
+                }
+            }
+            (Some(c), _) => {
+                // Planned afresh: what he walked of the old course stands, to where he planned
+                // the new one from, and the new one goes on from there.
+                self.cut(Place {
+                    at: c.start,
+                    cell: here.cell,
+                });
+                if let Some(last) = self.stretches.back_mut() {
+                    let base = last.points.len();
+                    last.points.extend(c.waypoints.iter().copied());
+                    self.his = Some((c.planned, base, c.next));
+                }
+                self.version += 1;
+            }
+            (None, Some(_)) => {
+                // Put down: what he walked of it stands, to where he stopped.
+                self.cut(here);
+                self.version += 1;
+            }
+        }
+        self.last_at = here;
+        self.portal = live.portal.clone();
+    }
+
+    /// End the last stretch where he walked to, at `at`: his course's waypoints still ahead of him
+    /// go, and the spot he stands on mid-leg is its last point.
+    fn cut(&mut self, at: Place) {
+        let his = self.his.take();
+        let Some(last) = self.stretches.back_mut() else {
+            return;
+        };
+        let mut kind = EdgeKind::Walk;
+        if let Some((_, base, next)) = his {
+            let walked = (base + next).min(last.points.len());
+            kind = last.points.get(walked).map_or(kind, |w| w.kind);
+            last.points.truncate(walked);
+        }
+        last.points.push(point(at, kind));
+    }
+
+    /// How far (metres, along his route) the follower at `me`, walking at point `mine` of the
+    /// first stretch, is behind the leader at `him`: a portal he took on the way counts nothing.
+    pub(crate) fn behind(&self, me: glam::Vec3, him: glam::Vec3) -> f32 {
+        let last = self.stretches.len().saturating_sub(1);
+        let mut from = me;
+        let mut total = 0.0;
+        for (i, s) in self.stretches.iter().enumerate() {
+            let first = if i == 0 { self.mine } else { 0 };
+            let upto = match i == last {
+                true => self
+                    .his
+                    .map_or(s.points.len(), |(_, base, next)| base + next),
+                false => s.points.len(),
+            };
+            if i > 0 {
+                // Out of the portal's exit, the walk goes on from there.
+                from = s.points.first().map_or(from, |w| w.place.at);
+            }
+            for w in s
+                .points
+                .get(first..upto.min(s.points.len()))
+                .unwrap_or_default()
+            {
+                total += from.distance(w.place.at);
+                from = w.place.at;
+            }
+        }
+        total + from.distance(him)
+    }
 }
 
 /// The STEPS rows that follow a leader, whose walks are following's (`Owner::Step`).
@@ -120,6 +310,15 @@ impl Client {
             .unwrap_or_default()
             .truncate()
             .length();
+        // Walking his route, how far behind him is measured along it, a portal counting nothing.
+        if let Some(live) = &leader.live {
+            self.see_lead(&leader, live);
+        }
+        let track = (self.autoplay.lead_track.as_ref()).filter(|t| t.guid == leader.guid);
+        let flat = match (&leader.live, track) {
+            (Some(_), Some(t)) => t.behind(me, leader.world),
+            _ => flat,
+        };
         let far = flat > follow_break(keep);
         if urgent && !far {
             return false;
@@ -127,6 +326,13 @@ impl Client {
         // Following's journey is walked for whichever of its rows runs now.
         if self.is_follow_journey() {
             self.keep_journey();
+        }
+        // A leader played here is followed along his own route, never chased.
+        if leader.live.is_some() && !far {
+            return self.follow_route(&leader, keep, now);
+        }
+        if let Some(t) = self.autoplay.lead_track.as_mut() {
+            t.gap = None;
         }
         // Beside it on its floor; a leader on the floor above is walked up to, not stood under.
         if reached(me, leader.world, keep) {
@@ -227,6 +433,117 @@ impl Client {
         true
     }
 
+    /// Walk `leader`'s route behind him, `keep` metres back along it, and take his portals where he
+    /// took them (docs/movement-plan.md, a follower walks its leader's route). True while on it.
+    fn follow_route(&mut self, leader: &Mate, keep: f32, now: Instant) -> bool {
+        let owner = self.step_owner();
+        let Some(mut track) = self.autoplay.lead_track.take() else {
+            return false;
+        };
+        let on = self.walk_track(&mut track, leader, keep, owner, now);
+        self.autoplay.lead_track = Some(track);
+        if on {
+            self.autoplay.lost_leader = false;
+            let following = format!("following {}", leader.name);
+            self.autoplay.say(Doing::Following, following);
+        }
+        on
+    }
+
+    /// The walk along `track`'s first stretch, or the portal at its end; false standing beside him.
+    fn walk_track(
+        &mut self,
+        track: &mut LeadTrack,
+        leader: &Mate,
+        keep: f32,
+        owner: Owner,
+        now: Instant,
+    ) -> bool {
+        let Some(me) = self.my_position() else {
+            return false;
+        };
+        if track.hopping {
+            self.keep_journey();
+            return true;
+        }
+        let Some(first) = track.stretches.front() else {
+            return false;
+        };
+        let end = first.points.last().map(|w| w.place);
+        if let (Some(step), Some(end)) = (first.portal.clone(), end) {
+            if reached(me, end.at, ac_nav::steering::ARRIVE) {
+                // At the mouth he went in by: his portal step, taken as he took it.
+                let exit = step.end();
+                let trip = ac_world::trip::Trip {
+                    steps: vec![step],
+                    seconds: 0.0,
+                };
+                let goal = crate::Goal::At {
+                    place: exit,
+                    within: crate::travel::ARRIVE,
+                };
+                self.stop_going(Some(owner), "his portal");
+                self.start_trip(owner, trip, goal);
+                self.autoplay.follow_trip = Some(exit.at.truncate());
+                track.hopping = true;
+                return true;
+            }
+        }
+        let behind = track.behind(me, leader.world);
+        track.gap = Some(behind);
+        let walking = live_course(leader);
+        if behind <= keep && !walking {
+            // Beside him where he stands: other rows may act.
+            return false;
+        }
+        let fresh = track.walked.map(|(v, _)| v) != Some(track.version) || !self.keep_along(owner);
+        if fresh {
+            let pts = &track.stretches[0].points;
+            let from = track.mine.min(pts.len().saturating_sub(1));
+            self.go_along(owner, &pts[from..], now);
+            track.walked = Some((track.version, from));
+            track.my_teleport = self.teleported_at;
+        }
+        if let (Some((_, from)), Some(c)) = (track.walked, self.steering.route.as_ref()) {
+            track.mine = from + c.next;
+        }
+        let gap = track.behind(me, leader.world);
+        track.gap = Some(gap);
+        self.steering.room = Some(gap - keep);
+        true
+    }
+
+    /// Take in what `leader`, played here, does this tick on the route it follows him by, and
+    /// where on it the follower walks at, from the walk in the slot along it.
+    fn see_lead(&mut self, leader: &Mate, live: &Live) {
+        let track = (self.autoplay.lead_track.take()).filter(|t| t.guid == leader.guid);
+        let mut track = track.unwrap_or_else(|| LeadTrack {
+            my_teleport: self.teleported_at,
+            ..LeadTrack::of(leader, live)
+        });
+        track.see(leader, live);
+        // Carried off by the portal at the first stretch's end (taken, or walked into): the next
+        // stretch is walked from its exit.
+        let through = track.my_teleport != self.teleported_at;
+        if through || (track.hopping && !self.traveling()) {
+            if track.stretches.len() > 1 {
+                track.stretches.pop_front();
+            }
+            track.hopping = false;
+            track.walked = None;
+            track.mine = 0;
+            track.my_teleport = self.teleported_at;
+            track.version += 1;
+        }
+        let led = self.going.as_ref().is_some_and(|g| g.led);
+        if let (Some((_, from)), Some(c)) = (track.walked, self.steering.route.as_ref()) {
+            if led {
+                track.mine = from + c.next;
+            }
+        }
+        self.autoplay.lead_track = Some(track);
+    }
+
     /// After an escort into the dungeon it stands in, through the portal nearest (`hunt::entrance`),
     /// the visit planning the way there whole as keep_to_area's does. False with no way in.
     fn follow_into(&mut self, leader: &Mate, me: glam::Vec3, now: Instant) -> bool {
@@ -284,6 +601,7 @@ impl Client {
         }
         self.autoplay.follow_trip = None;
         self.autoplay.next_follow_plan = None;
+        self.autoplay.lead_track = None;
         if let_go {
             tracing::info!("follow: no leader followed now; letting go of the way after it");
         }
@@ -299,6 +617,11 @@ impl Client {
 
     /// How close two characters must stand to hand something over.
     pub(super) const REACH: f32 = 5.0;
+}
+
+/// Whether `leader` walks a course of his own this tick.
+fn live_course(leader: &Mate) -> bool {
+    leader.live.as_ref().is_some_and(|l| l.course.is_some())
 }
 
 #[cfg(test)]

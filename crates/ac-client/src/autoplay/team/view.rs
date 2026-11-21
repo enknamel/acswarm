@@ -153,6 +153,8 @@ pub struct Live {
     pub portal: Option<ac_world::trip::Step>,
     /// When the server last carried it off (PlayerTeleport): a portal gone through.
     pub teleported_at: Option<std::time::Instant>,
+    /// Walking its leader's route, how far behind him along it (metres; a portal counts nothing).
+    pub behind: Option<f32>,
 }
 
 /// A leader's course as its steering holds it (`ac_nav::steering::Course`).
@@ -440,6 +442,7 @@ impl Client {
             course,
             portal: portal.cloned(),
             teleported_at: self.teleported_at,
+            behind: self.autoplay.lead_track.as_ref().and_then(|t| t.gap),
         }
     }
 

@@ -288,6 +288,17 @@ impl Client {
                                 }
                             }
                         }
+                        // On a leader's route, no nearer him than the follow distance (`room`).
+                        match self.steering.room {
+                            Some(room) if room <= 0.0 => {
+                                input.forward = 0.0;
+                                input.climb = 0.0;
+                            }
+                            Some(room) => {
+                                pl.step_cap = Some(pl.step_cap.map_or(room, |c| c.min(room)))
+                            }
+                            None => {}
+                        }
                     }
                 }
             }

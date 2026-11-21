@@ -573,6 +573,8 @@ pub struct Autoplay {
     /// Where the journey after a far-off leader was bound, to plan
     /// again once it has moved on.
     follow_trip: Option<glam::Vec2>,
+    /// The route of a leader played in this process, as following walks it.
+    pub(crate) lead_track: Option<team::follow::LeadTrack>,
     /// Whether a leader was followed last tick, so the tick following begins is known.
     followed: bool,
     /// Whether autoplay was on last tick, so the tick it is switched off is known.
