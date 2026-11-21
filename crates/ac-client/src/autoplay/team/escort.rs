@@ -125,7 +125,7 @@ pub(crate) fn is_waiting(id: &str, waits: &[(String, u64)], now: u64) -> bool {
 /// (docs/squad-design.md), by XP at level 1. Each is taken only when every member can reach its
 /// source (`can_reach`); the level-scaled ones (Sword, Log Book) last, when levels are highest.
 /// The Radiant Mana Infusion (275M) is left out: its Reinforced Door asks lockpicking 700.
-pub const JOBS: [&str; 12] = [
+pub(crate) const JOBS: [&str; 12] = [
     "gottamiannote4award",
     "gottamianjournalaward",
     "give:42111",
