@@ -441,3 +441,21 @@ fn a_reward_no_quest_wants_is_named() {
     // Named for the book only: an item goal is still picked from what has a way to it.
     assert!(items_named("Ancient Armored Vestment").is_empty());
 }
+
+#[test]
+fn every_portal_on_the_way_to_scout_luzumin_is_asked() {
+    // Scout Luzumin (A Note from a Scout, 5E460446) stands past the Catacombs of Opposition,
+    // whose ways in are the Deeper Catacombs (574D-5753), entered from dungeons asking 30-40.
+    assert!(!can_enter(0x5E46, 1, &[]), "a level 1 at Scout Luzumin");
+    assert!(can_enter(0x5E46, 30, &[]));
+    assert!(!can_enter(0x574D, 30, &[]), "574D's way in asks 40");
+    assert!(can_enter(0x574D, 40, &[]));
+    // Walked into from outdoors, no portal at all: the Escaped Thief's cave.
+    assert!(can_enter(0x40D8, 1, &[]));
+    // A flagged way in is let by only with its flag: the Icy Hideout's into 0x0033.
+    let icy = ways_in(0x0033)
+        .into_iter()
+        .find(|p| !p.quest.is_empty())
+        .expect("Icy Hideout");
+    assert!(icy.quest.eq_ignore_ascii_case("icyhideout"));
+}

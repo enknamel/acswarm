@@ -219,6 +219,38 @@ fn is_surface(landblock: u32) -> bool {
     surface_blocks().contains(&landblock)
 }
 
+/// Whether a character of `level` holding the flags `held` (lower case) gets into `landblock`:
+/// it is on the surface or walked into (no portal leads there: the Escaped Thief's cave, 0x40D8),
+/// or a portal into it lets it by (its level band, its flag) from one it gets into. Every portal
+/// on the way is asked; gems, NPCs and summonings are not followed.
+pub fn can_enter(landblock: u32, level: u32, held: &[String]) -> bool {
+    fn lets_by(p: &Portal, level: u32, held: &[String]) -> bool {
+        let band = (p.min_level == 0 || level >= p.min_level)
+            && (p.max_level == 0 || level <= p.max_level);
+        band && (p.quest.is_empty() || has_word(held, &p.quest))
+    }
+    let mut seen = BTreeSet::new();
+    let mut todo = vec![landblock];
+    while let Some(block) = todo.pop() {
+        if is_surface(block) || ways_in(block).is_empty() {
+            return true;
+        }
+        if !seen.insert(block) {
+            continue;
+        }
+        for p in ways_in(block)
+            .into_iter()
+            .filter(|p| lets_by(p, level, held))
+        {
+            if p.mouth_outdoors() {
+                return true;
+            }
+            todo.push(block_of(p.from_cell));
+        }
+    }
+    false
+}
+
 fn ground_at(landblock: u32) -> Option<&'static crate::hunting::Ground> {
     static BY_BLOCK: OnceLock<BTreeMap<u32, &'static crate::hunting::Ground>> = OnceLock::new();
     BY_BLOCK
