@@ -99,6 +99,16 @@ fn a_parked_squad_stands_at_the_lifestone_rather_than_following() {
 }
 
 #[test]
+fn a_member_following_its_escort_still_works_out_its_pursuit() {
+    // Its errand is what he leads to: held "following" there was none, and the job stood still.
+    let mut c = member_on(working("give:32847"));
+    assert!(c.is_led());
+    assert_eq!(c.pursuit_leader(), None);
+    c.autoplay.team.mates[0].role = Role::Fighter;
+    assert_eq!(c.pursuit_leader(), Some("Blargerton".to_string()));
+}
+
+#[test]
 fn a_member_calls_on_its_giver_only_with_its_escort_standing_there() {
     let c = member_on(working("sword"));
     assert!(!c.may_call_on_giver(), "no errand, nothing to call for");

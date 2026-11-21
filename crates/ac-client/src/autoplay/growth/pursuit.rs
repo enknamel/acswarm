@@ -925,10 +925,7 @@ impl Client {
         let tried = |u: &Unlock| {
             st.unlock_tried.since(&u.flag).is_some() && visiting != Some(u.npc.as_str())
         };
-        let leader = self
-            .is_led()
-            .then(|| self.followed_leader().map(|m| m.name.clone()))
-            .flatten();
+        let leader = self.pursuit_leader();
         let dropped = |s: &Source| self.is_source_dropped(s, now);
         let retry = self.pursuit_retry();
         let place_dropped = |source: u32, cell: u32| {
@@ -1036,6 +1033,13 @@ impl Client {
             }
         }
         self.autoplay.growth.unstarted_said = said;
+    }
+
+    /// The leader whose following holds the pursuit still, by name. An escort's squad works its
+    /// own steps out while following: he leads to them (`errand`), so none is held for him.
+    pub(crate) fn pursuit_leader(&self) -> Option<String> {
+        let leader = self.followed_leader().filter(|_| self.is_led())?;
+        (leader.role != crate::autoplay::Role::Escort).then(|| leader.name.clone())
     }
 
     /// The working pursued quest, if one can go on.
