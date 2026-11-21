@@ -989,11 +989,16 @@ fn the_sewer_ramp_is_flown_up_at_any_frame_rate_with_no_fall_through_it() {
     // its rise. Live, Blargerton dropped to the level below (-4.3) and was flown back by turns.
     let origin = ac_world::landblock_origin(0x5F4E_0000);
     let start = Vec3::new(51.8, -99.5, 28.1);
-    for hz in [30.0, 15.0, 8.0, 4.0] {
+    let paces = [0, testkit::BLARGERTONS_RUN];
+    for (run, hz) in paces
+        .into_iter()
+        .flat_map(|r| [30.0, 15.0, 8.0, 4.0].map(|h| (r, h)))
+    {
         let mut c = testkit::standing_in_the_field(121, 0x5F4E_030F, start);
         let (at, cell) = crate::walk_trial::on_floor(&mut c, origin + start);
         testkit::stand(&mut c, cell, at - origin);
         c.world.player_guid = Some(ME);
+        testkit::trained_in(&mut c, ac_world::stats::skill::RUN, run);
         c.autoplay.config.enabled = true;
         let goal = Goal::At {
             place: Place {
@@ -1013,14 +1018,14 @@ fn the_sewer_ramp_is_flown_up_at_any_frame_rate_with_no_fall_through_it() {
                 break;
             }
             let p = c.my_position().unwrap() - origin;
-            assert!(p.z > 25.0, "{hz} Hz: fell through at {p:?}");
+            assert!(p.z > 25.0, "{hz} Hz, Run {run}: fell through at {p:?}");
             c.world.tick(dt);
             c.tick_player(crate::player::Input::default(), dt, now);
             c.pathfinder.settle(Duration::from_millis(50));
         }
         assert!(
             there,
-            "{hz} Hz: not there: {:?}",
+            "{hz} Hz, Run {run}: not there: {:?}",
             c.my_position().map(|p| p - origin)
         );
     }

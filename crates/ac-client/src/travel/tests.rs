@@ -1799,21 +1799,27 @@ fn the_walk_from_the_invitation_landing_into_ithaencs_catacombs_is_flown_across_
     let o = |cell: u32| ac_world::landblock_origin(cell);
     let landing = (o(0xF618_000C) + Vec3::new(40.0, 89.0, 182.0), 0xF618_000C);
     let inside = (o(0x02B7_02F1) + Vec3::new(70.0, -60.0, 0.0), 0x02B7_02F1);
+    // Flown at a fresh character's pace and at Blargerton's, whose 1.5 m frames flew past aims.
+    let flown = |t: &crate::walk_trial::Trial, run: u32| {
+        let mut c = crate::walk_trial::standing_at(60, t);
+        crate::testkit::trained_in(&mut c, ac_world::stats::skill::RUN, run);
+        crate::walk_trial::run_on(&mut c, t)
+    };
     let t = crate::walk_trial::journey(60, "invitation landing to the catacombs", landing, inside);
-    let got = crate::walk_trial::run(60, &t);
-    assert!(
-        matches!(got, crate::walk_trial::Outcome::Arrived { .. }),
-        "{got:?}"
-    );
     // From the catacombs' own exit, 20 m off: the walk to the portal is refused first, in the
     // region, and that refusal is no bar to the journey flown.
     let exit = (o(0xF418_000B) + Vec3::new(36.0, 60.0, 191.0), 0xF418_000B);
-    let t = crate::walk_trial::journey(60, "the ruins exit to the catacombs", exit, inside);
-    let got = crate::walk_trial::run(60, &t);
-    assert!(
-        matches!(got, crate::walk_trial::Outcome::Arrived { .. }),
-        "{got:?}"
-    );
+    let from_exit = crate::walk_trial::journey(60, "the ruins exit to the catacombs", exit, inside);
+    for run in [0, crate::testkit::BLARGERTONS_RUN] {
+        for t in [&t, &from_exit] {
+            let got = flown(t, run);
+            assert!(
+                matches!(got, crate::walk_trial::Outcome::Arrived { .. }),
+                "{}, Run {run}: {got:?}",
+                t.name
+            );
+        }
+    }
     // Kept to the game's rules, there is no flying: the walk is refused, not pushed at a cliff.
     let ruins = o(0xF418_000B) + Vec3::new(36.0, 60.0, 191.0);
     let portal = o(0xF418_000C) + Vec3::new(36.0, 79.3, 195.0);

@@ -124,6 +124,9 @@ pub struct Player {
     /// ground: the distance to whatever it is walking to. Cleared by
     /// whoever is not steering it. See the walk.
     pub step_cap: Option<f32>,
+    /// The furthest this frame may carry it up or down in flight: the height to what it flies to
+    /// (docs/movement-plan.md, no frame's step carries past its aim).
+    pub climb_cap: Option<f32>,
     /// The fastest the steering lets the body go (m/s): a drop is stepped off at its graph's pace.
     pub pace_cap: Option<f32>,
     /// Terrain types that are water, read from the region on first use (see `water_types`).
@@ -421,6 +424,7 @@ impl Player {
             capsule: Capsule::default(),
             wedged_for: 0,
             step_cap: None,
+            climb_cap: None,
             pace_cap: None,
             water_types: None,
             vz: 0.0,
@@ -606,7 +610,12 @@ impl Player {
             return false;
         }
         let old = self.world_position();
-        let world = old + vel * dt;
+        // Never flown past what it flies to, on the flat or the height (`step_cap`, `climb_cap`).
+        let mut step = self.capped(vel * dt);
+        if let Some(cap) = self.climb_cap {
+            step.z = step.z.clamp(-cap, cap);
+        }
+        let world = old + step;
         let dungeon = self.is_indoors() && self.in_dungeon(assets);
         let blk = if dungeon {
             self.landblock()
@@ -1223,14 +1232,16 @@ impl Player {
         }
         let strides = ((reach / STRIDE).ceil() as usize).clamp(1, MAX_STRIDES);
         let share = 1.0 / strides as f32;
-        let cap = self.step_cap;
+        let (cap, climb) = (self.step_cap, self.climb_cap);
         let was_moving = self.moving;
         let mut moved = false;
         for _ in 0..strides {
             self.step_cap = cap.map(|c| c * share);
+            self.climb_cap = climb.map(|c| c * share);
             moved |= self.step(assets, input, dt * share);
         }
         self.step_cap = cap;
+        self.climb_cap = climb;
         // Where a walk ended is owed: no MoveToState tells it while a server walk is stood aside for,
         // and ACE judges the use from the last report (Player_Move.cs:127), up to 250 ms short.
         if was_moving && !moved && !asked {
@@ -1242,6 +1253,16 @@ impl Player {
         self.moving = moved;
         self.settled = (self.cell, self.local);
         moved
+    }
+
+    /// `step` held on the flat to [`Self::step_cap`].
+    fn capped(&self, mut step: Vec3) -> Vec3 {
+        let flat = Vec2::new(step.x, step.y).length();
+        if let Some(cap) = self.step_cap.filter(|c| *c > 0.0 && flat > *c) {
+            step.x *= cap / flat;
+            step.y *= cap / flat;
+        }
+        step
     }
 
     /// How fast the input asks the character to go on its feet.
@@ -1336,16 +1357,7 @@ impl Player {
         // by the next frame to come back. At the foot of a staircase it
         // reads as a character crossing and re-crossing the bottom step
         // for ever without ever climbing it.
-        let mut step = vel * dt;
-        if let Some(cap) = self.step_cap.filter(|c| *c > 0.0) {
-            let flat = Vec2::new(step.x, step.y);
-            if flat.length() > cap {
-                let scale = cap / flat.length();
-                step.x *= scale;
-                step.y *= scale;
-            }
-        }
-        let target = old + step;
+        let target = old + self.capped(vel * dt);
         let cap = self.capsule;
         let cell = self.cell;
         let indoors = self.is_indoors();
