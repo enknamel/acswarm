@@ -36,7 +36,7 @@ impl Client {
                 .filter(|(_, until)| **until > unix)
                 .map(|(t, until)| (t.clone(), *until))
                 .collect(),
-            sworn: (self.world.allegiance.as_ref()).is_some_and(|a| a.patron.is_some()),
+            sworn: self.is_sworn(),
             errand: self.errand(),
             buffs: self.buffs_left(),
             lost: self.autoplay.lost_leader,
@@ -48,6 +48,13 @@ impl Client {
             lockpick: self.lockpick(),
             stuck: self.job_stuck(),
         }
+    }
+
+    /// Sworn to a patron: by the process's fealty roster (`Autoplay::roster_sworn`), or by the
+    /// server's word once it has answered an allegiance update.
+    pub(crate) fn is_sworn(&self) -> bool {
+        self.autoplay.roster_sworn
+            || (self.world.allegiance.as_ref()).is_some_and(|a| a.patron.is_some())
     }
 
     /// The taken job's pursuit that cannot go on, in words, once worked out since it was taken:
@@ -168,7 +175,7 @@ impl Client {
     /// Housekeeping, every tick: the escort's job is pursued once sworn (rule 9) and let go when
     /// it ends, parks or halts. Never acts.
     pub(crate) fn autoplay_take_job(&mut self, now: Instant) {
-        let sworn = (self.world.allegiance.as_ref()).is_some_and(|a| a.patron.is_some());
+        let sworn = self.is_sworn();
         let wanted = self
             .escorted_job()
             .filter(|j| j.stage.is_together() && !j.quest.is_empty())

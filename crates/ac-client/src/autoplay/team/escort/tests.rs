@@ -614,3 +614,49 @@ fn a_member_on_its_way_is_waited_for_and_only_one_stuck_is_fetched() {
         }
     );
 }
+
+#[test]
+fn a_squad_sworn_in_the_roster_lets_him_hunt_alone_and_gathers_for_a_job_due() {
+    // A process started again: the squad swore the night before, the fealty roster says so, and
+    // the server has said nothing of an allegiance (ACE answers only an update request).
+    let (first, _) = two_timed();
+    let now = Instant::now();
+    let member = |sworn: bool| {
+        let mut m = testkit::character_of_level(testkit::no_data(), 5);
+        let team = &mut m.autoplay.config.team;
+        team.enabled = true;
+        team.follow = true;
+        team.lead = false;
+        let mut escort = testkit::mate(0x5000_0001, "Blargerton");
+        escort.role = Role::Escort;
+        escort.leader = true;
+        escort.leads = true;
+        m.autoplay.team = testkit::view_of(vec![escort]);
+        m.autoplay.roster_sworn = sworn;
+        assert!(m.world.allegiance.is_none());
+        m.squad_word()
+    };
+    assert!(!member(false).sworn);
+    let word = member(true);
+    assert!(word.sworn, "sworn by the roster");
+    // The escort parked at the stone, both members beside him saying so.
+    let mut c = escort_of(&["Squad A", "Squad B"]);
+    for m in &mut c.autoplay.team.mates {
+        m.squad = word.clone();
+    }
+    let me = c.my_position().unwrap();
+    c.autoplay.job = Some(EscortJob {
+        quest: String::new(),
+        squad: vec!["Squad A".into(), "Squad B".into()],
+        stage: JobStage::Park {
+            cell: 0xA9B4_0019,
+            at: me,
+        },
+    });
+    assert!(!c.escort_due(now), "he hunts alone");
+    c.autoplay.config.team.jobs = vec![first.clone()];
+    c.autoplay_escort_job(now);
+    let job = c.autoplay.job.clone().unwrap();
+    assert_eq!(job.quest, first);
+    assert!(matches!(job.stage, JobStage::Gather { .. }), "{job:?}");
+}
