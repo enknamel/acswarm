@@ -42,6 +42,18 @@ priority; a live report starts from the telemetry (`tools/telemetry.py`, `--mark
   (scenarios 2026-11-09, c0557ba1). The body's collision lift, not the route.
 
 
+- **Two region graphs plan different routes across a block seam (seen only with terrain FloorZ).**
+  With a FloorZ climb rule on terrain (stash terrain-floorz-v2, dropped: ACE trusts client
+  positions, so F985's straight walk stands), the F985 four-block-corner detour reached (-92.5,
+  252.3) rel. the goal, y = 25728.0 = 134 x 192: the body stepped 1.6 m across the seam and back,
+  each side's region graph planning another route (south-east via (-40, 196), or back to
+  (-96, 256) and up the hill), the first stride of one refused, for ever. Not seen without it.
+- **Terrain heights part about 3.6 cm along a landblock seam.** Along x = 47808 (F985) a
+  two-sided terrain slope read across the seam gave 1.82 on ground whose own slope is 0.25: two
+  blocks' triangles do not meet. Nothing in use reads a slope across a seam today (`has_floor`
+  reads ±0.25 m, which can straddle one); a one-sided read on the point's own block is in the
+  dropped stash.
+
 ## 2. Plays badly
 
 - **Experience goes to weapon skills with no weapon to use them** (Scn Blade raised Heavy Weapons
