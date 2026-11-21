@@ -77,10 +77,10 @@ const MAX_QUEST_RETRIES: u32 = 2;
 /// How long a step of each kind may take before it is let go.
 fn limit(kind: Kind) -> Duration {
     Duration::from_secs(match kind {
-        // A talk waits its turn while the agent serves others one by one: eight new characters
-        // at Jonathan at once is about 8 x ANSWER_WAIT.
-        Kind::Talk => 60,
-        Kind::Give | Kind::Unlock => 45,
+        // A talk or a give waits its turn while the agent serves others one by one: eight new
+        // characters at Jonathan at once is about 8 x ANSWER_WAIT.
+        Kind::Talk | Kind::Give => 60,
+        Kind::Unlock => 45,
         Kind::Pickup => 30,
         Kind::Wear => 8,
         Kind::Hunt => 15 * 60,
@@ -206,6 +206,8 @@ pub struct State {
     /// The route being walked: false the full tutorial, true Jonathan's
     /// way out.
     skipping: bool,
+    /// The agent refused the last give mid-emote (`give_refused`): the next waits until then.
+    busy_until: Option<Instant>,
 }
 
 impl State {
@@ -261,6 +263,7 @@ impl State {
         self.tries = 0;
         self.unlocked = false;
         self.stuck = false;
+        self.busy_until = None;
     }
 
     fn advance(&mut self) {
@@ -312,6 +315,20 @@ impl State {
             tracing::info!("academy: no walk there, acting from here");
         }
         self.stuck = true;
+    }
+
+    /// The agent refused the give in the air, busy with an emote (`Refusal::Give`, handed over by
+    /// `hear_refusal`): offered again once `answer`'s wait is out, no try counted, until the step's limit.
+    pub fn give_refused(&mut self, answer: crate::refusals::Answer, now: Instant) {
+        let crate::refusals::Answer::Soon(wait) = answer else {
+            return;
+        };
+        let giving = self.current().is_some_and(|s| s.kind == Kind::Give);
+        if !self.active || !giving || self.acted.is_none() {
+            return;
+        }
+        self.acted = None;
+        self.busy_until = Some(now + wait);
     }
 
     /// Walk toward `target`: `None` once within `stop` of it on its floor (or its walk refused,
@@ -553,6 +570,10 @@ impl State {
             let speaking = self.lines_from(&s.target, lately).next().is_some();
             if speaking {
                 return Action::Wait(format!("letting {} finish", s.target));
+            }
+            // Busy with another's emotes, which we do not hear: it is offered again shortly.
+            if self.busy_until.is_some_and(|t| v.now < t) {
+                return Action::Wait(format!("{} is busy; giving again shortly", s.target));
             }
             self.acted = Some(v.now);
             return Action::Give {
@@ -1700,6 +1721,60 @@ mod tests {
             st.step(&view(t, here, &objs, &[]), true),
             Action::Use(jonathan.guid)
         );
+    }
+
+    #[test]
+    fn a_token_refused_while_jonathan_is_busy_is_given_again_until_he_takes_it() {
+        // The second of eight at Jonathan: each give refused mid-emote, for another's Free Ride.
+        // Counted as tries, three refusals once let the step go and it did the whole tutorial.
+        let t0 = Instant::now();
+        let mut c = crate::testkit::offline_client();
+        let jonathan = npc("Jonathan", Vec3::new(22.1, -19.1, 0.0));
+        let objs = vec![jonathan.clone()];
+        let here = Vec3::new(21.0, -20.0, 0.0);
+        let token = [Carried {
+            guid: 0x9000_0002,
+            wcid: 29335,
+            wielded: false,
+        }];
+        let st = &mut c.autoplay.academy;
+        assert_eq!(
+            st.step(&view(t0, here, &objs, &[]), true),
+            Action::Use(jonathan.guid)
+        );
+        st.hear("Jonathan", "If you want to skip your training and leave the Academy early, give this token back to me.", t0 + Duration::from_millis(300));
+        st.step(
+            &view(t0 + Duration::from_millis(600), here, &objs, &token),
+            true,
+        );
+        let give = Action::Give {
+            npc: jonathan.guid,
+            item: 0x9000_0002,
+        };
+        let mut t = t0 + Duration::from_secs(3);
+        for _ in 0..8 {
+            assert_eq!(
+                c.autoplay.academy.step(&view(t, here, &objs, &token), true),
+                give
+            );
+            t += Duration::from_millis(200);
+            c.hear_refusal("AI refuse item during emote", t);
+            let st = &mut c.autoplay.academy;
+            let waited = st.step(&view(t, here, &objs, &token), true);
+            assert!(matches!(waited, Action::Wait(_)), "{waited:?}");
+            t += crate::refusals::GIVE_BUSY_AGAIN;
+        }
+        let st = &mut c.autoplay.academy;
+        assert!(st.skipping && step_named(st, "Jonathan", Kind::Give));
+        assert_eq!(st.step(&view(t, here, &objs, &token), true), give);
+        // Taken: the ride is waited for, and no tutorial.
+        let v = view(t + Duration::from_secs(1), here, &objs, &[]);
+        st.step(&v, true);
+        assert_eq!(
+            st.step(&v, true),
+            Action::Wait("waiting for the Free Ride".into())
+        );
+        assert!(st.skipping);
     }
 
     #[test]
