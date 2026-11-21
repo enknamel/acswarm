@@ -181,10 +181,10 @@ impl Client {
             .is_some_and(|pl| pl.is_indoors() && pl.in_dungeon(&assets))
     }
 
-    /// The hunting area the hunt keeps to now: none while a pursued quest is worked, whose
-    /// creatures, grounds and givers lie where they lie (a_quests_dungeon_is_hunted_under_a_hunting_area_elsewhere).
+    /// The hunting area the hunt keeps to now: none while a pursued quest or the academy's tasks are
+    /// worked, whose creatures, grounds and givers lie where they lie (a_quests_dungeon_is_hunted_under_a_hunting_area_elsewhere, academy_golems_are_fought_under_an_area_elsewhere).
     pub(crate) fn hunting_area(&self) -> Option<&HuntArea> {
-        if self.is_pursuing() {
+        if self.is_pursuing() || self.autoplay.academy.active {
             return None;
         }
         self.autoplay.config.fight.area.as_ref()
@@ -465,6 +465,31 @@ mod tests {
         assert!(json.contains("\"kind\":\"outline\""), "{json}");
         let back: HuntArea = serde_json::from_str(&json).unwrap();
         assert_eq!(back, a);
+    }
+
+    #[test]
+    fn academy_golems_are_fought_under_an_area_elsewhere() {
+        // A squad member's area was a Matron dungeon: no Sparring Golem stood in it, and the
+        // academy's hunt waited for one to appear until the step's fifteen minutes ran out.
+        let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 1);
+        c.autoplay.config.fight.area = Some(HuntArea {
+            name: "matron".into(),
+            shape: Shape::Dungeon {
+                landblock: 0x6146_0000,
+                rooms: Vec::new(),
+            },
+        });
+        let mut golem = crate::testkit::creature(0x8000_0001, "Sparring Golem");
+        golem.position = crate::testkit::placed(
+            0x8602_026D,
+            ac_world::landblock_origin(0x8602_0000) + Vec3::new(78.0, -20.0, 0.0),
+        );
+        assert!(!c.area_allows(&golem, true), "fought outside the area");
+        c.autoplay.academy.active = true;
+        assert!(
+            c.area_allows(&golem, true),
+            "the academy's task under the area"
+        );
     }
 
     #[test]
