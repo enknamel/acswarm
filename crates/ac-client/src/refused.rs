@@ -63,6 +63,12 @@ impl Client {
                 let answer = crate::refusals::answer(&refusal);
                 self.autoplay.growth.shop.buy_refused(answer, now);
             }
+            // A gem used below its level: the journey leaves it out at once rather than use it
+            // until its tries run out (see `Client::hear_level_refusal`).
+            Refusal::Level => {
+                tracing::info!("the server refused ({refusal:?}): {text}");
+                self.hear_level_refusal();
+            }
             // A give to someone mid-emote: the hand-in gives again once it is over, no stall
             // counted (see `Client::hear_give_refusal`).
             // The gives under way hear it too (see `Client::hear_gift_refusal`).

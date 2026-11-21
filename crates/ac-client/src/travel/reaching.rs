@@ -180,7 +180,7 @@ impl Client {
         let prefs = self.travel_prefs().in_dungeon(underground);
         // Portal gems in the pack are ways to get somewhere too, and
         // unlike a recall they need no skill or components: carrying one
-        // is the whole requirement.
+        // at its level is the whole requirement.
         let gems: Vec<trip::Gem> = self
             .carried_gems()
             .into_iter()

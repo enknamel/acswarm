@@ -1393,6 +1393,45 @@ fn a_portal_that_turns_us_away_is_left_out() {
 }
 
 #[test]
+fn a_gem_below_its_level_is_no_way_to_go() {
+    // A level-5 character used the Facility Hub Portal Gem (UseRequiresLevel 10) four times, 8 s
+    // apart, "not high enough level" each time, and stood 32 s before going another way.
+    const GEM: u32 = 0x80B6_F6BC;
+    let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 5);
+    crate::testkit::thing_in_the_pack(&mut c, GEM, "Facility Hub Portal Gem", 1);
+    c.world.objects.get_mut(&GEM).unwrap().weenie_class_id = 49563;
+    assert!(c.carried_gems().is_empty(), "planned below its level");
+    c.world.stats.level = 10;
+    assert_eq!(c.carried_gems().len(), 1, "left out at its level");
+}
+
+#[test]
+fn a_gem_turned_away_for_level_is_left_out_at_once() {
+    // A gem whose level the table does not know: the server's words leave it out at the first use.
+    const GEM: u32 = 0x80B6_F6BD;
+    let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 5);
+    let exit = Place::on_map(Vec2::new(26_502.1, 312.6));
+    let trip = Trip {
+        steps: vec![Step::Gem {
+            guid: GEM,
+            name: "Facility Hub Portal Gem".into(),
+            exit,
+            summons: false,
+        }],
+        seconds: 10.0,
+    };
+    crate::testkit::set_out_on(&mut c, trip, within_reach(exit));
+    let now = Instant::now();
+    // Heard before the gem is used, it answers some other use.
+    c.hear_refusal("You are not high enough level to use that!", now);
+    assert!(c.travel.refused_gems.is_empty() && !c.travel.replan_due);
+    c.travel.state.gem_used = Some(now);
+    c.hear_refusal("You are not high enough level to use that!", now);
+    assert_eq!(c.travel.refused_gems, vec![GEM]);
+    assert!(c.travel.replan_due, "planned again without it");
+}
+
+#[test]
 #[ignore = "needs AC_DATA_DIR"]
 fn a_portal_walked_into_again_after_too_recently_is_not_refused_as_stalled() {
     // Blargerton in the Town Network, off the Holtburg portal and into the Facility Hub's: turned

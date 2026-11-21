@@ -57,6 +57,7 @@ impl Client {
         // Each way an item opens: the item, its name, where it lands, and the NPC it is handed to.
         let mut ways: Vec<(u32, String, Place, Option<Place>)> = ac_world::gems::all()
             .iter()
+            .filter(|g| g.is_usable_at(level))
             .map(|g| {
                 let exit = Place {
                     at: g.at,

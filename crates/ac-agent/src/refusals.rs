@@ -32,6 +32,9 @@ pub enum Refusal<'a> {
     Use { item: &'a str, why: UseRefusal },
     /// It would not use `item` on `target`: not a thing it works on.
     UseWith { item: &'a str, target: &'a str },
+    /// It would not let the character use what it just used: below the level that thing needs.
+    /// The line names nothing, so it answers the use just sent.
+    Level,
     /// It would not buy `item` off the character, or would not pay for the sale.
     Sell {
         item: Option<&'a str>,
@@ -305,6 +308,11 @@ pub fn refused(text: &str) -> Option<Refusal<'_>> {
         .and_then(|s| s.split_once(" with the "))
     {
         return Some(Refusal::UseWith { item, target });
+    }
+    // WorldObjects/WorldObject_Use.cs:294 (the item's UseRequiresLevel, :289-292)
+    //   "You are not high enough level to use that!"
+    if text == "You are not high enough level to use that!" {
+        return Some(Refusal::Level);
     }
 
     // WorldObjects/Player_Commerce.cs:271
@@ -591,6 +599,8 @@ pub fn answer(refusal: &Refusal) -> Answer {
         Refusal::Affect { .. } => Answer::Never,
         // Wielding or picking up is the caller's to do first; asking again from here gets the same answer.
         Refusal::Use { .. } | Refusal::UseWith { .. } => Answer::Never,
+        // Only experience raises a level, never a wait.
+        Refusal::Level => Answer::Never,
         // Nothing at the counter changes what it will not buy or has no room to pay for: the trip goes
         // on without that item, or ends.
         Refusal::Sell { .. } | Refusal::Buy { .. } => Answer::Never,
@@ -792,6 +802,14 @@ mod tests {
                 target: "Leather Cap"
             })
         );
+    }
+
+    #[test]
+    fn a_thing_below_its_level_is_never_used_again() {
+        // The Facility Hub Portal Gem at level 5: its UseRequiresLevel is 10.
+        let r = refused("You are not high enough level to use that!");
+        assert_eq!(r, Some(Refusal::Level));
+        assert_eq!(answer(&r.unwrap()), Answer::Never);
     }
 
     #[test]

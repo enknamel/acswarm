@@ -1,5 +1,6 @@
-//! The server turning the journey's portal away for a reason no wait cures: the mouth is left out
-//! and the journey planned again at once, held or not (test: a_portal_that_turns_us_away_is_left_out).
+//! The server turning the journey's portal or gem away for a reason no wait cures: it is left out
+//! and the journey planned again at once, held or not (test: a_portal_that_turns_us_away_is_left_out,
+//! a_gem_turned_away_for_level_is_left_out_at_once).
 
 use crate::Client;
 
@@ -96,6 +97,19 @@ impl Client {
         if taken {
             self.travel.state.portal_since = None;
             self.travel.replan_due = true;
+        }
+    }
+
+    /// "Not high enough level" came in: the gem the journey's step has used is left out at once.
+    /// A level the gem table knows keeps it out of the plan; this is for one it does not.
+    pub(crate) fn hear_level_refusal(&mut self) {
+        if self.travel.state.gem_used.is_none() {
+            return;
+        }
+        if let Some(ac_world::trip::Step::Gem { guid, name, .. }) = self.travel_step().cloned() {
+            if !self.travel.refused_gems.contains(&guid) {
+                self.travel_gem_refused(guid, &name, "needs a higher level");
+            }
         }
     }
 }

@@ -39,6 +39,8 @@ pub struct Gem {
     pub at: Vec3,
     /// The spell it casts.
     pub spell: u32,
+    /// The least level that can use it, 0 for any: the gem's own or its portal's (see `gems.sh`).
+    pub level: u32,
 }
 
 impl Gem {
@@ -49,6 +51,11 @@ impl Gem {
         } else {
             Use::Teleports
         }
+    }
+
+    /// Whether a character of `level` can use it: below it, ACE turns the use or its summon away.
+    pub fn is_usable_at(&self, level: u32) -> bool {
+        level >= self.level
     }
 }
 
@@ -67,7 +74,7 @@ fn parse(text: &str) -> Vec<Gem> {
             continue;
         }
         let f: Vec<&str> = line.split(',').collect();
-        if f.len() != 7 {
+        if f.len() != 8 {
             continue;
         }
         let (Ok(wcid), Ok(cell)) = (f[0].parse::<u32>(), u32::from_str_radix(f[2], 16)) else {
@@ -83,6 +90,7 @@ fn parse(text: &str) -> Vec<Gem> {
             cell,
             at: crate::landblock_origin(cell) + Vec3::new(x, y, z),
             spell: f[6].trim().parse().unwrap_or(SUMMON_PORTAL),
+            level: f[7].trim().parse().unwrap_or(0),
         });
     }
     out.sort_by_key(|g| g.wcid);
@@ -132,6 +140,17 @@ mod tests {
     }
 
     #[test]
+    fn a_gem_knows_the_least_level_that_can_use_it() {
+        // Its own UseRequiresLevel: "You are not high enough level to use that!" below 10.
+        let hub = of(49563).expect("Facility Hub Portal Gem");
+        assert_eq!(hub.level, 10);
+        assert!(!hub.is_usable_at(5) && hub.is_usable_at(10));
+        // Its portal's MinLevel, checked when it summons.
+        assert_eq!(of(30804).expect("Singularity Caul Asylum").level, 90);
+        assert!(of(26059).expect("Adams' Beach Portal Gem").is_usable_at(1));
+    }
+
+    #[test]
     fn a_gem_is_found_by_what_it_is() {
         // The Al-Arqas gem links to the Al-Arqas portal.
         let g = search("Al-Arqas Portal Gem", Vec2::ZERO);
@@ -155,7 +174,7 @@ mod tests {
 
     #[test]
     fn bad_lines_are_skipped() {
-        let v = parse("# c\n\nnope,x\n7,A Gem,A9B40019,1.0,2.0,3.0,157\nx,Bad,ZZ,1,2,3,4\n");
+        let v = parse("# c\n\nnope,x\n7,A Gem,A9B40019,1.0,2.0,3.0,157,0\nx,Bad,ZZ,1,2,3,4,0\n");
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].wcid, 7);
         assert_eq!(v[0].name, "A Gem");

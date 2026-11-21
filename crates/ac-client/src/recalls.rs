@@ -125,17 +125,21 @@ impl Client {
         out
     }
 
-    /// The portal gems in the pack, as ways to get somewhere.
+    /// The portal gems in the pack the character's level can use, as ways to get somewhere.
     ///
-    /// A gem needs no skill, no components and no mana: carrying it is
-    /// the whole requirement, which makes it the cheapest hop a
-    /// character has and often the only one to a place with no portal
-    /// near it. It is spent when used, so a journey uses each once.
+    /// A gem needs no skill, no components and no mana: carried at its
+    /// level, which makes it the cheapest hop a character has and often
+    /// the only one to a place with no portal near it. It is spent when
+    /// used, so a journey uses each once.
     pub fn carried_gems(&self) -> Vec<ac_world::trip::Gem> {
+        let level = self.world.stats.level.max(1) as u32;
         self.world
             .inventory()
             .filter_map(|o| {
                 let g = ac_world::gems::of(o.weenie_class_id)?;
+                if !g.is_usable_at(level) {
+                    return None;
+                }
                 Some(ac_world::trip::Gem {
                     guid: o.guid,
                     name: g.name.clone(),
