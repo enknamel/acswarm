@@ -139,20 +139,25 @@ were `@create`d (their drops are in the data). Every timer is 72000 s (ace_world
   an `@create`d item skips (Player_Inventory.cs:1249-1262).
 - `/myquests` is switched off on the local ACE, so the client never hears a pickup stamp there.
 
-## 4. No fellowship for the squad
+## 4. The squad's own XP-sharing fellowship
 
-Kill XP is not what the squad earns, so a fellowship has nothing to share for them.
-- **Fixed `AwardXP` is split** flat across the fellows (Fellowship.cs:508-520). That breaks even
-  only when every member hands in every time, and it loses when one is away.
-- **Level-scaled and no-share awards** never touch the fellowship.
-- **Loot needs no fellowship.** Blargerton's open and close lets the squad loot (Corpse.cs:207-233).
+Asked for by the user on 2026-11-21: "The squad needs to form an xp sharing fellowship". This
+replaces the earlier "no fellowship for the squad".
 
-So the squad hands in **outside any fellowship**, and the squad role turns fellowship off.
-
-An aside that needs no rule: Blargerton *in* a fellowship with the squad would switch sharing off,
-since they are 10+ levels apart (Player_Xp.cs:53-68). Each member's quest XP would then stay whole,
-and fellow loot rights would come with it. That is the same result, so the plan keeps him out, as
-decided.
+- **The eight, never Blargerton.** XP is shared only while every fellow is within 10 levels of the
+  founder, or all are 50+ (Fellowship.cs:451-492). Blargerton (122) in it would switch sharing off,
+  so it holds the squad only.
+- **Founded by the first of the squad** by name, Squad A of the chain (`is_squad_founder`), with
+  share-XP asked (the founding's flag, Player_Fellowship.cs:19-28; Fellowship.cs:51-54). The rest
+  accept the invitations (`autoplay_accept_invites`). A fellowship is closed: only its leader
+  recruits (Fellowship.cs:65).
+- **The team's own recruiting**, not a new path: the founder gathers from the team's housekeeping,
+  autoplay on or off and parked alike, since catch up holds a parked member's tick.
+- **The escort stays out.** He founds none and turns down every invitation, and the recruiter never
+  asks him.
+- **What it shares.** Fixed `AwardXP` is split flat across the fellows (Fellowship.cs:508-520).
+  Level-scaled and no-share awards never touch the fellowship. Loot needs none: Blargerton's open
+  and close lets the squad loot (Corpse.cs:207-233).
 
 ## 5. The allegiance chain
 
@@ -190,13 +195,13 @@ Fleet roles (crates/ac-plugin/src/lib.rs) gain **Escort** and **Squad**. The tea
   `wanted_by_mate`). The shut tells that member the item is its own (`judge_shut`).
 
 **Squad** (the 8):
-- Team, follow and autoplay are on. Fight and fellowship are off.
+- Team, follow, autoplay and fellowship are on; fight is off. Its fellowship is its own (section 4).
 - Its XP is quests' alone, so it fights nothing.
 - It loots its own quest items off the opened bodies and hands them in.
 - It needs a loot profile that takes only its quest items (rule 7 below).
 
 **Back at 50.** Leader or Follower brings back what the two roles turned off: the team role
-Fighter, the fellowship, and the follower's fighting.
+Fighter, the escort's fellowship, and the follower's fighting.
 
 **Making the squad.** `squad::Template` holds the count (at most 8), template, heritage, sex and
 town. The fleet panel's Make squad button makes it for the session being played:
@@ -268,7 +273,11 @@ drops for the squad alone. Anything beyond these is asked first.
    (section 3).
 9. The chain is sworn by fealty's `Chain` shape as each member leaves the Academy, before its first
    hand-in. *Built:* the chain. The Squad role pursues nothing until a job is taken up, and a job
-   is taken up only once sworn (`autoplay_take_job`); the escort starts none until all are.
+   is taken up only once sworn (`autoplay_take_job`); the escort starts none until all are. Sworn
+   is this process's fealty roster's word, handed to each member (`roster_sworn`), with the
+   server's as a second source: ACE says an allegiance only at an oath or when asked
+   (Player_Allegiance.cs:134, GameActionAllegianceUpdateRequest.cs:19). The sworn squad shares XP
+   in its own fellowship (section 4), at the user's request of 2026-11-21.
 
 ## 10. Escort jobs (built 2026-11-20, one job run live)
 
