@@ -16,7 +16,7 @@ One `Client` per game session: connection, `World`, body, the manual actions a U
 - once no leader is followed, whatever switched it off: `stop_following()`, which lets go of only
   the walk and the journey following planted; on the tick one is, its own plans for the road go
 - with the team on, even with autoplay off: `autoplay_accept_invites()`, and `autoplay_fellowship()`
-  for a leader played by hand; always `autoplay_close_unwanted_window()`
+  for a leader played by hand, and a squad's founder (`is_squad_founder`) always; always `autoplay_close_unwanted_window()`
 - with autoplay off, `autoplay_by_hand()`: the team rules a player keeps, and then it returns, as
   it does with no character in the world
 - `autoplay_watch_the_ground()`, whose clocks are wound before any step can claim the tick
@@ -166,7 +166,7 @@ target covers its submodules, and a rule's own status line (`note`, `say`) comes
   resume the journey, explore and a ground step aside, none is put aside; the area limits its fights.
   An escort's squad (docs/squad-design.md) follows it into dungeons (`follow_into()`), holds while it fights, parks, and does its own errand once the escort stands at it (`is_released()`); on a job's road the escort fights nothing (`autoplay_escort()`).
 - Played by hand, `autoplay_by_hand()`: with autoplay off only the team's own rules run -- invites,
-  a leader's fellowship, following, assisting and recounting what it is short of (`autoplay_stock`). Nothing takes the legs or the hands for an errand
+  a leader's or squad founder's fellowship, following, assisting and recounting what it is short of (`autoplay_stock`). Nothing takes the legs or the hands for an errand
   of its own: no town run, no ground, no experience spent, no weapon changed, no target picked.
   The assist asks only `joins_the_team_on()`: the player's rules, not `can_take_on()`.
 - Refusals table: `refused()` quotes ACE's words with `File.cs:line` and `answer()` sets the wait;

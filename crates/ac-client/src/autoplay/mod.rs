@@ -683,10 +683,12 @@ impl Client {
         self.autoplay.was_on = on;
         // The team's housekeeping runs whether or not the character
         // plays on its own: a leader played by hand still gathers the
-        // fellowship, and everyone answers its invitations.
+        // fellowship, and everyone answers its invitations. A squad's
+        // founder gathers here always: parked, catch up holds the tick.
         if self.autoplay.config.team.enabled && self.world.player_guid.is_some() {
             self.autoplay_accept_invites();
-            if self.autoplay.config.team.lead && !self.autoplay.config.enabled {
+            let by_hand = self.autoplay.config.team.lead && !self.autoplay.config.enabled;
+            if by_hand || self.is_squad_founder() {
                 self.autoplay_fellowship(now);
             }
         }

@@ -262,6 +262,20 @@ impl Client {
             .is_some_and(|o| self.option_enabled(o))
     }
 
+    /// Whether this character founds its squad's fellowship: following an escort, the first by name
+    /// of the squad following him on the board (Squad A of a chain). Its XP is shared (the founding
+    /// asks it, Player_Fellowship.cs:19-28); the escort, levels apart, stays out (Fellowship.cs:477-492).
+    pub(crate) fn is_squad_founder(&self) -> bool {
+        let Some(escort) = self.escort_leader().map(|m| m.guid) else {
+            return false;
+        };
+        let me = self.world.stats.name.as_str();
+        !me.is_empty()
+            && (self.autoplay.team.mates.iter())
+                .filter(|m| m.following && m.guid != escort && m.role != Role::Escort)
+                .all(|m| m.name.as_str() > me)
+    }
+
     /// The fellowship this character founded is given up when the team's
     /// rightful leader has one of its own (see [`rival_leader`]): the
     /// server refuses no founding (ACE `Player_Fellowship.cs`,
@@ -331,7 +345,7 @@ impl Client {
             .fellowship
             .as_ref()
             .is_some_and(|f| Some(f.leader) == self.world.player_guid);
-        if !self.autoplay.team.leader && !leads_this {
+        if !self.autoplay.team.leader && !leads_this && !self.is_squad_founder() {
             return false;
         }
         let Some(me) = self.my_position() else {
