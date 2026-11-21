@@ -210,3 +210,14 @@ fn a_member_says_its_job_cannot_go_on_once_its_pursuit_is_worked_out() {
         "{said}"
     );
 }
+
+#[test]
+fn a_session_with_no_escort_says_nothing_of_squads() {
+    let mut c = member_on(working("sword"));
+    c.autoplay.team.mates[0].role = Role::Fighter;
+    c.quest_log
+        .waits
+        .insert("running".into(), crate::holdings::unix_now() + 600);
+    sworn(&mut c);
+    assert_eq!(c.squad_word(), SquadWord::default());
+}

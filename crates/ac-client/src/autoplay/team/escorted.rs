@@ -11,14 +11,27 @@ use crate::autoplay::{Doing, Role};
 use crate::body::server_walk::reached;
 use crate::Client;
 
+/// Enchantment time is said in whole steps of this (seconds): a word unchanged between steps
+/// compares equal, and an escort's top-up (`top_up_within`, 300 s) is a step early at most.
+const BUFF_STEP: f32 = 60.0;
+
 impl Client {
-    /// What this character says on the board for an escort's jobs: an escort its job; anyone its
-    /// running timers, oath, working pursuit, enchantments and whether it lost its leader.
+    /// What this character says on the board for an escort's jobs: an escort its job; one following
+    /// an escort its running timers, oath, working pursuit, enchantments and whether it lost him;
+    /// anyone else nothing, so the rows it says each round compare equal.
     pub fn squad_word(&self) -> SquadWord {
+        if self.autoplay.config.team.role == Role::Escort {
+            return SquadWord {
+                job: self.autoplay.job.clone(),
+                ..Default::default()
+            };
+        }
+        if self.escort_leader().is_none() {
+            return SquadWord::default();
+        }
         let unix = crate::holdings::unix_now();
-        let escort = self.autoplay.config.team.role == Role::Escort;
         SquadWord {
-            job: self.autoplay.job.clone().filter(|_| escort),
+            job: None,
             waits: (self.quest_log.waits.iter())
                 .filter(|(_, until)| **until > unix)
                 .map(|(t, until)| (t.clone(), *until))
@@ -88,6 +101,7 @@ impl Client {
             .into_iter()
             // One with no end is infinity, which JSON cannot carry: the whole row would go unheard.
             .filter_map(|c| Some((c, self.category_left(c, 0)?.min(f32::MAX))))
+            .map(|(c, left)| (c, (left / BUFF_STEP).floor() * BUFF_STEP))
             .collect()
     }
 
