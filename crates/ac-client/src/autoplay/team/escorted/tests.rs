@@ -100,7 +100,7 @@ fn a_parked_squad_stands_at_the_lifestone_rather_than_following() {
 
 #[test]
 fn a_member_following_its_escort_still_works_out_its_pursuit() {
-    // Its errand is what he leads to: held "following" there was none, and the job stood still.
+    // Its errand is what he leads to: held "following", it would have none to lead to.
     let mut c = member_on(working("give:32847"));
     assert!(c.is_led());
     assert_eq!(c.pursuit_leader(), None);
@@ -120,7 +120,7 @@ fn a_member_calls_on_its_giver_only_with_its_escort_standing_there() {
 #[test]
 fn a_buff_with_no_end_is_said_as_a_number_the_board_can_carry() {
     // `category_left` is infinity for one that never ends (an admin's `@god`); JSON writes that
-    // as null, and the escort's whole row went unheard by its squad.
+    // as null, and a row with a null in it is not read.
     let mut c = member_on(working("sword"));
     let clock = ac_net::packet::build(
         ac_net::packet::Header {
@@ -154,10 +154,10 @@ fn a_buff_with_no_end_is_said_as_a_number_the_board_can_carry() {
 
 #[test]
 fn a_member_released_at_its_errand_goes_to_pick_it_up() {
-    // Live, 2026-11-20: the escort stood at the Log Book and both members stood "waiting" 90 m off.
+    // Let go at the Log Book while the escort stands there, it walks to it.
     let mut c = member_on(working("give:32847"));
     sworn(&mut c);
-    // As the Squad role leaves it: a party restock held it, its pack empty of what it never casts.
+    // As the Squad role leaves it: a party restock would hold an empty pack in town.
     c.autoplay.config.team.restock.together = false;
     let me = c.my_position().unwrap();
     let book = me + Vec3::new(0.0, 60.0, 0.0);

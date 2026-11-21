@@ -1134,8 +1134,8 @@ mod tests {
 
     #[test]
     fn a_goal_on_a_slope_too_steep_to_stand_is_reached_at_its_foot() {
-        // Live 2026-11-20: an escort slid up a hillside by Lord Marsan's Log Book (2A920008) and his
-        // squad, asked to within 4 m of him, had no way: no node stands on such a slope.
+        // A leader slid up a hillside too steep to stand (2A920008 by Lord Marsan's Log Book): no
+        // node stands on the slope, so the goal is its foot.
         let w = CollisionWorld::default();
         let terrain = |x: f32, _y: f32| Some(if x < 10.0 { 0.0 } else { (x - 10.0) * 2.0 });
         let ground = Ground {

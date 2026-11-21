@@ -662,7 +662,7 @@ fn a_fight_is_let_go_for_the_pursued_source_come_in_reach() {
 
 #[test]
 fn an_escort_on_a_job_fights_only_at_its_source_and_a_members_attacker_first() {
-    // Rule 1 as the user put it, 2026-11-20: on the road nothing is fought; at the source the
+    // Rule 1 (docs/squad-design.md section 9): on the road nothing is fought; at the source the
     // sought creature and what is after the squad, the attacker first; the rest left alone.
     let now = Instant::now();
     let cfg = Fight::default();

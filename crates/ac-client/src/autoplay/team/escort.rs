@@ -488,7 +488,7 @@ impl Client {
                     });
                 }
                 // One that cannot go on with it: the whole group returns and waits for a human
-                // (the user, 2026-11-20), never another job in its place.
+                // (squad-design.md section 10), never another job in its place.
                 let stuck = squad.iter().find_map(|m| {
                     let why = m.squad.stuck.as_ref()?;
                     let done = is_waiting(&job.quest, &m.squad.waits, unix);
@@ -652,10 +652,10 @@ impl Client {
     }
 }
 
-/// Metres from the lifestone a member stands parked at: the user's 20 m (`plan::ESCORT_BEHIND`).
+/// Metres from the lifestone a member stands parked at: rule 2's 20 m (`plan::ESCORT_BEHIND`).
 const ESCORT_PARKED: f32 = crate::plan::ESCORT_BEHIND;
 
-/// Rule 4's protections, each the best known (`spell_by_name`): the user's default, 2026-11-20.
+/// Rule 4's protections, each the best known (`spell_by_name`): the approved default set.
 const PROTECTIONS: [&str; 8] = [
     "Armor Other",
     "Blade Protection Other",

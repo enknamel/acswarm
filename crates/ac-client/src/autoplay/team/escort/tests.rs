@@ -29,7 +29,7 @@ fn waiting_on(id: &str, until: u64) -> Vec<(String, u64)> {
 
 #[test]
 fn a_job_is_taken_only_when_it_is_due_for_every_member() {
-    // The user, 2026-11-20: the squad does every quest together, so its timers stay in step.
+    // The squad does every quest together, so its timers stay in step (squad-design.md section 10).
     let (first, second) = two_timed();
     let jobs = vec![first.clone(), second.clone()];
     let now = 1_000_000;
@@ -165,7 +165,7 @@ fn a_sworn_squad_is_gathered_for_a_job_due_and_parked_with_none() {
 
 #[test]
 fn a_member_dead_is_gone_back_for_and_one_gone_from_the_board_halts_the_job() {
-    // The user, 2026-11-20: the group recovers its own, or returns and waits for a human.
+    // The group recovers its own, or returns and waits for a human (squad-design.md section 10).
     let (first, _) = two_timed();
     let now = Instant::now();
     let mut c = escort_of(&["Squad A", "Squad B"]);
@@ -314,8 +314,8 @@ fn each_default_job_is_open_only_to_a_squad_the_game_lets_reach_its_source() {
 
 #[test]
 fn a_job_a_member_cannot_go_on_with_halts_for_a_human() {
-    // The user, 2026-11-20: "the whole group returns and pauses for resetting and human
-    // intervention", not another job in its place.
+    // The whole group returns and pauses for a human (squad-design.md section 10), not another
+    // job in its place.
     let (first, second) = two_timed();
     let now = Instant::now();
     let mut c = escort_of(&["Squad A", "Squad B"]);
@@ -500,8 +500,7 @@ fn an_escorts_job_crosses_the_board() {
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
 fn the_squad_is_parked_by_a_stone_on_the_map_never_from_the_academy() {
-    // Live 2026-11-20: an escort made fresh in the Academy (0x8602, a dungeon) parked his squad at
-    // Qalaba'r, the town nearest the dungeon's own coordinates.
+    // The Academy (0x8602) is a dungeon: its own coordinates put the nearest town at Qalaba'r.
     let now = Instant::now();
     let mut c = testkit::standing_in_the_field(120, 0x8602_01AD, Vec3::new(60.0, -40.0, 0.0));
     c.autoplay.config.enabled = true;

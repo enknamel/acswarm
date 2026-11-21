@@ -479,7 +479,7 @@ fn a_team_order_never_takes_a_fight_off_the_pursued_source() {
 
 #[test]
 fn an_escort_waits_for_one_of_its_squad_more_than_twenty_metres_behind() {
-    // Rule 2 (docs/squad-design.md section 9): the user's 20 m, not a leader's four following
+    // Rule 2 (docs/squad-design.md section 9): 20 m, not a leader's four following
     // distances, and only on a job: a parked squad is not waited for.
     let now = Instant::now();
     let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 120);
@@ -530,7 +530,7 @@ fn an_escort_waits_for_one_of_its_squad_more_than_twenty_metres_behind() {
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
 fn an_escort_waiting_for_its_squad_stands_still() {
-    // Live 2026-11-20: Sqd Lead said "waiting for Sqd Eta (90 m off)" while walking on at 13 m/s.
+    // Rule 2: a journey under way walks the body on by itself; waiting puts it down.
     let mut c =
         crate::testkit::standing_in_the_field(120, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
     c.autoplay.config.enabled = true;

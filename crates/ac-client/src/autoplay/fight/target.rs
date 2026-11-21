@@ -256,7 +256,7 @@ impl Client {
     pub(crate) fn pick_target(&mut self, cfg: &Fight, now: Instant) -> Option<u32> {
         let underground = self.underground();
         let me = self.my_position()?;
-        // An escort on a job fights nothing on the road, healing instead (the user, 2026-11-20);
+        // An escort on a job fights nothing on the road, healing instead (squad-design.md rule 1);
         // at its source only the sought creatures and what is after the party.
         let escorting = self.escort_job().is_some();
         if escorting && !self.is_at_source() {

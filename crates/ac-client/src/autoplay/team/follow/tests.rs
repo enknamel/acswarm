@@ -673,8 +673,8 @@ fn a_squad_holds_where_it_is_while_its_escort_clears_ahead() {
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
 fn a_leader_on_a_hillside_too_steep_to_stand_is_followed_to_its_foot() {
-    // Live 2026-11-20 on the road to Lord Marsan's Log Book: the escort slid 5 m up the hillside at
-    // 2A920008 and Sqd Theta, asked to within 4 m of him, had no way (Planner(Unreached)).
+    // The hillside at 2A920008, on the road to Lord Marsan's Log Book, is too steep to stand
+    // (rise 1.67): a leader slid 5 m up it is followed to its foot, within 4 m.
     let start = Vec3::new(8071.87, 28160.19, 30.0);
     let t = crate::walk_trial::Trial {
         name: "the hillside by the Log Book".into(),

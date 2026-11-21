@@ -66,8 +66,8 @@ pub const DEAL_PATIENCE: Duration = Duration::from_secs(2);
 /// left behind, and the leader waits for it before moving the party on.
 pub const STRAGGLE_TIMES: f32 = 4.0;
 
-/// A squad member further than this behind its escort is waited for, metres: the user's word,
-/// 2026-11-20 (docs/squad-design.md section 9, rule 2).
+/// A squad member further than this behind its escort is waited for, metres (docs/squad-design.md
+/// section 9, rule 2).
 pub const ESCORT_BEHIND: f32 = 20.0;
 
 /// The longest the leader waits for stragglers before it moves on
