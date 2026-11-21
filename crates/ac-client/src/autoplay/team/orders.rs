@@ -355,7 +355,8 @@ impl Client {
         }
     }
 
-    /// An escort on a job with its squad: those more than `plan::ESCORT_BEHIND` behind it.
+    /// An escort on a job with its squad: those more than `plan::ESCORT_BEHIND` behind it, or once
+    /// it waits for them, more than `squad_inner()` (hysteresis: a squad at its pace never flaps).
     pub(crate) fn squad_behind(&self, now: Instant) -> Vec<crate::plan::Straggler> {
         if self.escort_job().is_none() || !self.autoplay.team.leader {
             return Vec::new();
@@ -364,7 +365,12 @@ impl Client {
             return Vec::new();
         };
         let hands = self.hands_of_team(now, false);
-        crate::plan::stragglers_past(me, crate::plan::ESCORT_BEHIND, &hands)
+        let limit = if self.autoplay.squad_waiting {
+            self.squad_inner()
+        } else {
+            crate::plan::ESCORT_BEHIND
+        };
+        crate::plan::stragglers_past(me, limit, &hands)
     }
 }
 

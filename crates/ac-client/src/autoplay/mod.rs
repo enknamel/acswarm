@@ -323,6 +323,12 @@ pub struct Autoplay {
     pub(crate) straggling_since: Option<Instant>,
     /// An escort's job for its squad (`team::escort`), said on the board.
     pub(crate) job: Option<team::escort::EscortJob>,
+    /// An escort waits for its squad (rule 2): from one past `ESCORT_BEHIND` until all are inside
+    /// `squad_inner()` (`autoplay_escort_job`).
+    pub(crate) squad_waiting: bool,
+    /// Members an escort watches for headway, by name: distance and space (`space_of`) when it
+    /// last gained a metre on him, and when (`is_stuck`).
+    pub(crate) squad_headway: std::collections::BTreeMap<String, (f32, u32, Instant)>,
     /// Where an escort last stood on the map (outdoors or in a building): its parking stone is
     /// chosen from here, never from a dungeon's own coordinates.
     pub(crate) on_map: Option<glam::Vec3>,

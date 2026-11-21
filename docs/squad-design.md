@@ -248,7 +248,9 @@ drops for the squad alone. Anything beyond these is asked first.
    the party, a member's attacker his next pick (`after_squad`), never dropping a fight in hand.
 2. The escort stops and waits when a member falls more than 20 m behind. *Built:* the STEPS row
    "escort" (96, above town run and fight) holds his journey while one is past
-   `plan::ESCORT_BEHIND`, on a job only. One that cannot come is recovered (section 10).
+   `plan::ESCORT_BEHIND`, on a job only, and once waiting until all are inside the follow
+   distance's `follow_break` (10 m at 4 m: `squad_inner`). One that cannot come is recovered
+   (section 10).
 3. Followers go into a dungeon after the escort, instead of waiting outside (follow.rs:155-157).
    *Built:* `follow_into` takes the portal into his dungeon (`hunt::entrance`), the visit planning
    the way whole, as keep to the area does. Any other leader is still waited for outside.
@@ -286,7 +288,7 @@ found no way to him. He says his job (`EscortJob`: quest, squad by name, stage).
 | Park | goes to the town lifestone nearest; once they are there and all sworn (an oath is sent from beside the patron), hunts alone | stands at it |
 | Gather | goes to where they are parked | follows him |
 | Work | leads to each member's errand: a hunt while any still hunts, else a fetch while any still fetches, else the first member's hand-in by name; stands by there | follows; let go to its own errand once he stands at it (`is_released`); calls on a giver only then |
-| Fetch | goes back to the member that died (it rises at its lifestone) or found no way to him | follows |
+| Fetch | goes back to the member that died (it rises at its lifestone) or is stuck: lost or waited for, it gained no metre on him in 5 s (`is_stuck`) | follows |
 | Halt | goes to the town lifestone nearest and stands; status and a warning name the member and why | stands at it |
 
 - A job is the first of `Team.jobs` whose timers run for no member, every member sworn, and whose
@@ -304,8 +306,9 @@ found no way to him. He says his job (`EscortJob`: quest, squad by name, stage).
 - Members take the job up as a pursuit once sworn, and let it go when it parks or halts. Their own
   pursuit finds the source, sought creatures, giver and hand-in, worked out while they follow him
   (`pursuit_leader`). He hands in nothing.
-- While he leads (Work) and one is more than 20 m behind, he stands still: a journey under way
-  is put down and planned again once the squad is up.
+- While he leads (Work) and one is more than 20 m behind, he stands still until all are within
+  10 m: a journey under way is put down and planned again once the squad is up. One on its way
+  (closing on him) is waited for, never fetched.
 - The parking stone is chosen from where he last stood on the map (outdoors or in a building),
   else a member outdoors; never from a dungeon's own coordinates (the Academy).
 - The Escort and Squad roles turn the party restock off: a member's empty pack would hold the
