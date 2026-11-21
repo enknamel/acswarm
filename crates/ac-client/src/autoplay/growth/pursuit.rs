@@ -619,10 +619,16 @@ impl Ask<'_> {
                 .iter()
                 .any(|(w, _)| wants.contains(&Want::Item(*w)) && r.want != Want::Item(*w))
         };
+        // A hand-in whose needs are not met gives nothing (Cara's five mana fields).
+        let met = |r: &Row| {
+            r.needs
+                .iter()
+                .all(|n| crate::quest_log::holds(self.facts, n))
+        };
         let mut first_stuck = None;
         for r in ac_world::quests::all()
             .iter()
-            .filter(|r| r.kind == Kind::Item && r.hand == Handing::Give && gives(r))
+            .filter(|r| r.kind == Kind::Item && r.hand == Handing::Give && gives(r) && met(r))
         {
             let Want::Item(input) = r.want else {
                 continue;

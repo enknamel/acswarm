@@ -219,3 +219,21 @@ fn a_writ_of_refuge_goal_is_had_the_fastest_way_from_holtburg() {
         other => panic!("not handed in: {other:?}"),
     }
 }
+
+#[test]
+fn cara_is_handed_the_mana_stone_for_her_golden_key_only_with_ten_mana_fields_counted() {
+    // Her rows giving the key ask MenhirResearchNPCCounter at 10 and up, which only the Menhir
+    // Rings raise: a fresh stone was handed to her six times for the key to a trinket chest.
+    let cara =
+        |s: &PursuitStep| matches!(s, PursuitStep::HandIn { row, .. } if row.giver_wcid == 42519);
+    let mut f = facts(122, &[]);
+    f.carried.insert(42490, 1);
+    let step = obtained(&f, &ChainData, 39287, 1);
+    assert!(!cara(&step), "{step:?}");
+    f.log.solves.insert("menhirresearchnpccounter".into(), 9);
+    let step = obtained(&f, &ChainData, 39287, 1);
+    assert!(!cara(&step), "five to nine pays no key: {step:?}");
+    f.log.solves.insert("menhirresearchnpccounter".into(), 10);
+    let step = obtained(&f, &ChainData, 39287, 1);
+    assert!(cara(&step), "{step:?}");
+}

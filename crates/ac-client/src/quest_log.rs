@@ -53,6 +53,8 @@ pub struct QuestLog {
     pub done: BTreeMap<String, Solved>,
     /// Unix seconds a quest may be done again, by its timer.
     pub waits: BTreeMap<String, u64>,
+    /// The server's solves of each quest a `solves:` need asks, by name: a counter no row is.
+    pub solves: BTreeMap<String, u32>,
 }
 
 impl QuestLog {
@@ -496,6 +498,11 @@ pub(crate) fn holds(facts: &QuestFacts, flag: &str) -> bool {
     }
     if let Some(quest) = ac_world::quests::fellow_need(flag) {
         return facts.fellow.iter().any(|f| f.eq_ignore_ascii_case(quest));
+    }
+    if let Some(need) = ac_world::quests::Solves::of(flag) {
+        let log = &facts.log;
+        let done = log.done.get(need.quest).map(|d| d.times);
+        return need.is_met(log.solves.get(need.quest).copied().or(done).unwrap_or(0));
     }
     facts.held.iter().any(|h| h.eq_ignore_ascii_case(flag))
         || facts.log.kills.contains_key(&flag.to_ascii_lowercase())
@@ -1263,7 +1270,10 @@ impl Client {
         let before = self.quest_log.clone();
         if let Some(counter) = kill_counter(&name) {
             self.quest_log.note_kills(counter, q.solves);
-        } else if ac_world::quests::rows_of(&name).next().is_some() {
+        } else if ac_world::quests::is_solves_asked(&name) {
+            self.quest_log.solves.insert(name.clone(), q.solves);
+        }
+        if kill_counter(&name).is_none() && ac_world::quests::rows_of(&name).next().is_some() {
             let solved = Solved {
                 at: q.last,
                 times: q.solves,
@@ -1300,6 +1310,7 @@ impl Client {
         let is_listed = |k: &String| listed.contains(&k.to_ascii_lowercase());
         self.quest_log.kills.retain(|c, _| is_listed(c));
         self.quest_log.waits.retain(|t, _| is_listed(t));
+        self.quest_log.solves.retain(|q, _| is_listed(q));
         let gone: Vec<String> = self
             .travel
             .quests_done

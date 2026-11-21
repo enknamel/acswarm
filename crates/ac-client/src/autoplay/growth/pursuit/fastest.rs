@@ -548,12 +548,14 @@ impl Ask<'_> {
             _ => None,
         }) {
             // A swap of an item for one like it (a Glowing Virindi Cloak for a Glowing Virindi
-            // Cloak) is no way to come by it.
+            // Cloak) is no way to come by it; nor one whose needs are not met (Cara's five fields).
+            let holds = |n: &String| crate::quest_log::holds(self.facts, n);
             let gives = rows_giving(item).iter().filter(|r| {
                 r.kind == Kind::Item
                     && r.hand == Handing::Give
                     && r.want != Want::Item(item)
                     && r.fits_level(level)
+                    && r.needs.iter().all(holds)
             });
             for &r in gives {
                 let Want::Item(input) = r.want else {

@@ -197,7 +197,7 @@ impl Ask<'_> {
     /// Quest row `row` worked for the flag it stamps: each flag it needs first (a flag step), then
     /// what it takes come by, then its giver used or handed it (Oswald's Lair, Ulgrim to the tree).
     fn row_step(&self, row: &'static Row, depth: usize) -> (PursuitStep, Option<Hunting>) {
-        let held = |f: &String| self.facts.held.iter().any(|h| h.eq_ignore_ascii_case(f));
+        let held = |f: &String| crate::quest_log::holds(self.facts, f);
         if let Some(need) = row.needs.iter().find(|n| !held(n)) {
             return self.flag_step_by(need, depth, true);
         }
