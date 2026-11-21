@@ -24,6 +24,8 @@ const LEVEL_MERGE: f32 = 0.3;
 const MAX_EDGE_RISE: f32 = 2.0;
 /// Steepest ground stood on (rise over run), a normal z of `FloorZ` 0.66417 (PhysicsGlobals.cs:50).
 const WALKABLE_SLOPE: f32 = 1.1256;
+/// Half the span a terrain slope is read over (metres), well inside a 24 m terrain cell.
+const SLOPE_PROBE: f32 = 0.25;
 /// Ramp points stand this far apart (metres), well under an edge's [`MAX_EDGE_RISE`] up a slope.
 const RAMP_STEP: f32 = 1.0;
 /// A floor sloping between these (its normal's z) is a ramp: steeper is a wall, flatter is level
@@ -135,6 +137,26 @@ impl<'a> Ground<'a> {
             // Off the edge of the terrain we know.
             None => None,
         }
+    }
+
+    /// Whether a body with its feet at `p` has a floor to stand on: a floor in step range, or
+    /// terrain no steeper than [`WALKABLE_SLOPE`]. A leader sliding down a hillside has none.
+    pub fn has_floor(&self, p: Vec3, cap: &Capsule) -> bool {
+        if (self.collision)
+            .footing(p, cap.radius, cap.step_up, cap.step_down)
+            .is_some()
+        {
+            return true;
+        }
+        let Some(t) = self.terrain_under(p.x, p.y) else {
+            return false;
+        };
+        let rise = |dx: f32, dy: f32| {
+            let h = |s: f32| self.terrain_under(p.x + dx * s, p.y + dy * s).unwrap_or(t);
+            (h(SLOPE_PROBE) - h(-SLOPE_PROBE)).abs() / (2.0 * SLOPE_PROBE)
+        };
+        let steep = rise(1.0, 0.0).hypot(rise(0.0, 1.0)) > WALKABLE_SLOPE;
+        !steep && t <= p.z + cap.step_up && t >= p.z - cap.step_down
     }
 
     /// The height of the walkable terrain at a world `(x, y)`: `None`

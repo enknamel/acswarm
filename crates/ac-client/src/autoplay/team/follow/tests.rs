@@ -669,3 +669,54 @@ fn a_squad_holds_where_it_is_while_its_escort_clears_ahead() {
         c.autoplay.status
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_leader_on_a_hillside_too_steep_to_stand_is_followed_to_its_foot() {
+    // Live 2026-11-20 on the road to Lord Marsan's Log Book: the escort slid 5 m up the hillside at
+    // 2A920008 and Sqd Theta, asked to within 4 m of him, had no way (Planner(Unreached)).
+    let start = Vec3::new(8071.87, 28160.19, 30.0);
+    let t = crate::walk_trial::Trial {
+        name: "the hillside by the Log Book".into(),
+        start,
+        start_cell: 0x2A92_0006,
+        goal: Vec3::new(8086.67, 28215.41, 34.99),
+        goal_cell: 0x2A92_0008,
+        stop: 4.0,
+        limit: 60.0,
+    };
+    let mut c = crate::walk_trial::standing_at(5, &t);
+    let (planned, _) = crate::walk_trial::plan_first(&mut c, &t);
+    assert!(planned.is_ok(), "{planned:?}");
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.follow = true;
+    team.lead = false;
+    let leader = Mate {
+        health: 1.0,
+        world: t.goal,
+        cell: t.goal_cell,
+        leader: true,
+        leads: true,
+        ..testkit::mate(LEADER, "Sqd Lead")
+    };
+    c.autoplay.team = testkit::view_of(vec![leader]);
+    let t0 = Instant::now();
+    let dt = Duration::from_millis(50);
+    let mut now = t0;
+    while now < t0 + Duration::from_secs(30) {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(Duration::from_secs(5));
+    }
+    let me = c.my_position().expect("on its feet");
+    assert!(!c.autoplay.lost_leader, "it found no way to its leader");
+    let flat = (me - t.goal).truncate().length();
+    assert!(
+        flat <= 4.0,
+        "at {me}, {flat:.1} m from the leader at {}",
+        t.goal
+    );
+}

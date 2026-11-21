@@ -607,7 +607,8 @@ fn nearest_from(
 }
 
 /// The goal set: nodes within `within` of `g` on its floor in sight of it, and nodes from which
-/// the body walks to `g`, or to where it stops within `within` of it.
+/// the body walks to `g`, or to where it stops within `within` of it. A goal with no floor (a
+/// leader on a hillside too steep to stand, or in the air) is the ground under it, any floor near.
 fn ends(
     ground: &Ground,
     l: &mut impl Lattice,
@@ -623,15 +624,30 @@ fn ends(
     let nav = l.nav();
     let mut ends: HashMap<u32, End> = HashMap::new();
     let mut rest: Vec<(bool, f32, u32)> = Vec::new();
-    for (_, id) in nav.near(g, r) {
+    let floored = ground.has_floor(g, cap);
+    let under = match ground.terrain_under(g.x, g.y) {
+        Some(t) if !floored => Vec3::new(g.x, g.y, t.min(g.z)),
+        _ => g,
+    };
+    // Floorless, the floors near lie any way above or below it, not only an edge's rise.
+    let ids: Vec<u32> = if floored {
+        nav.near(g, r).into_iter().map(|(_, id)| id).collect()
+    } else {
+        let (gx, gy) = nav.column_of(g);
+        (-r..=r)
+            .flat_map(|dx| (-r..=r).map(move |dy| (gx + dx, gy + dy)))
+            .flat_map(|col| nav.column_ids(col).iter().copied())
+            .collect()
+    };
+    for id in ids {
         let n = nav.nodes[id as usize];
         if !can_stand_on(q, berths, &n) {
             continue;
         }
-        let d = n.pos.distance(g);
+        let d = n.pos.distance(under);
         if d <= q.within
-            && (n.pos.z - g.z).abs() <= cap.step_up
-            && line_clear(ground.collision, n.pos, g)
+            && (!floored || (n.pos.z - g.z).abs() <= cap.step_up)
+            && line_clear(ground.collision, n.pos, under)
         {
             ends.insert(
                 id,
@@ -1105,6 +1121,44 @@ mod tests {
         let top = (Vec3::new(18.0, 4.0, 16.0), 0);
         assert!(
             points(ask(&ground, &mut g, flat_a, top, 0.0)).is_none(),
+            "climbed the cliff"
+        );
+    }
+
+    #[test]
+    fn a_goal_on_a_slope_too_steep_to_stand_is_reached_at_its_foot() {
+        // Live 2026-11-20: an escort slid up a hillside by Lord Marsan's Log Book (2A920008) and his
+        // squad, asked to within 4 m of him, had no way: no node stands on such a slope.
+        let w = CollisionWorld::default();
+        let terrain = |x: f32, _y: f32| Some(if x < 10.0 { 0.0 } else { (x - 10.0) * 2.0 });
+        let ground = Ground {
+            terrain: Some(&terrain),
+            ..inside(&w)
+        };
+        let mut g = NavGraph::new(
+            Vec2::new(0.0, 0.0),
+            Vec2::new(20.0, 8.0),
+            2.0,
+            &Capsule::default(),
+        );
+        g.build_all(&ground);
+        let flat = (Vec3::new(1.0, 4.0, 0.0), 0);
+        let on_slope = (Vec3::new(11.0, 4.0, 2.8), 0);
+        let end = points(ask(&ground, &mut g, flat, on_slope, 4.0)).expect("to the slope's foot");
+        let last = *end.last().unwrap();
+        assert!(
+            last.z.abs() < 0.1 && last.distance(Vec3::new(11.0, 4.0, 2.0)) <= 4.0,
+            "{last}"
+        );
+        assert!(
+            points(ask(
+                &ground,
+                &mut g,
+                flat,
+                (Vec3::new(18.0, 4.0, 16.0), 0),
+                4.0
+            ))
+            .is_none(),
             "climbed the cliff"
         );
     }
