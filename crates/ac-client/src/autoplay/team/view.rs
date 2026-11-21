@@ -137,9 +137,48 @@ pub struct Mate {
     /// When this process heard the row, which its place is as old as (`ac_plugin::team`); unsaid.
     #[serde(skip)]
     pub heard: Option<std::time::Instant>,
+    /// A mate played in this process as its own `Client` stands this tick ([`Mate::see_live`]);
+    /// `None` for one only heard on the board. Unsaid.
+    #[serde(skip)]
+    pub live: Option<Live>,
+}
+
+/// What a mate played in this process is doing this tick, read off its own `Client`, never the
+/// board or the server (docs/movement-plan.md, a follower walks its leader's route).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Live {
+    /// Its course, read for a leader only: the route its followers walk.
+    pub course: Option<LiveCourse>,
+    /// Its journey's step under way, when that is a portal: the one its followers take after it.
+    pub portal: Option<ac_world::trip::Step>,
+    /// When the server last carried it off (PlayerTeleport): a portal gone through.
+    pub teleported_at: Option<std::time::Instant>,
+}
+
+/// A leader's course as its steering holds it (`ac_nav::steering::Course`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LiveCourse {
+    /// When it was planned: which course this is.
+    pub planned: std::time::Instant,
+    /// Where it was planned from: the start of its first leg.
+    pub start: glam::Vec3,
+    pub waypoints: Vec<ac_nav::routing::Waypoint>,
+    /// The waypoint walked at.
+    pub next: usize,
 }
 
 impl Mate {
+    /// This mate as `c`, its session in this process, stands at `now`: place, cell and flight off
+    /// the body, never the row's; with `course`, its course too, for its followers.
+    pub fn see_live(&mut self, c: &Client, now: std::time::Instant, course: bool) {
+        let Some(pl) = c.player.as_ref() else { return };
+        self.world = pl.world_position();
+        self.cell = pl.cell;
+        self.flying = c.flies_freely();
+        self.heard = Some(now);
+        self.live = Some(c.live(course));
+    }
+
     /// The mate as the turns at a newly fallen body read it; `None` for
     /// one that would not open a body at all: played by hand, dead, not
     /// in the world yet, or not opening bodies ([`Mate::opens_bodies`]).
@@ -385,10 +424,30 @@ impl Client {
         Some(mate.world - me)
     }
 
+    /// What this character is doing this tick for a mate's view of it ([`Mate::see_live`]).
+    pub fn live(&self, course: bool) -> Live {
+        let course = (self.steering.route.as_ref())
+            .filter(|_| course)
+            .map(|c| LiveCourse {
+                planned: c.planned,
+                start: c.start,
+                waypoints: c.waypoints.clone(),
+                next: c.next,
+            });
+        let portal =
+            (self.travel_step()).filter(|s| matches!(s, ac_world::trip::Step::Portal { .. }));
+        Live {
+            course,
+            portal: portal.cloned(),
+            teleported_at: self.teleported_at,
+        }
+    }
+
     /// The walk to `mate`, to within `within`: where the world shows it, else where the team says
     /// (its cell, or the block under it when the team names none).
     pub(crate) fn mate_goal(&self, mate: &Mate, within: f32) -> crate::Goal {
-        if self.world.objects.contains_key(&mate.guid) {
+        // One played here is where its own body stands, not where the server last relayed it.
+        if mate.live.is_none() && self.world.objects.contains_key(&mate.guid) {
             return crate::Goal::Near {
                 guid: mate.guid,
                 within,

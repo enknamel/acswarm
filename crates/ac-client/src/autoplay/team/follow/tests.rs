@@ -654,6 +654,33 @@ fn a_leader_beside_it_when_its_row_was_heard_is_not_caught_up_with() {
 }
 
 #[test]
+fn a_leader_played_here_is_seen_where_his_body_stands_not_where_he_was_said() {
+    // His board row is up to a round (500 ms) old and the server's relay of him (UpdatePosition)
+    // a 250 ms report behind: at the one run rate 15 m and 7.5 m. Played here, his own body says.
+    let mut c = following(30.0);
+    let mut him = testkit::character_of_level(testkit::no_data(), 20);
+    testkit::stand(&mut him, HOLTBURG, Vec3::new(120.0, 90.0, 94.0));
+    him.world.player_guid = Some(LEADER);
+    let said = c.autoplay.team.mates[0].clone();
+    // The server last put him back where the row says.
+    let o = ac_world::WorldObject {
+        position: Some(ac_world::object::Position {
+            cell: HOLTBURG,
+            local: said.world - ac_world::landblock_origin(HOLTBURG),
+            rotation: glam::Quat::IDENTITY,
+        }),
+        ..testkit::creature(LEADER, "Verity")
+    };
+    c.world.objects.insert(LEADER, o);
+    let mut seen = said.clone();
+    seen.see_live(&him, Instant::now(), true);
+    let body = him.my_position().unwrap();
+    assert_eq!(seen.world, body, "read off the row, {}", said.world);
+    let goal = c.mate_goal(&seen, 4.0);
+    assert_eq!(goal.place().map(|p| p.at), Some(body), "{goal:?}");
+}
+
+#[test]
 fn a_squad_holds_where_it_is_while_its_escort_clears_ahead() {
     // Rule 6 (docs/squad-design.md section 9): the escort fighting, its squad stands at the last
     // spot cleared, catch up and follow both; with the fight over it follows again.

@@ -430,7 +430,7 @@ impl Client {
             )
     }
 
-    fn travel_step(&self) -> Option<&Step> {
+    pub(crate) fn travel_step(&self) -> Option<&Step> {
         self.travel.trip.as_ref()?.steps.get(self.travel.step)
     }
 

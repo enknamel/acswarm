@@ -399,6 +399,7 @@ fn describe_as(client: &ac_client::Client, session: usize, with_supplies: bool) 
         hit_by: client.attackers_lately(),
         squad: client.squad_word(),
         heard: None,
+        live: None,
     })
 }
 
@@ -513,6 +514,18 @@ impl Plugin for Team {
         // leader flag is worth to the fellowship rules.
         let names = view.mates.iter().map(|m| m.name.clone()).collect();
         view.settled = self.settling.entry(session).or_default().settle(names, now);
+        // A mate played in this process is seen where its own body stands this tick, never by its
+        // row or the server's relay; its leader's course too (docs/movement-plan.md).
+        for m in view.mates.iter_mut().filter(|m| m.guid != 0) {
+            let here = (cx.clients.iter().enumerate())
+                .find(|(j, c)| *j != session && c.world.player_guid == Some(m.guid));
+            if let Some((_, c)) = here {
+                m.see_live(c, now, m.leader);
+            }
+        }
+        let Some(client) = cx.try_client() else {
+            return;
+        };
         if client.autoplay.team != view {
             client.autoplay.team = view;
             // A body one of them emptied and found nothing left on for
