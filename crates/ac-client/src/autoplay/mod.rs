@@ -179,6 +179,9 @@ pub struct Autoplay {
     pub rooms_shut: std::collections::HashSet<u32>,
     /// When the dungeon was last started over (see `crate::explore::RESTART_EVERY`).
     pub rooms_restarted: Option<Instant>,
+    /// A room arrived in at its spot while the body says a neighbouring cell (the cell, the room):
+    /// the way on is looked for from the room, as the walk's arrival says (`crate::explore`).
+    pub(crate) stood_in: Option<(u32, u32)>,
     /// The room we set out from, the one we are walking into, and
     /// the point past its threshold we are aiming at.
     pub room_bound: Option<crate::explore::RoomWalk>,
