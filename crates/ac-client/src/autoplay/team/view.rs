@@ -134,6 +134,9 @@ pub struct Mate {
     pub hit_by: Vec<String>,
     /// What it says for an escort's jobs (`Client::squad_word`).
     pub squad: crate::autoplay::SquadWord,
+    /// When this process heard the row, which its place is as old as (`ac_plugin::team`); unsaid.
+    #[serde(skip)]
+    pub heard: Option<std::time::Instant>,
 }
 
 impl Mate {
@@ -350,7 +353,38 @@ impl TeamView {
     }
 }
 
+/// How long a character's own trail is kept: past a board round (`ac_plugin::team`, 500 ms).
+const TRAIL_FOR: Duration = Duration::from_secs(2);
+
 impl Client {
+    /// Note where the body stands now on its trail (`Autoplay::trail`), the oldest past `TRAIL_FOR`
+    /// let go.
+    pub(crate) fn keep_trail(&mut self, now: std::time::Instant) {
+        let Some(me) = self.my_position() else { return };
+        let trail = &mut self.autoplay.trail;
+        trail.push_back((now, me));
+        while trail
+            .front()
+            .is_some_and(|(t, _)| now.duration_since(*t) > TRAIL_FOR)
+        {
+            trail.pop_front();
+        }
+    }
+
+    /// Where the body stood at `t`, by its trail: the last place before it, else the oldest.
+    pub(crate) fn stood_at(&self, t: std::time::Instant) -> Option<glam::Vec3> {
+        let trail = &self.autoplay.trail;
+        let before = trail.iter().rev().find(|(at, _)| *at <= t);
+        before.or(trail.front()).map(|(_, p)| *p)
+    }
+
+    /// Where `mate` stands from this character as its row says: the row's place against where the
+    /// body stood when it was heard; a row a board round old at the one run rate is 15 m stale.
+    pub(crate) fn offset_of(&self, mate: &Mate) -> Option<glam::Vec3> {
+        let me = (mate.heard.and_then(|t| self.stood_at(t))).or(self.my_position())?;
+        Some(mate.world - me)
+    }
+
     /// The walk to `mate`, to within `within`: where the world shows it, else where the team says
     /// (its cell, or the block under it when the team names none).
     pub(crate) fn mate_goal(&self, mate: &Mate, within: f32) -> crate::Goal {

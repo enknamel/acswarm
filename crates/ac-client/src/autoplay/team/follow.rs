@@ -115,7 +115,11 @@ impl Client {
         if leader.flying != self.flies_freely() {
             self.set_noclip(leader.flying);
         }
-        let flat = glam::Vec2::new(leader.world.x - me.x, leader.world.y - me.y).length();
+        let flat = self
+            .offset_of(&leader)
+            .unwrap_or_default()
+            .truncate()
+            .length();
         let far = flat > follow_break(keep);
         if urgent && !far {
             return false;

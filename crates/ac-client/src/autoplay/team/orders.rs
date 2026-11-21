@@ -364,7 +364,15 @@ impl Client {
         let Some(me) = self.my_position() else {
             return Vec::new();
         };
-        let hands = self.hands_of_team(now, false);
+        let mut hands = self.hands_of_team(now, false);
+        // A row is as old as when it was heard: measured against where he stood then, a member
+        // beside him is not a board round of the one run rate (15 m) behind.
+        for h in &mut hands {
+            let mate = self.autoplay.team.mates.iter().find(|m| m.guid == h.guid);
+            h.world = mate
+                .and_then(|m| self.offset_of(m))
+                .map_or(h.world, |d| me + d);
+        }
         let limit = if self.autoplay.squad_waiting {
             self.squad_inner()
         } else {

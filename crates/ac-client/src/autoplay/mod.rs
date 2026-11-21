@@ -332,6 +332,9 @@ pub struct Autoplay {
     /// Members an escort watches for headway, by name: distance and space (`space_of`) when it
     /// last gained a metre on him, and when (`is_stuck`).
     pub(crate) squad_headway: std::collections::BTreeMap<String, (f32, u32, Instant)>,
+    /// Where the body stood lately, and when (`TRAIL_FOR`): a mate's row is measured against where
+    /// it stood when the row was heard (`Client::offset_of`).
+    pub(crate) trail: std::collections::VecDeque<(Instant, glam::Vec3)>,
     /// Where an escort last stood on the map (outdoors or in a building): its parking stone is
     /// chosen from here, never from a dungeon's own coordinates.
     pub(crate) on_map: Option<glam::Vec3>,
@@ -649,6 +652,7 @@ impl Client {
     pub fn tick_autoplay(&mut self, now: Instant) {
         self.autoplay.tick += 1;
         self.frame_at = now;
+        self.keep_trail(now);
         self.fold_ammo_keep();
         self.lapse_debuffs(now);
         self.run_steps(now);

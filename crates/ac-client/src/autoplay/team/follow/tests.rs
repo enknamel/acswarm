@@ -637,6 +637,23 @@ fn a_squad_goes_into_the_dungeon_after_its_escort() {
 }
 
 #[test]
+fn a_leader_beside_it_when_its_row_was_heard_is_not_caught_up_with() {
+    // Running beside its leader at 30 m/s, a row a board round old (500 ms) says the leader 12 m
+    // back: measured against where it stood when the row was heard, the leader is 3 m off.
+    let t0 = Instant::now();
+    let mut c = following(3.0);
+    c.keep_trail(t0);
+    c.autoplay.team.mates[0].heard = Some(t0);
+    testkit::stand(&mut c, HOLTBURG, Vec3::new(99.0, 84.0, 94.0));
+    let t1 = t0 + Duration::from_millis(500);
+    c.keep_trail(t1);
+    assert!(
+        !c.autoplay_follow(t1, true),
+        "caught up with a leader beside it"
+    );
+}
+
+#[test]
 fn a_squad_holds_where_it_is_while_its_escort_clears_ahead() {
     // Rule 6 (docs/squad-design.md section 9): the escort fighting, its squad stands at the last
     // spot cleared, catch up and follow both; with the fight over it follows again.

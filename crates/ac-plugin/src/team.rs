@@ -101,7 +101,10 @@ impl Roster {
         let mut mates: Vec<Mate> = self
             .heard
             .values()
-            .map(|h| h.mate.clone())
+            .map(|h| Mate {
+                heard: Some(h.at),
+                ..h.mate.clone()
+            })
             .filter(|m| !(m.name == me.name && m.guid == me.guid))
             .collect();
         let first = leader_name(mates.iter().chain(std::iter::once(me)));
@@ -395,6 +398,7 @@ fn describe_as(client: &ac_client::Client, session: usize, with_supplies: bool) 
         opens_bodies: client.opens_bodies(),
         hit_by: client.attackers_lately(),
         squad: client.squad_word(),
+        heard: None,
     })
 }
 
