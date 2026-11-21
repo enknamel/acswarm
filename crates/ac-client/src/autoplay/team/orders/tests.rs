@@ -526,3 +526,61 @@ fn an_escort_waits_for_one_of_its_squad_more_than_twenty_metres_behind() {
         "a fighter stood for its party"
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_waiting_for_its_squad_stands_still() {
+    // Live 2026-11-20: Sqd Lead said "waiting for Sqd Eta (90 m off)" while walking on at 13 m/s.
+    let mut c =
+        crate::testkit::standing_in_the_field(120, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = crate::autoplay::Role::Escort;
+    team.lead = true;
+    let me = c.my_position().expect("on its feet");
+    let mut a = crate::testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = me;
+    c.autoplay.team = view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    let book = me + glam::Vec3::new(0.0, -60.0, 0.0);
+    c.autoplay.job = Some(crate::autoplay::EscortJob {
+        quest: "give:32847".into(),
+        squad: vec!["Squad A".into()],
+        stage: crate::autoplay::JobStage::Work,
+    });
+    c.autoplay.team.mates[0].squad.errand = Some(crate::autoplay::JobPlace {
+        cell: 0xA9B4_0019,
+        at: book,
+        ..Default::default()
+    });
+    let t0 = Instant::now();
+    let dt = std::time::Duration::from_millis(50);
+    let mut now = t0;
+    for _ in 0..40 {
+        now += dt;
+        let here = c.my_position().unwrap();
+        c.autoplay.team.mates[0].world = here;
+        c.autoplay_escort(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(std::time::Duration::from_secs(5));
+    }
+    assert!(c.is_walking(), "it set off: {}", c.autoplay.status);
+    // The squad's one is now 30 m behind him: he stands for it.
+    let here = c.my_position().unwrap();
+    c.autoplay.team.mates[0].world = here + glam::Vec3::new(0.0, 30.0, 0.0);
+    for _ in 0..40 {
+        now += dt;
+        c.autoplay_escort(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(std::time::Duration::from_secs(5));
+    }
+    let moved = c.my_position().unwrap().distance(here);
+    assert!(
+        moved < 2.0,
+        "walked {moved:.1} m while waiting: {}",
+        c.autoplay.status
+    );
+}

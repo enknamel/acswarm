@@ -448,7 +448,14 @@ impl Client {
             return false;
         };
         let behind = self.squad_behind(now);
-        if job.stage.is_together() && !behind.is_empty() {
+        // Only while leading: gathering or fetching, he goes to the one behind.
+        if job.stage == JobStage::Work && !behind.is_empty() {
+            // Stood still: a journey under way walks the body on by itself, so it is put down and
+            // planned again once the squad is up (an_escort_waiting_for_its_squad_stands_still).
+            if self.traveling() {
+                self.cancel_travel();
+            }
+            self.stop_going(None, "the squad is behind");
             self.autoplay
                 .say(Doing::Idle, crate::plan::waiting_line(&behind));
             return true;
