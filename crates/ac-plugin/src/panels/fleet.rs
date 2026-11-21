@@ -296,19 +296,27 @@ pub(crate) fn migrate(
 /// it out of any fellowship; a squad member follows it and fights
 /// nothing, its XP being quests' (kill XP goes by damage,
 /// Creature_Death.cs:167-200), so neither restocks as a party. What
-/// either turned off comes back with leader or follower.
+/// either turned off comes back with leader or follower, and only for one
+/// leaving it (an escort's team role, a squad member's profile): a
+/// player's own settings are left as they are on every placement.
 pub(crate) fn apply_role(cfg: &mut ac_client::autoplay::Config, role: Role) {
     use ac_client::autoplay::Role as Part;
-    match role {
-        Role::Leader | Role::Follower => {
-            if cfg.team.role == Part::Escort {
-                cfg.team.role = Part::Fighter;
-            }
+    if matches!(role, Role::Leader | Role::Follower) {
+        let was_escort = cfg.team.role == Part::Escort;
+        let was_squad = cfg.loot.profile == ac_client::profile::SQUAD;
+        if was_escort {
+            cfg.team.role = Part::Fighter;
+        }
+        if was_squad {
+            cfg.fight.enabled = true;
+        }
+        if was_escort || was_squad {
             cfg.team.fellowship = true;
             cfg.team.restock.together = true;
         }
-        Role::Escort | Role::Squad => cfg.team.restock.together = false,
-        Role::Manual => {}
+    }
+    if matches!(role, Role::Escort | Role::Squad) {
+        cfg.team.restock.together = false;
     }
     match role {
         Role::Leader => {
@@ -318,7 +326,6 @@ pub(crate) fn apply_role(cfg: &mut ac_client::autoplay::Config, role: Role) {
         }
         Role::Follower => {
             cfg.enabled = true;
-            cfg.fight.enabled = true;
             cfg.team.enabled = true;
             cfg.team.follow = true;
             cfg.team.lead = false;
@@ -2946,6 +2953,14 @@ mod tests {
         apply_role(&mut member, Role::Follower);
         assert!(member.fight.enabled && member.team.fellowship && member.team.restock.together);
         assert!(Role::Squad.follows() && !Role::Escort.follows());
+        // A player's own choice is kept on each placement as leader or follower.
+        let mut own = ac_client::autoplay::Config::default();
+        own.team.fellowship = false;
+        own.team.restock.together = false;
+        own.fight.enabled = false;
+        apply_role(&mut own, Role::Leader);
+        apply_role(&mut own, Role::Follower);
+        assert!(!own.team.fellowship && !own.team.restock.together && !own.fight.enabled);
         assert_eq!(Role::parse("Escort"), Some(Role::Escort));
     }
 
