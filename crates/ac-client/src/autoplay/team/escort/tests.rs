@@ -250,9 +250,17 @@ fn every_default_job_is_a_quest_with_a_timer() {
 fn a_job_behind_a_ward_too_high_for_a_member_is_not_taken() {
     // The Copper Medallion's Castellan stands behind Corcima Castle's Copper Ward, level 50 up.
     let copper = "copperknightmedallion";
-    assert!(!can_reach(copper, 1));
-    assert!(can_reach(copper, 50));
-    assert!(can_reach("give:32847", 1), "the Log Book lies outdoors");
+    let at = |level| Reach {
+        level,
+        held: &[],
+        lockpick: 0,
+    };
+    assert!(!can_reach(copper, &at(1)));
+    assert!(can_reach(copper, &at(50)));
+    assert!(
+        can_reach("give:32847", &at(1)),
+        "the Log Book lies outdoors"
+    );
     let now = Instant::now();
     let mut c = escort_of(&["Squad A", "Squad B"]);
     c.autoplay.config.team.jobs = vec![copper.to_string(), "give:32847".to_string()];
@@ -262,6 +270,46 @@ fn a_job_behind_a_ward_too_high_for_a_member_is_not_taken() {
     c.autoplay.team.mates[1].squad.level = 1;
     c.autoplay_escort_job(now);
     assert_eq!(c.autoplay.job.as_ref().unwrap().quest, "give:32847");
+}
+
+#[test]
+fn each_default_job_is_open_only_to_a_squad_the_game_lets_reach_its_source() {
+    let at = |level, held: &'static [&'static str], lockpick| {
+        move |q: &str| {
+            let held: Vec<String> = held.iter().map(|f| f.to_string()).collect();
+            can_reach(
+                q,
+                &Reach {
+                    level,
+                    held: &held,
+                    lockpick,
+                },
+            )
+        }
+    };
+    let fresh = at(1, &[], 0);
+    let open: Vec<&str> = JOBS.into_iter().filter(|q| fresh(q)).collect();
+    assert_eq!(
+        open,
+        [
+            "gottamiannote4award",
+            "give:42111",
+            "olthoihunting6",
+            "olthoihunting2",
+            "give:32832:32769",
+            "give:32847"
+        ],
+        "a fresh squad"
+    );
+    // Tian Li Quan gives the journal only to one that spoke with Delton.
+    assert!(at(1, &["spokewithdelton"], 0)("gottamianjournalaward"));
+    // The Insignia Badge's part of 0x0033 is the Icy Hideout's.
+    assert!(at(1, &["icyhideout"], 0)("give:31725"));
+    // The Reinforced Door before the Radiant Mana Infusion: one picking 700 opens it for all.
+    assert!(!at(1, &[], 699)("give:40090"));
+    assert!(at(1, &[], 700)("give:40090"));
+    // Scout Luzumin past the Deeper Catacombs, whose ways in ask 30 and up.
+    assert!(at(30, &[], 0)("give:24259"));
 }
 
 #[test]

@@ -102,6 +102,10 @@ pub struct SquadWord {
     pub lost: bool,
     /// A member's level: a job is taken only when every member may reach its source (`can_reach`).
     pub level: u32,
+    /// The flags a member holds that open a way to a source (`is_gate_flag`), lower case.
+    pub flags: Vec<String>,
+    /// A member's lockpicking, 0 untrained: one in the party opens a door for all.
+    pub lockpick: u32,
 }
 
 /// The timers of quest `id`'s rows.
@@ -125,8 +129,8 @@ pub(crate) fn is_waiting(id: &str, waits: &[(String, u64)], now: u64) -> bool {
 /// An escort's jobs by default, best first: the section-3 rows proven on local ACE with a level 1
 /// (docs/squad-design.md), by XP at level 1. Each is taken only when every member can reach its
 /// source (`can_reach`); the level-scaled ones (Sword, Log Book) last, when levels are highest.
-/// The Radiant Mana Infusion (275M) is left out: its Reinforced Door asks lockpicking 700.
-pub(crate) const JOBS: [&str; 12] = [
+pub(crate) const JOBS: [&str; 13] = [
+    "give:40090",
     "gottamiannote4award",
     "gottamianjournalaward",
     "give:42111",
@@ -145,25 +149,88 @@ pub(crate) const JOBS: [&str; 12] = [
 /// Corcima Castle wards, opened only by Portal Gems (ace_world weenies 29429, 29432, 29430, int 86).
 const WARDS: [(u32, u32); 3] = [(0x3FE7, 50), (0x41E7, 65), (0x40E6, 80)];
 
-/// Whether a character of `level` may reach a source of what quest `id` wants: no portal on the
-/// way turns its level away. A quest wanting no item, or one with no source known, is reachable.
-pub(crate) fn can_reach(id: &str, level: u32) -> bool {
-    let admits = |landblock: u32| {
-        let lb = if landblock > 0xFFFF {
-            landblock >> 16
-        } else {
-            landblock
-        };
-        let ward = WARDS
-            .iter()
-            .find(|(w, _)| *w == lb)
-            .is_none_or(|(_, min)| level >= *min);
-        ward && ac_world::hunting::at(lb).is_none_or(|g| g.can_enter(level))
+/// Locked doors before a source, by landblock, and their ResistLockpick: the Radiant Mana
+/// Infusion's Reinforced Door (ace_world weenie 40270, int 38).
+const DOORS: [(u32, u32); 1] = [(0xC4F2, 700)];
+
+/// Flags a source asks that no portal or giver row says, by landblock: the Insignia Badge lies in
+/// the Icy Hideout's part of 0x0033, whose portal asks IcyHideout (Coral Caves' part not known to join).
+const FLAGS: [(u32, &str); 1] = [(0x0033, "icyhideout")];
+
+/// Who goes to a source: a member's level and flags held (lower case), and the party's best
+/// lockpicking, trained (Lock.cs:125-131).
+pub(crate) struct Reach<'a> {
+    pub level: u32,
+    pub held: &'a [String],
+    pub lockpick: u32,
+}
+
+/// Whether `who` may get to a source of what quest `id` wants, by the game's rules: every portal
+/// on the way lets its level and flags by (`quest_chain::can_enter`), a ward's level, a door it
+/// picks at even odds or better (skill at its resistance, SkillCheck.cs:7), and an NPC that gives
+/// the item asks only flags it holds. A quest wanting no item, or one with no source known, is open.
+pub(crate) fn can_reach(id: &str, who: &Reach) -> bool {
+    let holds = |f: &str| who.held.iter().any(|h| h.eq_ignore_ascii_case(f));
+    let admits = |at: u32| {
+        let lb = if at > 0xFFFF { at >> 16 } else { at };
+        let outdoors = at > 0xFFFF && at & 0xFFFF < 0x100;
+        let ward = WARDS.iter().find(|(w, _)| *w == lb);
+        let door = DOORS.iter().find(|(d, _)| *d == lb);
+        ward.is_none_or(|(_, min)| who.level >= *min)
+            && door.is_none_or(|(_, resist)| who.lockpick >= *resist)
+            && FLAGS
+                .iter()
+                .filter(|(b, _)| *b == lb)
+                .all(|(_, f)| holds(f))
+            && (outdoors || ac_world::quest_chain::can_enter(lb, who.level, who.held))
     };
-    ac_world::quests::rows_of(id).any(|r| {
+    // An NPC's rows that give the item: one asking only flags held will do.
+    let asks_met = |s: &ac_world::quests::Source, want: &ac_world::quests::Want| {
+        let ac_world::quests::Want::Item(w) = want else {
+            return true;
+        };
+        let giving: Vec<&ac_world::quests::Row> = (ac_world::quests::all().iter())
+            .filter(|r| r.giver_wcid == s.wcid && r.gives.iter().any(|(g, _)| g == w))
+            .collect();
+        giving.is_empty() || giving.iter().any(|r| r.needs.iter().all(|n| holds(n)))
+    };
+    // A quest handed an item is had by its item: its talk rows (Astara's "another quest's wait")
+    // are not ways to its reward.
+    let rows: Vec<&ac_world::quests::Row> = ac_world::quests::rows_of(id).collect();
+    let item = |r: &&&ac_world::quests::Row| matches!(r.want, ac_world::quests::Want::Item(_));
+    let items: Vec<&&ac_world::quests::Row> = rows.iter().filter(item).collect();
+    let ways: Vec<&&ac_world::quests::Row> = match items.is_empty() {
+        true => rows.iter().collect(),
+        false => items,
+    };
+    ways.into_iter().any(|r| {
         let mut sources = ac_world::quests::sources_of(&r.want).peekable();
-        sources.peek().is_none() || sources.any(|s| s.landblocks.iter().any(|(lb, _)| admits(*lb)))
+        sources.peek().is_none()
+            || sources.any(|s| {
+                let npc = s.kind == ac_world::quests::Yield::Npc;
+                (!npc || asks_met(s, &r.want)) && s.landblocks.iter().any(|(at, _)| admits(*at))
+            })
     })
+}
+
+/// The flags that open a way to a source (portals' and givers'): those a member says it holds.
+pub(crate) fn is_gate_flag(flag: &str) -> bool {
+    static GATES: std::sync::OnceLock<std::collections::BTreeSet<String>> =
+        std::sync::OnceLock::new();
+    let gates = GATES.get_or_init(|| {
+        let portals = ac_world::portals::all().iter().map(|p| p.quest.clone());
+        let needs = ac_world::quests::all()
+            .iter()
+            .flat_map(|r| r.needs.iter().cloned());
+        let own = FLAGS.iter().map(|(_, f)| f.to_string());
+        portals
+            .chain(needs)
+            .chain(own)
+            .map(|f| f.to_ascii_lowercase())
+            .filter(|f| !f.is_empty())
+            .collect()
+    });
+    gates.contains(&flag.to_ascii_lowercase())
 }
 
 /// The first of `jobs` due for every member (`waits` each), so all do it together.
@@ -224,12 +291,37 @@ impl Client {
         squad
     }
 
-    /// The escort's jobs that every member of `squad` may reach the source of (`can_reach`).
+    /// The escort's jobs that every member of `squad` may reach the source of (`can_reach`), the
+    /// party's best lockpicking counted for each.
     fn jobs_open(&self, squad: &[Mate]) -> Vec<String> {
+        let lockpick = (squad.iter().map(|m| m.squad.lockpick))
+            .chain([self.lockpick()])
+            .max()
+            .unwrap_or(0);
+        let reaches = |q: &str, m: &Mate| {
+            let who = Reach {
+                level: m.squad.level,
+                held: &m.squad.flags,
+                lockpick,
+            };
+            can_reach(q, &who)
+        };
         (self.autoplay.config.team.jobs.iter())
-            .filter(|q| squad.iter().all(|m| can_reach(q, m.squad.level)))
+            .filter(|q| squad.iter().all(|m| reaches(q, m)))
             .cloned()
             .collect()
+    }
+
+    /// Lockpicking as it stands, 0 untrained (Lock.cs:125-131).
+    pub(crate) fn lockpick(&self) -> u32 {
+        use ac_world::stats::{sac, skill};
+        let trained = (self.world.stats.skill(skill::LOCKPICK))
+            .is_some_and(|s| s.advancement >= sac::TRAINED);
+        if trained {
+            self.skill_now(skill::LOCKPICK)
+        } else {
+            0
+        }
     }
 
     /// The errand the job leads to now, from the squad's own (`errand_of`).

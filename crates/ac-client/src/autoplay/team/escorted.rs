@@ -28,6 +28,11 @@ impl Client {
             buffs: self.buffs_left(),
             lost: self.autoplay.lost_leader,
             level: self.world.stats.level.max(0) as u32,
+            flags: (self.travel.quests_done.iter())
+                .filter(|f| super::escort::is_gate_flag(f))
+                .map(|f| f.to_ascii_lowercase())
+                .collect(),
+            lockpick: self.lockpick(),
         }
     }
 
