@@ -53,6 +53,7 @@ impl Client {
             cell: place.cell,
             at: place.at,
             hunt,
+            hand_in: matches!(line.step, PursuitStep::HandIn { .. }),
         })
     }
 

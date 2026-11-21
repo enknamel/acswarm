@@ -684,6 +684,7 @@ fn an_escort_on_a_job_fights_only_at_its_source_and_a_members_attacker_first() {
         cell,
         at: me,
         hunt: vec![28849],
+        hand_in: false,
     });
     c.autoplay.team = testkit::view_of(vec![a]);
     // No job yet: what hit one of the squad, as rule 1 has it.

@@ -55,7 +55,7 @@ fn a_job_is_taken_only_when_it_is_due_for_every_member() {
 }
 
 #[test]
-fn the_squad_is_led_to_a_hunt_first_then_to_the_first_members_visit() {
+fn the_squad_is_led_to_a_hunt_then_a_fetch_then_the_first_members_hand_in() {
     let hunt = JobPlace {
         cell: 1,
         hunt: vec![28849],
@@ -63,10 +63,16 @@ fn the_squad_is_led_to_a_hunt_first_then_to_the_first_members_visit() {
     };
     let giver = JobPlace {
         cell: 2,
+        hand_in: true,
         ..Default::default()
     };
     let other = JobPlace {
         cell: 3,
+        hand_in: true,
+        ..Default::default()
+    };
+    let book = JobPlace {
+        cell: 4,
         ..Default::default()
     };
     assert_eq!(
@@ -75,6 +81,11 @@ fn the_squad_is_led_to_a_hunt_first_then_to_the_first_members_visit() {
         "one still hunts"
     );
     assert_eq!(errand_of(&[("C", &other), ("B", &giver)]), Some(&giver));
+    assert_eq!(
+        errand_of(&[("B", &giver), ("C", &book)]),
+        Some(&book),
+        "one still has its book to pick up"
+    );
     assert_eq!(errand_of(&[]), None);
 }
 
@@ -270,6 +281,7 @@ fn a_timer_stamped_at_pickup_is_not_done_till_the_hand_in() {
         cell: 0x4AB5_0019,
         at: Vec3::new(85.0, 15.0, 240.0),
         hunt: Vec::new(),
+        hand_in: true,
     };
     let m = &mut c.autoplay.team.mates[0].squad;
     m.waits = waiting_on(&quest, unix + 72_000);

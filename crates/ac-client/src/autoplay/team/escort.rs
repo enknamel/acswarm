@@ -64,14 +64,15 @@ impl JobStage {
     }
 }
 
-/// A member's working pursuit, as it tells its escort: where it must be, and the creatures sought
-/// there when that is a hunt (else none).
+/// A member's working pursuit, as it tells its escort: where it must be, the creatures sought
+/// there when that is a hunt (else none), and whether it is a hand-in.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct JobPlace {
     pub cell: u32,
     pub at: Vec3,
     pub hunt: Vec<u32>,
+    pub hand_in: bool,
 }
 
 impl JobPlace {
@@ -176,14 +177,16 @@ pub(crate) fn choose_job<'j>(
         .map(String::as_str)
 }
 
-/// The errand the escort leads to: a hunt while any member still hunts, else the visit of the
-/// first member by name. Members' errands are one quest's, so they share a few places.
+/// The errand the escort leads to: a hunt while any member still hunts, else a fetch while any
+/// still fetches, else a hand-in; the first member's by name. Each member has its item before
+/// any goes on to the giver (docs/squad-design.md section 1, item 7).
 pub(crate) fn errand_of<'m>(errands: &[(&str, &'m JobPlace)]) -> Option<&'m JobPlace> {
     let mut by_name: Vec<&(&str, &JobPlace)> = errands.iter().collect();
     by_name.sort_by(|a, b| a.0.cmp(b.0));
     by_name
         .iter()
         .find(|(_, e)| !e.hunt.is_empty())
+        .or_else(|| by_name.iter().find(|(_, e)| !e.hand_in))
         .or_else(|| by_name.first())
         .map(|(_, e)| *e)
 }
