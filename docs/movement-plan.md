@@ -172,6 +172,24 @@ graph scope, and one meaning of "walkable".
   - the retrace trail, `AVOID_STRAIGHT` and the `fresh` patch;
   - the `line_drops` lean guard, and the per-block versus wide switching.
 
+### A follower walks its leader's route (in-process state)
+
+- Every session in this process is read directly, every tick: a mate played here is seen where
+  its own `Client` stands now (position, cell, flying, its course), never through the board row
+  (up to a 500 ms round old) nor the server's relay of its position (`UpdatePosition`, a 250 ms
+  report and the server's turn behind). A mate played by another process is read off the board.
+- A follower of a leader played here plans nothing of its own. It walks his route: his course's
+  waypoints, the same points in the same order, joined from where it stands at the start; when
+  he plans again it walks what he walked of the old course to where he left it, then the new one.
+  His portal is taken when it is reached on the route (the same journey step), and his route
+  walked on from its exit.
+- It trails him along that route at the follow distance: no frame's step carries it nearer him,
+  measured along the route, than that distance; standing, it waits there for him. The route is
+  his, so the follower never asks the planner, never replans off the corridor, and never gives
+  the walk up; he does.
+- A leader played by another process, or one past `follow_break`, is followed by position as
+  before.
+
 ### One movement slot with one owner (ac-client)
 
 - `Client::go(owner, goal) -> Did` replaces `head_for`, `head_toward`, the `follow` slot,
