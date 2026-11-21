@@ -140,7 +140,7 @@ impl<'a> Ground<'a> {
     }
 
     /// Whether a body with its feet at `p` has a floor to stand on: a floor in step range, or
-    /// terrain no steeper than [`WALKABLE_SLOPE`]. A leader sliding down a hillside has none.
+    /// terrain no steeper than `WALKABLE_SLOPE`. A leader sliding down a hillside has none.
     pub fn has_floor(&self, p: Vec3, cap: &Capsule) -> bool {
         if (self.collision)
             .footing(p, cap.radius, cap.step_up, cap.step_down)
