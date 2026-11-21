@@ -130,7 +130,7 @@ pub fn judge_shut(
         let (mut takes, mut takes_its_own) = (false, false);
         for (thing, to) in lying.iter().zip(&meant) {
             // What an escort left for this one is its to take, whatever the escort's rules say.
-            let wanted = *to == Some(*guid)
+            let wanted = (escort && *to == Some(*guid))
                 || thing
                     .as_ref()
                     .is_none_or(|left| would_take(left, profile, sheet, name, 0));
