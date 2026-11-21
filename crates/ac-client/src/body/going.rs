@@ -125,6 +125,8 @@ pub struct Going {
     refused: Option<String>,
     /// Given up ([`GIVE_UP_AFTER`]): the body stands.
     given_up: bool,
+    /// A leader's route walked as he planned it ([`Client::go_along`]): never planned, never given up.
+    pub led: bool,
 }
 
 impl Client {
@@ -132,6 +134,58 @@ impl Client {
     /// the visit asks. Past the region it is a journey; asked again, the same goal plans nothing.
     pub fn go(&mut self, owner: Owner, goal: Goal, now: Instant) -> Did {
         self.ask_slot(owner, goal, now, false)
+    }
+
+    /// Walk a leader's route, `points` in his order, for `owner`: nothing planned, nothing given up
+    /// but by him (docs/movement-plan.md, a follower walks its leader's route). Its own journey goes.
+    pub(crate) fn go_along(&mut self, owner: Owner, points: &[routing::Waypoint], now: Instant) {
+        let (Some(me), Some(end)) = (self.my_place(), points.last()) else {
+            return;
+        };
+        self.replace_walk(owner, me.at);
+        if self.traveling() {
+            self.end_trip();
+        }
+        let within = ac_nav::steering::ARRIVE;
+        self.going = Some(Going {
+            owner,
+            goal: Goal::At {
+                place: end.place,
+                within,
+            },
+            journey: false,
+            asked: self.autoplay.tick,
+            progressed: now,
+            refused: None,
+            given_up: false,
+            led: true,
+        });
+        self.steering.fly_gaps = false;
+        let route = routing::Route {
+            waypoints: points.to_vec(),
+        };
+        self.steering
+            .adopt(me.at, me, end.place, within, Planned::Route(route), now);
+        self.steering.led = true;
+    }
+
+    /// The leader's route walked for `owner` is still asked for this tick; `false` with none.
+    pub(crate) fn keep_along(&mut self, owner: Owner) -> bool {
+        let tick = self.autoplay.tick;
+        let Some(g) = self.going.as_mut().filter(|g| g.led) else {
+            return false;
+        };
+        g.owner = owner;
+        g.asked = tick;
+        true
+    }
+
+    /// Where the body stands, as a walk names it.
+    fn my_place(&self) -> Option<Place> {
+        self.player.as_ref().map(|p| Place {
+            at: p.world_position(),
+            cell: p.cell,
+        })
     }
 
     /// [`Client::go`], or with `journey` the journey's stretch for its owner: planned the same,
@@ -356,6 +410,7 @@ impl Client {
             progressed: now,
             refused: None,
             given_up: false,
+            led: false,
         });
         // The follower takes the plan now: told first whether this walk may be flown across.
         self.steering.fly_gaps = fly;
@@ -377,8 +432,8 @@ impl Client {
         if reached(me, place.at, g.goal.within()) {
             return Did::Done;
         }
-        // Flown, there is no route to refuse or to make progress along.
-        if flown {
+        // Flown, there is no route to refuse or to make progress along; a leader's is his to give up.
+        if flown || g.led {
             return Did::Acting;
         }
         let (owner, goal) = (g.owner, g.goal);
@@ -573,7 +628,7 @@ impl Client {
         g.progressed = progress.map_or(g.progressed, |p| p.max(g.progressed));
         let goal = g.goal;
         // A flown journey's stretch is flown past the region on purpose.
-        let kept = flown && g.journey;
+        let kept = (flown && g.journey) || g.led;
         if !kept && self.player.is_some() && goal.place().is_some_and(|p| !self.is_in_region(p)) {
             self.stop_going(None, "left out of the region");
             return None;

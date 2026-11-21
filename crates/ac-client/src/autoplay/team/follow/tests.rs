@@ -637,6 +637,50 @@ fn a_squad_goes_into_the_dungeon_after_its_escort() {
 }
 
 #[test]
+fn a_leader_beside_it_when_its_row_was_heard_is_not_caught_up_with() {
+    // Running beside its leader at 30 m/s, a row a board round old (500 ms) says the leader 12 m
+    // back: measured against where it stood when the row was heard, the leader is 3 m off.
+    let t0 = Instant::now();
+    let mut c = following(3.0);
+    c.keep_trail(t0);
+    c.autoplay.team.mates[0].heard = Some(t0);
+    testkit::stand(&mut c, HOLTBURG, Vec3::new(99.0, 84.0, 94.0));
+    let t1 = t0 + Duration::from_millis(500);
+    c.keep_trail(t1);
+    assert!(
+        !c.autoplay_follow(t1, true),
+        "caught up with a leader beside it"
+    );
+}
+
+#[test]
+fn a_leader_played_here_is_seen_where_his_body_stands_not_where_he_was_said() {
+    // His board row is up to a round (500 ms) old and the server's relay of him (UpdatePosition)
+    // a 250 ms report behind: at the one run rate 15 m and 7.5 m. Played here, his own body says.
+    let mut c = following(30.0);
+    let mut him = testkit::character_of_level(testkit::no_data(), 20);
+    testkit::stand(&mut him, HOLTBURG, Vec3::new(120.0, 90.0, 94.0));
+    him.world.player_guid = Some(LEADER);
+    let said = c.autoplay.team.mates[0].clone();
+    // The server last put him back where the row says.
+    let o = ac_world::WorldObject {
+        position: Some(ac_world::object::Position {
+            cell: HOLTBURG,
+            local: said.world - ac_world::landblock_origin(HOLTBURG),
+            rotation: glam::Quat::IDENTITY,
+        }),
+        ..testkit::creature(LEADER, "Verity")
+    };
+    c.world.objects.insert(LEADER, o);
+    let mut seen = said.clone();
+    seen.see_live(&him, Instant::now(), true);
+    let body = him.my_position().unwrap();
+    assert_eq!(seen.world, body, "read off the row, {}", said.world);
+    let goal = c.mate_goal(&seen, 4.0);
+    assert_eq!(goal.place().map(|p| p.at), Some(body), "{goal:?}");
+}
+
+#[test]
 fn a_squad_holds_where_it_is_while_its_escort_clears_ahead() {
     // Rule 6 (docs/squad-design.md section 9): the escort fighting, its squad stands at the last
     // spot cleared, catch up and follow both; with the fight over it follows again.
@@ -718,5 +762,253 @@ fn a_leader_on_a_hillside_too_steep_to_stand_is_followed_to_its_foot() {
         flat <= 4.0,
         "at {me}, {flat:.1} m from the leader at {}",
         t.goal
+    );
+}
+
+/// What `c` says of itself on the board every round (`ac_plugin::team`): the fields an escort
+/// and its squad read of each other.
+fn said_on_board(c: &Client, session: usize) -> Mate {
+    let pl = c.player.as_ref().expect("on its feet");
+    let cfg = &c.autoplay.config.team;
+    Mate {
+        name: c.world.stats.name.clone(),
+        guid: c.world.player_guid.unwrap_or(0),
+        session,
+        world: pl.world_position(),
+        health: 1.0,
+        role: cfg.role,
+        leads: cfg.lead,
+        following: cfg.enabled && cfg.follow && !cfg.lead,
+        flying: c.flies_freely(),
+        cell: pl.cell,
+        level: c.world.stats.level,
+        autoplay: c.autoplay.config.enabled,
+        on_its_way: c.on_its_way(),
+        squad: c.squad_word(),
+        ..Default::default()
+    }
+}
+
+/// `c` carried to the exit of `portal` once it touches the mouth, as the server carries anyone who
+/// walks into one (`Portal.cs:103`), its teleport stamped at `now`; whether it was.
+fn carried_through(c: &mut Client, portal: &Step, now: Instant) -> bool {
+    let Step::Portal { mouth, exit, .. } = portal else {
+        return false;
+    };
+    let me = c.my_position().expect("on its feet");
+    let d = me - mouth.at;
+    if d.truncate().length() > 1.0 || d.z.abs() > crate::SAME_FLOOR {
+        return false;
+    }
+    testkit::stand(
+        c,
+        exit.cell,
+        exit.at - ac_world::landblock_origin(exit.cell),
+    );
+    c.steering.reset();
+    c.teleported_at = Some(now);
+    true
+}
+
+/// Metres from `p` to the polyline `trail` on the flat.
+fn off_trail(p: Vec2, trail: &[Vec2]) -> f32 {
+    let seg = |a: Vec2, b: Vec2| {
+        let ab = b - a;
+        let t = if ab.length_squared() > 1e-6 {
+            ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (a + ab * t).distance(p)
+    };
+    match trail {
+        [] => f32::INFINITY,
+        [one] => one.distance(p),
+        _ => trail
+            .windows(2)
+            .map(|w| seg(w[0], w[1]))
+            .fold(f32::INFINITY, f32::min),
+    }
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_squad_walks_its_escorts_route_through_his_portal_at_the_one_pace() {
+    // Live, the road east of 0xA360 to the South Uzis Villas portal at the one run rate (30 m/s):
+    // chasing his position, a board round old, the squad fell 17-23 m back every few seconds and
+    // he waited each time. On his own route, read off his body each tick, it keeps its distance.
+    let assets = testkit::game_data();
+    let start = Vec3::new(31302.0, 18519.0, 0.0);
+    let offsets = [(-2.0, 1.5), (-2.5, -1.5), (1.0, 2.5), (-3.5, 0.0)];
+    let mut squad: Vec<Client> = Vec::new();
+    for i in 0..=offsets.len() {
+        let (dx, dy) = if i == 0 { (0.0, 0.0) } else { offsets[i - 1] };
+        let at = start + Vec3::new(dx, dy, 500.0);
+        let block = crate::player::block_of(at);
+        let cell = ac_world::outdoor_cell(block, at - ac_world::landblock_origin(block));
+        let mut c = testkit::character_of_level(assets.clone(), if i == 0 { 120 } else { 40 });
+        testkit::stand(&mut c, cell, at - ac_world::landblock_origin(cell));
+        let (at, cell) = crate::walk_trial::on_floor(&mut c, at);
+        testkit::stand(&mut c, cell, at - ac_world::landblock_origin(cell));
+        c.world.player_guid = Some(0x5000_0010 + i as u32);
+        c.world.stats.name = if i == 0 {
+            "Escort".into()
+        } else {
+            format!("Squad {i}")
+        };
+        c.autoplay.config.enabled = true;
+        let team = &mut c.autoplay.config.team;
+        team.enabled = true;
+        team.follow = i > 0;
+        team.lead = i == 0;
+        if i == 0 {
+            team.role = crate::autoplay::Role::Escort;
+            team.jobs = Vec::new();
+        }
+        squad.push(c);
+    }
+    let keep = squad[1].autoplay.config.team.follow_distance;
+    // Past the portal (exit 0xA4540005), round a 38 degree turn south-west of it.
+    let past = Vec3::new(31508.8 - 60.0, 16225.5 - 30.0, 560.0);
+    let (at, cell) = {
+        let block = crate::player::block_of(past);
+        let local = past - ac_world::landblock_origin(block);
+        let mut c = testkit::standing_in_the_field(5, ac_world::outdoor_cell(block, local), local);
+        crate::walk_trial::on_floor(&mut c, past)
+    };
+    let errand = super::super::escort::JobPlace {
+        cell,
+        at,
+        hunt: Vec::new(),
+        hand_in: false,
+    };
+    let quest = (ac_world::quests::all().iter())
+        .find(|q| !q.timer.is_empty())
+        .expect("a timed quest")
+        .id
+        .to_string();
+    let names = squad[1..]
+        .iter()
+        .map(|c| c.world.stats.name.clone())
+        .collect();
+    squad[0].autoplay.job = Some(super::super::escort::EscortJob {
+        quest,
+        squad: names,
+        stage: super::super::escort::JobStage::Work,
+    });
+    let t0 = Instant::now();
+    let dt = Duration::from_millis(50);
+    // The board: each says its row every 500 ms, a frame apart (`ac_plugin::team`).
+    let said = |c: &Client, i: usize, at: Instant| {
+        let mut row = said_on_board(c, i);
+        if i > 0 {
+            row.squad.sworn = true;
+            row.squad.errand = Some(errand.clone());
+        }
+        (at, row)
+    };
+    let mut board: Vec<(Instant, Mate)> = (squad.iter().enumerate())
+        .map(|(i, c)| said(c, i, t0 + Duration::from_millis(50 * i as u64)))
+        .collect();
+    // His walked trail on each side of his portal, and each member's side.
+    let mut trails: Vec<Vec<Vec2>> = vec![vec![squad[0].my_position().unwrap().truncate()]];
+    let mut sides = vec![0usize; squad.len()];
+    // Whether each has joined his route from where it stood: within a waypoint's reach of it.
+    let mut joined = vec![false; squad.len()];
+    let (mut waits, mut fetched, mut worst_gap, mut worst_off) =
+        (0, false, (0.0f32, String::new()), (0.0f32, String::new()));
+    let mut was_waiting = false;
+    let mut portal: Option<Step> = None;
+    let mut now = t0;
+    while now < t0 + Duration::from_secs(60) {
+        now += dt;
+        for (i, c) in squad.iter().enumerate() {
+            if now >= board[i].0 + Duration::from_millis(500) {
+                board[i] = said(c, i, now);
+            }
+        }
+        for i in 0..squad.len() {
+            // The others as the plugin shows them: their rows, each seen where its body stands.
+            let mut mates: Vec<Mate> = Vec::new();
+            for (j, (_, row)) in board.iter().enumerate().filter(|(j, _)| *j != i) {
+                let mut m = Mate {
+                    leader: j == 0,
+                    ..row.clone()
+                };
+                m.see_live(&squad[j], now, j == 0);
+                mates.push(m);
+            }
+            let c = &mut squad[i];
+            let mut view = testkit::view_of(mates);
+            view.leader = i == 0;
+            view.settled = true;
+            view.me = Some(board[i].1.clone());
+            c.autoplay.team = view;
+            c.tick_autoplay(now);
+            c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+            if i == 0 {
+                let step = c.travel_step().filter(|s| matches!(s, Step::Portal { .. }));
+                portal = step.cloned().or(portal);
+            }
+            let through = portal.as_ref().is_some_and(|p| carried_through(c, p, now));
+            if through {
+                sides[i] += 1;
+                if i == 0 {
+                    trails.push(Vec::new());
+                }
+            }
+            c.pathfinder.settle(Duration::from_secs(5));
+        }
+        let secs = (now - t0).as_secs_f32();
+        let waiting = squad[0].autoplay.status.starts_with("waiting for");
+        if waiting && !was_waiting {
+            waits += 1;
+        }
+        was_waiting = waiting;
+        let job = &squad[0].autoplay.job.as_ref().unwrap().stage;
+        fetched |= matches!(job, super::super::escort::JobStage::Fetch { .. });
+        let him = squad[0].my_position().unwrap().truncate();
+        trails[sides[0]].push(him);
+        for (i, c) in squad.iter().enumerate().skip(1) {
+            let me = c.my_position().unwrap().truncate();
+            let trail = &trails[sides[i]];
+            // Along his way: to him on his side of the portal, else to the mouth and from the exit.
+            let gap = if sides[i] == sides[0] {
+                me.distance(him)
+            } else {
+                me.distance(*trail.last().unwrap()) + trails[sides[0]][0].distance(him)
+            };
+            let off = off_trail(me, trail);
+            joined[i] |= off <= ac_nav::steering::ARRIVE;
+            let off = if joined[i] { off } else { 0.0 };
+            let who = format!("{} at {secs:.2}s", c.world.stats.name);
+            if gap > worst_gap.0 {
+                worst_gap = (gap, who.clone());
+            }
+            if off > worst_off.0 {
+                worst_off = (off, who);
+            }
+        }
+    }
+    let him = squad[0].my_position().unwrap();
+    assert!(
+        him.truncate().distance(errand.at.truncate()) < 10.0,
+        "the escort stands at {him}, short of {} ({})",
+        errand.at,
+        squad[0].autoplay.status
+    );
+    assert_eq!(
+        sides,
+        vec![1; squad.len()],
+        "not all went through his portal"
+    );
+    assert_eq!(waits, 0, "he waited {waits} times; worst {worst_gap:?}");
+    assert!(!fetched, "he went back for one");
+    let margin = 2.0;
+    assert!(worst_gap.0 <= keep + margin, "{worst_gap:?} behind him");
+    assert!(worst_off.0 <= margin, "{worst_off:?} off his route");
+    assert!(
+        joined.iter().skip(1).all(|j| *j),
+        "not all joined his route: {joined:?}"
     );
 }

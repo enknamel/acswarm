@@ -585,6 +585,24 @@ fn a_waiting_escort_walks_on_only_once_the_squad_is_well_inside_the_limit() {
 }
 
 #[test]
+fn a_member_beside_him_when_its_row_was_heard_is_not_behind() {
+    // At the one run rate (30 m/s) a row a board round old (500 ms) is 15 m stale: live, members
+    // 3-8 m behind him read 17-23 m, and he stopped every few seconds to wait for them.
+    let t0 = Instant::now();
+    let mut c = working_with(&["Squad A"], -3.0);
+    c.keep_trail(t0);
+    c.autoplay.team.mates[0].heard = Some(t0);
+    // Half a second on, he has run 18 m east; the row still says where it stood then.
+    testkit::stand(&mut c, 0xA9B4_0019, Vec3::new(102.0, 84.0, 94.0));
+    let t1 = t0 + Duration::from_millis(500);
+    c.keep_trail(t1);
+    assert!(c.squad_behind(t1).is_empty(), "{:?}", c.squad_behind(t1));
+    // A row heard now is measured where he stands now.
+    c.autoplay.team.mates[0].heard = Some(t1);
+    assert!(!c.squad_behind(t1).is_empty(), "21 m off, not waited for");
+}
+
+#[test]
 fn a_member_on_its_way_is_waited_for_and_only_one_stuck_is_fetched() {
     // Squad A's follow said "no way" between steps while it closed on him at its pace, and he
     // went back for it every second or two (live, dungeon 0x0007).

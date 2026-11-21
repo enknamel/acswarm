@@ -364,7 +364,21 @@ impl Client {
         let Some(me) = self.my_position() else {
             return Vec::new();
         };
-        let hands = self.hands_of_team(now, false);
+        let mut hands = self.hands_of_team(now, false);
+        // A row is as old as when it was heard: measured against where he stood then, a member
+        // beside him is not a board round of the one run rate (15 m) behind.
+        for h in &mut hands {
+            let mate = self.autoplay.team.mates.iter().find(|m| m.guid == h.guid);
+            h.world = mate
+                .and_then(|m| self.offset_of(m))
+                .map_or(h.world, |d| me + d);
+            // One played here walking his route says how far behind him it is along it: a portal
+            // he went through first does not put it the map's width off.
+            if let Some(b) = mate.and_then(|m| m.live.as_ref()).and_then(|l| l.behind) {
+                let toward = (h.world - me).truncate().normalize_or(glam::Vec2::X);
+                h.world = me + (toward * b).extend(0.0);
+            }
+        }
         let limit = if self.autoplay.squad_waiting {
             self.squad_inner()
         } else {
