@@ -1160,7 +1160,21 @@ def open_max(v, at_least=2147483647):
     return v == "" or num(v) >= at_least
 
 
-def read_path(data, root, branches, effects, never):
+def solve_range(t, ok, a, top):
+    """A check's branch's solves of its quest, `(lo, hi)` (hi None: no top), None for two ranges;
+    InqQuest with no wait holds at max_Solves `top` (QuestManager.cs:266-291, 507-522)."""
+    if t == INQ_QUEST:
+        return (top, None) if ok else (0, top - 1)
+    lo = max(int(num(a["min"], 0)), 0)
+    hi = None if open_max(a["max"]) else int(num(a["max"]))
+    if ok:
+        return (lo, hi)
+    if lo == 0:
+        return None if hi is None else (hi + 1, None)
+    return (0, lo - 1) if hi is None else None
+
+
+def read_path(data, root, branches, effects, never, fed=()):
     """A path read into a quest's terms (design §1.4's table), or a string saying why it is out.
     `never`: flags no row of the file stamps, so never held; None on the first pass."""
     stamped = stamps_of(effects)
@@ -1173,6 +1187,17 @@ def read_path(data, root, branches, effects, never):
         r["items"].append((root["wcid"], 1))
     stat_needs = []
     outside = []
+    # Solves the path asks of a quest no path of its root raises (`fed`, as the Ticket Vendor's
+    # ColoTicketPayment): Cara's MenhirResearchNPCCounter, raised only by the Menhir Rings.
+    solves = {}
+
+    def ask_solves(q, rng):
+        if q in stamped or q in fed or rng is None:
+            return
+        lo, hi = solves.get(q, (0, None))
+        hi = rng[1] if hi is None else hi if rng[1] is None else min(hi, rng[1])
+        solves[q] = (max(lo, rng[0]), hi)
+
     for t, ok, a in branches:
         if isinstance(ok, str):
             r["unread"].append(ok)
@@ -1266,6 +1291,7 @@ def read_path(data, root, branches, effects, never):
             lo = int(num(a["min"], 1)) if t == INQ_SOLVES else 1
             if t == INQ_SOLVES and (lo < 1 or not open_max(a["max"])):
                 r["unread"].append("solve-count ranges")
+                ask_solves(q, solve_range(t, ok, a, 0))
                 continue
             if t == INQ_QUEST and quest is not None and quest[1] == -1:
                 if ok:
@@ -1274,6 +1300,7 @@ def read_path(data, root, branches, effects, never):
                 continue  # always solvable: the branch asks nothing
             if t == INQ_QUEST and quest is not None and quest[1] > 1:
                 r["unread"].append("solve-count ranges")
+                ask_solves(q, solve_range(t, ok, a, quest[1]))
                 continue
             if not ok and q in stamped:
                 if not r["timer"]:
@@ -1323,6 +1350,11 @@ def read_path(data, root, branches, effects, never):
         r["unread"].append("an empty level band")
     if r["band"][1] >= MAX_LEVEL:
         r["band"][1] = 0
+    for q, (lo, hi) in sorted(solves.items()):
+        if hi is not None and lo > hi:
+            r["unread"].append("an empty solve-count range")
+        elif lo > 0 or hi is not None:
+            r["needs"].append("solves:%s@%d-%s" % (q, lo, "" if hi is None else hi))
     # A stat's value first: what sets it is a floor below the flags beside it (Aetheria's 322).
     r["needs"] = stat_needs + r["needs"]
     return r
@@ -1415,6 +1447,7 @@ def build(data, never):
                     break
         for root, chance in roots:
             found = walk(data, root)
+            fed = {q for _, effects in found for q in stamps_of(effects)}
             if len(found) >= MAX_PATHS:
                 reasons["roots past %d paths (the rest unwalked)" % MAX_PATHS] += 1
             for branches, effects in found:
@@ -1426,7 +1459,7 @@ def build(data, never):
                     reasons["a gift punished with harm"] += 1
                     continue
                 fixed, scaled, share = xp_of(effects)
-                r = read_path(data, root, branches, effects, never)
+                r = read_path(data, root, branches, effects, never, fed)
                 if r.get("waiting"):
                     continue  # the same quest's reply during its wait
                 if chance:
@@ -2239,7 +2272,8 @@ QUESTS_HEADER = """\
 # random reply every alternative |-separated (an empty one gives nothing). stamps and needs:
 # quest flags, or intSTAT=VALUE (a character stat set to, or asked to be, that value); a need
 # may be fellow:QUEST, the quest stamped on the character's fellowship (InqFellowQuest; its
-# stampers are quest_sources.csv's fellow:QUEST rows). repeat: seconds before another solve, 0
+# stampers are quest_sources.csv's fellow:QUEST rows), or solves:QUEST@LO-HI, another quest's
+# solves in that range (HI empty: no top; none is 0). repeat: seconds before another solve, 0
 # any time, -1 once; timer: the quest its wait is kept under.
 # item, item_type (hex), item_value: the wanted item. luminance: what the path awards. does:
 # what the path does (xp, item, flag, spell, skill, luminance, title, teleport, takes, stat,

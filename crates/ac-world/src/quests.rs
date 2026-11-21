@@ -143,7 +143,7 @@ pub struct Row {
     /// The quest the wait or once-flag is kept under; empty when it repeats any time.
     pub timer: &'static str,
     /// Flags held first; a kill row needs its own counter, which its start row stamps. Also
-    /// `intSTAT=VALUE` ([`stat_need`]) and `fellow:QUEST` ([`fellow_need`]).
+    /// `intSTAT=VALUE` ([`stat_need`]), `fellow:QUEST` ([`fellow_need`]), `solves:` ([`Solves`]).
     pub needs: Vec<String>,
     pub item: Option<Item>,
     /// Luminance the path awards (AwardLuminance, EmoteManager.cs:135-140).
@@ -576,6 +576,50 @@ pub fn stat_need(flag: &str) -> Option<(u32, i32)> {
 /// in one, and holding it: EmoteManager.cs:500-517). `None` for any other need.
 pub fn fellow_need(need: &str) -> Option<&str> {
     need.strip_prefix("fellow:")
+}
+
+/// A `solves:QUEST@LO-HI` need: another quest's solves in `lo..=hi` (`hi` `None`: no top), none
+/// counting 0 (InqQuestSolves, QuestManager.cs:507-522); Cara's give asks MenhirResearchNPCCounter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Solves<'a> {
+    pub quest: &'a str,
+    pub lo: u32,
+    pub hi: Option<u32>,
+}
+
+impl<'a> Solves<'a> {
+    /// The need `need` names; `None` for any other need.
+    pub fn of(need: &'a str) -> Option<Self> {
+        let (quest, range) = need.strip_prefix("solves:")?.split_once('@')?;
+        let (lo, hi) = range.split_once('-')?;
+        let hi = match hi {
+            "" => None,
+            h => Some(h.parse().ok()?),
+        };
+        Some(Self {
+            quest,
+            lo: lo.parse().ok()?,
+            hi,
+        })
+    }
+
+    /// Whether `solves` of its quest meet it.
+    pub fn is_met(&self, solves: u32) -> bool {
+        solves >= self.lo && self.hi.is_none_or(|h| solves <= h)
+    }
+}
+
+/// Whether some row's `solves:` need asks quest `quest` (lower case): its count is kept.
+pub fn is_solves_asked(quest: &str) -> bool {
+    static ASKED: OnceLock<std::collections::BTreeSet<String>> = OnceLock::new();
+    let asked = ASKED.get_or_init(|| {
+        let needs = all().iter().flat_map(|r| r.needs.iter());
+        needs
+            .filter_map(|n| Solves::of(n))
+            .map(|s| s.quest.to_string())
+            .collect()
+    });
+    asked.contains(quest)
 }
 
 fn parse_spots(cells: &[(u32, u32)], at: &str) -> Option<Vec<Place>> {

@@ -653,3 +653,34 @@ fn ixir_zis_consort_comes_by_a_watch_on_the_eyes_the_guardian_feeds() {
         (26517, Some("templeconsortsummon"))
     );
 }
+
+#[test]
+fn cara_the_apprentices_hand_ins_ask_the_mana_fields_the_menhir_rings_count() {
+    // Her Refuse emote asks MenhirResearchNPCCounter: twenty, 15-19, 10-14, then 5-9 solves,
+    // else "Return to me when you've collected at least five" (InqQuest, InqQuestSolves).
+    let counted = |r: &'static Row| {
+        let need = r.needs.iter().find_map(|n| Solves::of(n));
+        need.filter(|s| s.quest == "menhirresearchnpccounter")
+    };
+    let gives: Vec<&Row> = rows_of("mehirresearchcomplete0310")
+        .filter(|r| r.hand == Handing::Give)
+        .collect();
+    assert_eq!(gives.len(), 4, "{gives:?}");
+    for r in gives {
+        let need = counted(r).unwrap_or_else(|| panic!("{r:?}"));
+        assert!(
+            need.lo >= 5 && !need.is_met(0) && !need.is_met(4),
+            "{need:?}"
+        );
+    }
+    assert_eq!(
+        Solves::of("solves:menhirresearchnpccounter@15-19"),
+        Some(Solves {
+            quest: "menhirresearchnpccounter",
+            lo: 15,
+            hi: Some(19)
+        })
+    );
+    assert!(Solves::of("solves:menhirresearchnpccounter@20-").is_some_and(|s| s.is_met(20)));
+    assert_eq!(Solves::of("menhirresearchnpccounter"), None);
+}
