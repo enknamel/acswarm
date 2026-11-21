@@ -313,6 +313,12 @@ pub struct Steering {
     pub fly_gaps: bool,
     /// When the route left last fell by `PROGRESS` (see [`last_progress`](Self::last_progress)).
     progressed: Option<Instant>,
+    /// The route is a leader's, walked as he planned it: never asked of the planner again, off its
+    /// corridor joined where nearest (docs/movement-plan.md, a follower walks its leader's route).
+    pub led: bool,
+    /// How far (metres) the body may go along a leader's route this frame: no nearer him than the
+    /// follow distance; `None` for any other walk.
+    pub room: Option<f32>,
 }
 
 impl Steering {
@@ -484,6 +490,18 @@ impl Steering {
     /// Ask for a first plan; again when the goal moved (the course kept), or off the corridor, at
     /// an end out of reach or stalled (the course dropped). `true` for a stall seen before.
     fn notice(&mut self, goal: Place, within: f32, me: Vec3, airborne: bool, now: Instant) -> bool {
+        if self.led {
+            // His route stands as he planned it; carried off it, the body walks on from the leg
+            // nearest, else back to the waypoint it was walking at.
+            if let Some(c) = self
+                .route
+                .as_mut()
+                .filter(|c| !airborne && !c.is_in_corridor(me))
+            {
+                c.join(me);
+            }
+            return false;
+        }
         let Some(c) = self.route.as_mut() else {
             self.asking.get_or_insert(Replan::Start);
             return false;
@@ -793,6 +811,40 @@ mod tests {
             Aim::Go(corner)
         );
         assert_eq!(g.asks.len(), 1);
+    }
+
+    #[test]
+    fn a_leaders_route_is_walked_as_he_planned_it_never_asked_again() {
+        // A follower walks its leader's route (docs/movement-plan.md): carried off it, standing
+        // held back by him, or at its end with him gone on, it plans nothing of its own.
+        let t0 = Instant::now();
+        let mut st = Steering::default();
+        let (a, b) = (Vec3::new(10.0, 0.0, 0.0), Vec3::new(20.0, 0.0, 0.0));
+        let mut g = Fake::standing(Vec3::ZERO);
+        let from = place(Vec3::ZERO);
+        st.adopt(
+            g.at,
+            from,
+            place(b),
+            0.5,
+            Planned::Route(route(&[a, b])),
+            t0,
+        );
+        st.led = true;
+        // Carried 30 m off the corridor, then held 5 s with no progress.
+        g.at = Vec3::new(5.0, 30.0, 0.0);
+        assert!(matches!(
+            st.steer(&mut g, place(b), 0.5, secs(t0, 0.1)),
+            Aim::Go(_)
+        ));
+        g.at = Vec3::new(5.0, 0.0, 0.0);
+        assert_eq!(st.steer(&mut g, place(b), 0.5, secs(t0, 5.0)), Aim::Go(a));
+        // His goal moved on past the route's end.
+        assert!(matches!(
+            st.steer(&mut g, place(Vec3::new(40.0, 0.0, 0.0)), 0.5, secs(t0, 5.1)),
+            Aim::Go(_)
+        ));
+        assert!(g.asks.is_empty(), "asked the planner: {:?}", g.asks);
     }
 
     #[test]
