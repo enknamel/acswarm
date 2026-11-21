@@ -351,8 +351,8 @@ pub trait Api {
     fn combat(&mut self, on: bool);
     /// Jump with power 0..=1 (1 = a fully charged jump); stamina caps it.
     fn jump(&mut self, power: f64);
-    /// Run this many times faster than the Run skill allows (1 = the
-    /// game's own pace; the client clamps it to 0.25..=4).
+    /// Run this many times faster than the one run rate every character runs at (1 = that pace;
+    /// the client clamps it to 0.25..=4).
     fn speed_boost(&mut self, boost: f64);
     /// A full jump rises this many metres whatever the Jump skill allows
     /// (0 = by skill; the client caps it at the server's tolerance, 9.5).

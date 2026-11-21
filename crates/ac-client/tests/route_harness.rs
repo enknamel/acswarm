@@ -377,6 +377,30 @@ fn journeys_across_regions() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
+fn the_kifandal_stair_is_walked_at_a_fresh_pace_and_at_blargertons() {
+    // At Blargerton's pace a frame walked the landing's whole first edge, a hair off its line, and
+    // stepped off the landing where its floor ends on that line: a metre down, wedged under the stair.
+    for name in [
+        "A21E Kifandal from the stair landing",
+        "A21E Kifandal from where the landing replanned",
+        "A21E Kifandal from below the landing",
+        "A21E Kifandal from the stair foot",
+    ] {
+        for run in [0, ac_client::testkit::BLARGERTONS_RUN] {
+            let t = stall(name);
+            let mut c = standing_at(LEVEL, &t);
+            ac_client::testkit::trained_in(&mut c, ac_world::stats::skill::RUN, run);
+            let o = run_on(&mut c, &t);
+            assert!(
+                matches!(o, Outcome::Arrived { .. }),
+                "{name}, Run {run}: {o:?}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
 fn a_corpse_on_the_floor_below_is_walked_down_to() {
     let o = run(LEVEL, &stall("0286 corpse on the floor below"));
     assert!(matches!(o, Outcome::Arrived { .. }), "{o:?}");

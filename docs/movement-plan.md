@@ -153,6 +153,12 @@ graph scope, and one meaning of "walkable".
 - It holds a plan and aims only at the plan's next waypoint.
 - A waypoint is passed in 3D: within reach on the flat and on the same floor.
 - It may cut corners only where the walk test says the shortcut is inside the route's corridor.
+- **No frame's step carries past its aim** (added for the one run rate, 2.7, about 30 m/s at the
+  default boost, 1.5 m a frame at 20 Hz and 3.8 m at 8 Hz). Whatever moves the body this frame,
+  walking, a route's flown leg, a flight after a leader or the dodge's sidestep, the step stops at
+  the aim: on the flat at its distance, and in flight on the height too. So a step never passes the
+  route's corner it aims at, and never leaves the floor the aim stands on. A frame too long for the
+  stride is cut into strides as now; the cap is shared out among them.
 - Objects not in the graph (server clutter, people) get the existing per-frame detour, kept
   inside the corridor.
 - **It replans when:**

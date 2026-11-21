@@ -1799,21 +1799,27 @@ fn the_walk_from_the_invitation_landing_into_ithaencs_catacombs_is_flown_across_
     let o = |cell: u32| ac_world::landblock_origin(cell);
     let landing = (o(0xF618_000C) + Vec3::new(40.0, 89.0, 182.0), 0xF618_000C);
     let inside = (o(0x02B7_02F1) + Vec3::new(70.0, -60.0, 0.0), 0x02B7_02F1);
+    // Flown at a fresh character's pace and at Blargerton's, whose 1.5 m frames flew past aims.
+    let flown = |t: &crate::walk_trial::Trial, run: u32| {
+        let mut c = crate::walk_trial::standing_at(60, t);
+        crate::testkit::trained_in(&mut c, ac_world::stats::skill::RUN, run);
+        crate::walk_trial::run_on(&mut c, t)
+    };
     let t = crate::walk_trial::journey(60, "invitation landing to the catacombs", landing, inside);
-    let got = crate::walk_trial::run(60, &t);
-    assert!(
-        matches!(got, crate::walk_trial::Outcome::Arrived { .. }),
-        "{got:?}"
-    );
     // From the catacombs' own exit, 20 m off: the walk to the portal is refused first, in the
     // region, and that refusal is no bar to the journey flown.
     let exit = (o(0xF418_000B) + Vec3::new(36.0, 60.0, 191.0), 0xF418_000B);
-    let t = crate::walk_trial::journey(60, "the ruins exit to the catacombs", exit, inside);
-    let got = crate::walk_trial::run(60, &t);
-    assert!(
-        matches!(got, crate::walk_trial::Outcome::Arrived { .. }),
-        "{got:?}"
-    );
+    let from_exit = crate::walk_trial::journey(60, "the ruins exit to the catacombs", exit, inside);
+    for run in [0, crate::testkit::BLARGERTONS_RUN] {
+        for t in [&t, &from_exit] {
+            let got = flown(t, run);
+            assert!(
+                matches!(got, crate::walk_trial::Outcome::Arrived { .. }),
+                "{}, Run {run}: {got:?}",
+                t.name
+            );
+        }
+    }
     // Kept to the game's rules, there is no flying: the walk is refused, not pushed at a cliff.
     let ruins = o(0xF418_000B) + Vec3::new(36.0, 60.0, 191.0);
     let portal = o(0xF418_000C) + Vec3::new(36.0, 79.3, 195.0);
@@ -1848,10 +1854,19 @@ fn a_portal_not_taken_is_stepped_out_of_and_flown_into_again_level() {
     // Flown to the Catacombs of Ithaenc Portal, Blargerton sank onto the mouth from 10 m up, stood
     // under it 1.1 m off, and jumped in place; never taken, the Moarsman's ground was given up.
     // Offline no portal fires: the flight comes into the mouth level, and steps out and back in.
+    // At Blargerton's pace the flight back up was let go 2 m under the mouth, and fell.
+    for run in [0, crate::testkit::BLARGERTONS_RUN] {
+        stepped_out_and_flown_in_again(run);
+    }
+}
+
+/// [`a_portal_not_taken_is_stepped_out_of_and_flown_into_again_level`] at Run `run`.
+fn stepped_out_and_flown_in_again(run: u32) {
     let o = |cell: u32| ac_world::landblock_origin(cell);
     let mut c =
         crate::testkit::standing_in_the_field(60, 0xF618_000C, Vec3::new(40.0, 89.0, 182.0));
     c.world.player_guid = Some(crate::testkit::ME);
+    crate::testkit::trained_in(&mut c, ac_world::stats::skill::RUN, run);
     c.movement_rules = crate::player::MovementRules::Unrestricted;
     let inside = Place {
         at: o(0x02B7_02F1) + Vec3::new(70.0, -60.0, 0.0),
@@ -1892,7 +1907,7 @@ fn a_portal_not_taken_is_stepped_out_of_and_flown_into_again_level() {
             .expect("never stepped out of the mouth");
     assert!(
         track[out..].iter().any(at_mouth),
-        "never came back into the mouth"
+        "Run {run}: never came back into the mouth"
     );
 }
 

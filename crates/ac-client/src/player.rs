@@ -124,6 +124,9 @@ pub struct Player {
     /// ground: the distance to whatever it is walking to. Cleared by
     /// whoever is not steering it. See the walk.
     pub step_cap: Option<f32>,
+    /// The furthest this frame may carry it up or down in flight: the height to what it flies to
+    /// (docs/movement-plan.md, no frame's step carries past its aim).
+    pub climb_cap: Option<f32>,
     /// The fastest the steering lets the body go (m/s): a drop is stepped off at its graph's pace.
     pub pace_cap: Option<f32>,
     /// Terrain types that are water, read from the region on first use (see `water_types`).
@@ -148,12 +151,12 @@ pub struct Player {
     /// The most power the character can put into a jump right now
     /// (stamina); the main loop keeps it current.
     pub max_jump_power: f32,
-    /// How much faster than the run animation's own pace the Run skill
-    /// lets this character run (the server's run rate, see [`run_rate`]).
+    /// How much faster than the run animation's own pace this character runs: [`RUN_RATE`] for
+    /// every player (`tick_player`), whatever its Run skill.
     pub run_rate: f32,
     /// A client-side multiplier on top of that, for whoever wants to get
     /// about faster than the game meant. The server does not hold a
-    /// character to its run rate; see [`run_rate`] for what it does hold
+    /// character to its run rate; see [`RUN_RATE`] for what it does hold
     /// them to.
     pub speed_boost: f32,
     /// The height (metres) of a fully charged jump, whatever the Jump
@@ -237,13 +240,9 @@ struct Footing {
     over_nothing: f32,
 }
 
-/// The server's run rate for a Run skill (ACE `MovementSystem.GetRunRate`
-/// with no burden): 1 at nothing, about 2.4 at 200, and 4.5 from 800 up.
-/// It multiplies the run animation's pace. The server never refuses a
-/// move for speed alone -- it drops a position more than 50 m from the
-/// last it accepted only when that is also more than a landblock away
-/// -- so the practical ceiling is what looks right to everyone else,
-/// whose clients run this character at this rate.
+/// The server's run rate for a Run skill (ACE `MovementSystem.GetRunRate`, burden 0 as
+/// WeenieObject.cs:157 passes it): 1 at nothing, about 2.4 at 200, and 4.5 from 800 up. It
+/// multiplies the run animation's pace; this client runs every character at [`RUN_RATE`].
 pub fn run_rate(run_skill: u32) -> f32 {
     if run_skill >= 800 {
         return 18.0 / 4.0;
@@ -251,6 +250,8 @@ pub fn run_rate(run_skill: u32) -> f32 {
     let s = run_skill as f32;
     (s / (s + 200.0) * 11.0 + 4.0) / 4.0
 }
+
+pub use ac_world::motion::RUN_RATE;
 
 /// The most the client will multiply the run speed by, whatever is
 /// asked for (the Options slider and `speed_boost` in scripts stop
@@ -421,6 +422,7 @@ impl Player {
             capsule: Capsule::default(),
             wedged_for: 0,
             step_cap: None,
+            climb_cap: None,
             pace_cap: None,
             water_types: None,
             vz: 0.0,
@@ -606,7 +608,12 @@ impl Player {
             return false;
         }
         let old = self.world_position();
-        let world = old + vel * dt;
+        // Never flown past what it flies to, on the flat or the height (`step_cap`, `climb_cap`).
+        let mut step = self.capped(vel * dt);
+        if let Some(cap) = self.climb_cap {
+            step.z = step.z.clamp(-cap, cap);
+        }
+        let world = old + step;
         let dungeon = self.is_indoors() && self.in_dungeon(assets);
         let blk = if dungeon {
             self.landblock()
@@ -1223,14 +1230,16 @@ impl Player {
         }
         let strides = ((reach / STRIDE).ceil() as usize).clamp(1, MAX_STRIDES);
         let share = 1.0 / strides as f32;
-        let cap = self.step_cap;
+        let (cap, climb) = (self.step_cap, self.climb_cap);
         let was_moving = self.moving;
         let mut moved = false;
         for _ in 0..strides {
             self.step_cap = cap.map(|c| c * share);
+            self.climb_cap = climb.map(|c| c * share);
             moved |= self.step(assets, input, dt * share);
         }
         self.step_cap = cap;
+        self.climb_cap = climb;
         // Where a walk ended is owed: no MoveToState tells it while a server walk is stood aside for,
         // and ACE judges the use from the last report (Player_Move.cs:127), up to 250 ms short.
         if was_moving && !moved && !asked {
@@ -1242,6 +1251,16 @@ impl Player {
         self.moving = moved;
         self.settled = (self.cell, self.local);
         moved
+    }
+
+    /// `step` held on the flat to [`Self::step_cap`].
+    fn capped(&self, mut step: Vec3) -> Vec3 {
+        let flat = Vec2::new(step.x, step.y).length();
+        if let Some(cap) = self.step_cap.filter(|c| *c > 0.0 && flat > *c) {
+            step.x *= cap / flat;
+            step.y *= cap / flat;
+        }
+        step
     }
 
     /// How fast the input asks the character to go on its feet.
@@ -1336,16 +1355,7 @@ impl Player {
         // by the next frame to come back. At the foot of a staircase it
         // reads as a character crossing and re-crossing the bottom step
         // for ever without ever climbing it.
-        let mut step = vel * dt;
-        if let Some(cap) = self.step_cap.filter(|c| *c > 0.0) {
-            let flat = Vec2::new(step.x, step.y);
-            if flat.length() > cap {
-                let scale = cap / flat.length();
-                step.x *= scale;
-                step.y *= scale;
-            }
-        }
-        let target = old + step;
+        let target = old + self.capped(vel * dt);
         let cap = self.capsule;
         let cell = self.cell;
         let indoors = self.is_indoors();
@@ -1884,6 +1894,56 @@ mod tests {
         assert!((run_rate(800) - 4.5).abs() < 1e-6);
         assert!((run_rate(2000) - 4.5).abs() < 1e-6);
         assert!(run_rate(100) > run_rate(50));
+    }
+
+    /// A character of level 1 in Holtburg over `assets`, its Run skill at `run`, after `frames`
+    /// frames running north: its body's run rate and the metres it covered.
+    fn running(assets: std::rc::Rc<ac_scene::Assets>, run: u32, frames: u32) -> (f32, f32) {
+        let mut c = crate::testkit::character_of_level(assets, 1);
+        crate::testkit::stand(&mut c, 0xA9B4_0019, Vec3::new(84.0, 7.1, 94.0));
+        crate::testkit::trained_in(&mut c, ac_world::stats::skill::RUN, run);
+        let start = c.my_position().unwrap();
+        let t0 = std::time::Instant::now();
+        let keys = Input {
+            forward: 1.0,
+            run: true,
+            ..Default::default()
+        };
+        for frame in 0..frames {
+            let now = t0 + std::time::Duration::from_millis(50 * u64::from(frame));
+            c.tick_player(keys, 0.05, now);
+        }
+        let pl = c.player.as_ref().unwrap();
+        (
+            pl.run_rate,
+            (pl.world_position() - start).truncate().length(),
+        )
+    }
+
+    #[test]
+    fn every_character_runs_at_the_one_rate_whatever_its_run_skill() {
+        // A squad of level ones (Quickness 10) once fell behind its escort for want of Run.
+        for run in [0, 800] {
+            let (rate, _) = running(crate::testkit::no_data(), run, 1);
+            assert_eq!(rate, RUN_RATE, "Run {run}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn a_second_run_covers_the_same_ground_whatever_the_run_skill() {
+        let (slow, fast) = (
+            running(crate::testkit::game_data(), 0, 20),
+            running(crate::testkit::game_data(), 800, 20),
+        );
+        assert_eq!(slow.0, fast.0);
+        assert!(
+            (slow.1 - fast.1).abs() < 0.05,
+            "{:.2} m and {:.2} m",
+            slow.1,
+            fast.1
+        );
+        assert!(slow.1 > 10.0, "{:.2} m in a second at the one rate", slow.1);
     }
 
     #[test]

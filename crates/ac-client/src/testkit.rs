@@ -309,6 +309,10 @@ pub fn trained_in(c: &mut Client, skill: u32, level: u32) {
     });
 }
 
+/// Run 324: run rate 2.7, Blargerton's measured live pace (30.6 m/s on foot at the default boost
+/// 2), the fastest of ours; movement is proved at it as well as at a fresh character's Run 0.
+pub const BLARGERTONS_RUN: u32 = 324;
+
 /// A character with a mace in hand, a wand in the pack, and a
 /// creature it is swinging at.
 pub fn mid_fight(assets: std::rc::Rc<ac_scene::Assets>) -> (Client, u32) {

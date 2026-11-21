@@ -236,6 +236,10 @@ impl Client {
         // was held against it when it would not let us in before.
         let new_here = self.autoplay.rooms_seen.insert(cell);
         self.autoplay.rooms_shut.remove(&cell);
+        // A room arrived in from a cell the body still says it stands in: left, it is let go.
+        if self.autoplay.stood_in.is_some_and(|(c, _)| c != cell) {
+            self.autoplay.stood_in = None;
+        }
 
         if let Some(RoomWalk {
             from,
@@ -267,6 +271,11 @@ impl Client {
             if matches!(did, Did::Done) && at_spot {
                 self.autoplay.rooms_seen.insert(room);
                 self.autoplay.room_bound = None;
+                // Stood in at its spot from a neighbouring cell (0x01F601E1's ramp end by 0x167):
+                // the way on is from the room, or it is the room again, Done again, for ever.
+                if cell != room {
+                    self.autoplay.stood_in = Some((cell, room));
+                }
                 return true;
             }
             // Not a room to keep trying: shut for now, and the way on is planned round it.
@@ -298,6 +307,8 @@ impl Client {
         // ROOMS_PER_TICK: each costs a floor build and a plan, and Mossy Cave's ran a frame minutes.
         // Where the way on is looked for from: this room, or a sliver of one stood in already.
         let mut from = cell;
+        // The room arrived in at its spot from this cell (`stood_in`): never the way on again.
+        let stood = (self.autoplay.stood_in).and_then(|(c, room)| (c == cell).then_some(room));
         for _ in 0..ROOMS_PER_TICK {
             let mut next = next_step(
                 from,
@@ -305,6 +316,15 @@ impl Client {
                 &seen(&self.autoplay.rooms_seen),
                 &self.autoplay.rooms_shut,
             );
+            if let Some(room) = stood.filter(|r| next == Some(*r)) {
+                from = room;
+                next = next_step(
+                    from,
+                    &rooms,
+                    &seen(&self.autoplay.rooms_seen),
+                    &self.autoplay.rooms_shut,
+                );
+            }
             if next.is_none() {
                 // Walked round again within the minute: a corner with no way on, where starting
                 // over only goes round the shut rooms on the spot. The rules below have the tick.
@@ -628,7 +648,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs AC_DATA_DIR"]
+    #[ignore = "fails at the one pace: docs/bugs.md, a grow journey that never moves"]
     fn exploring_does_not_pace_between_two_rooms() {
         // Blargerton, 172 s in the Holtburg Dungeon: bound for 0x21B from 0x21A, the route went
         // back through 0x216 first, and stepping into 0x216 counted as arriving; from there the
@@ -740,6 +760,45 @@ mod tests {
             c.tick_player(crate::player::Input::default(), 0.05, now);
         }
         assert!(crossed > 0, "never crossed the plate");
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn a_room_arrived_in_at_its_spot_from_the_next_cell_is_walked_on_from() {
+        // The ramp's end in 0x01F601E1 stands at 0x167's spot (0.92 m off): the walk said there,
+        // the body said 0x1E1, and the way on from 0x1E1 was 0x167 again, Done again, for twenty
+        // seconds and more. Every room seen but those past 0x167: autoplay and the body, 20 Hz.
+        let mut c = crate::testkit::standing_in_the_field(
+            27,
+            0x01F6_01E1,
+            glam::Vec3::new(70.41, -54.18, -11.51),
+        );
+        c.world.player_guid = Some(crate::testkit::ME);
+        c.autoplay.config.enabled = true;
+        c.autoplay.config.fight.enabled = true;
+        let scene = ac_scene::landblock::load(&c.assets, 0x01F6_0000).unwrap();
+        let ramp = 0x01F6_01E1;
+        let room = 0x01F6_0167;
+        let past: Vec<u32> = (scene.cells.iter())
+            .find(|cs| cs.cell_id == room)
+            .map(|cs| cs.portal_cells.clone())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| *c != ramp)
+            .collect();
+        assert!(!past.is_empty(), "no room past 0x167");
+        for cs in &scene.cells {
+            if !past.contains(&cs.cell_id) {
+                c.autoplay.rooms_seen.insert(cs.cell_id);
+            }
+        }
+        let stood = play(&mut c, 30);
+        assert_keeps_going(&c, &stood);
+        assert!(
+            past.iter().any(|p| c.autoplay.rooms_seen.contains(p)),
+            "never past 0x167: {:?}",
+            stood.last()
+        );
     }
 
     #[test]

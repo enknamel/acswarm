@@ -44,6 +44,9 @@ const BODY_CLOSING: f32 = 0.3;
 const SWEPT_SPAN: f32 = 4.0;
 /// A walk this near its end (metres) is there: the float error of its last step.
 const TOUCHING: f32 = 0.01;
+/// Metres either side of an edge's line its strides must keep their floor: a body a hair off
+/// the line, by float error, stands there (A21E002D's landing ends on its route's own line).
+const EDGE_MARGIN: f32 = 0.05;
 /// How fast a body steps off a ledge (m/s): the follower's pace on a drop leg.
 pub const DROP_SPEED: f32 = 1.0;
 /// The body's step at [`DROP_SPEED`] (metres), a frame at 20 Hz: where a drop is walked off.
@@ -197,7 +200,8 @@ impl<'a> Ground<'a> {
         }
         let mut swept = Swept::over(self, a.pos, b.pos, cap);
         let mut one_way = |p: &NavNode, q: &NavNode| {
-            matches!(
+            let mut track = vec![p.pos];
+            let reached = matches!(
                 self.stride_over(
                     &mut swept,
                     p.pos,
@@ -206,20 +210,56 @@ impl<'a> Ground<'a> {
                     BODY_ARRIVE,
                     BODY_STEP,
                     cap,
-                    None
+                    Some(&mut track)
                 ),
                 Reach::Reached { .. }
-            )
-            .then(|| walk_kind(p.cell, q.cell))
+            );
+            (reached && self.keeps_its_floor(&track, p.pos, q.pos, cap))
+                .then(|| walk_kind(p.cell, q.cell))
         };
         let there = one_way(a, b);
         (there, one_way(b, a))
     }
 
+    /// Whether the body's strides `track` from `a` toward `b` keep their floor [`EDGE_MARGIN`] either
+    /// side of the line, as the body's own floor test reads it: under its middle a floor more than a
+    /// step off is what it takes (none there, it stands on the rest of its feet). No edge is held
+    /// that a body a hair off it steps off (docs/movement-plan.md, one walk test).
+    fn keeps_its_floor(&self, track: &[Vec3], a: Vec3, b: Vec3, cap: &Capsule) -> bool {
+        let along = flat(b - a);
+        if along.length_squared() < 1e-6 {
+            return true;
+        }
+        let side = along.normalize().perp() * EDGE_MARGIN;
+        track.iter().all(|p| {
+            [side, -side].iter().all(|s| {
+                let q = Vec3::new(p.x + s.x, p.y + s.y, p.z);
+                (self.collision.floor_at(q, cap.step_up, cap.step_down))
+                    .is_none_or(|(z, _)| (z - p.z).abs() <= cap.step_up)
+            })
+        })
+    }
+
     /// Whether a route's leg from `a` to `b` (feet, each with its cell) is walked: the chest line
     /// clear and the body's step one way, as [`hop`](Self::hop) tests an edge.
     pub fn can_walk(&self, a: (Vec3, u32), b: (Vec3, u32), cap: &Capsule) -> bool {
-        is_chest_clear(self.collision, a.0, b.0) && self.body_reaches(a.0, a.1, b.0, cap)
+        if !is_chest_clear(self.collision, a.0, b.0) {
+            return false;
+        }
+        // A shortcut is an edge too: its strides keep their floor either side ([`Self::keeps_its_floor`]).
+        let mut track = vec![a.0];
+        let near = a.0 + (b.0 - a.0).clamp_length_max(SWEPT_SPAN);
+        let reach = self.stride_over(
+            &mut Swept::over(self, a.0, near, cap),
+            a.0,
+            a.1,
+            b.0,
+            BODY_ARRIVE,
+            BODY_STEP,
+            cap,
+            Some(&mut track),
+        );
+        matches!(reach, Reach::Reached { .. }) && self.keeps_its_floor(&track, a.0, b.0, cap)
     }
 
     /// The height of the body's own step from `a` (feet, in `cell`) to `b` at [`LEG_SAMPLES`] even

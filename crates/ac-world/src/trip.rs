@@ -65,8 +65,9 @@ fn shut_in(p: Place) -> bool {
     p.is_indoors() && !BUILDING_CELLS.get().is_some_and(|s| s.contains(&p.cell))
 }
 
-/// How fast the character covers ground (m/s), for pricing walks.
-pub const WALK_SPEED: f32 = 5.0;
+/// How fast the character covers ground (m/s), for pricing walks: the one run speed every
+/// character runs at ([`crate::motion::RUN_SPEED`]).
+pub const WALK_SPEED: f32 = crate::motion::RUN_SPEED;
 /// A walk is longer than the straight line between its ends.
 pub const DETOUR: f32 = 1.3;
 /// Taking a portal costs this many seconds (walking into it, the load).
@@ -860,6 +861,24 @@ mod tests {
     }
 
     #[test]
+    fn a_walk_is_priced_at_the_one_run_speed() {
+        // 300 m east of the Holtburg lifestone: one walk, its line times the detour over the one
+        // run speed (2.7 x 4 m/s), not the 5 m/s guessed before it.
+        let from = holtburg();
+        let goal = walk_by(from, Vec2::new(300.0, 0.0));
+        let trip = plan(from, goal).expect("a walk");
+        assert_eq!(trip.steps, vec![Step::Walk(goal)]);
+        let line = from.at.truncate().distance(goal.at.truncate());
+        let want = line * DETOUR / crate::motion::RUN_SPEED;
+        assert!(
+            (trip.seconds - want).abs() < 1e-3,
+            "{} s, not {want} s",
+            trip.seconds
+        );
+        assert!((crate::motion::RUN_SPEED - 10.8).abs() < 1e-4);
+    }
+
+    #[test]
     fn holtburg_to_arwic_takes_portals() {
         let from = holtburg();
         let goal = place("Arwic");
@@ -1142,7 +1161,11 @@ mod tests {
         let on_map = Place::on_map(warden.at.truncate());
         assert_eq!(on_map.cell >> 16, 0x8A01);
         let far = plan_with(holtburg(), on_map, 0, &[], &[], Prefs::far()).expect("a far way");
-        assert!(far.seconds > 20.0 * 60.0, "{}", far.summary());
+        // Ten times the hub's way at any pace (864 s against 63 s at the one run speed).
+        assert!(far.seconds > 10.0 * trip.seconds, "{}", far.summary());
+        let by_qalabar =
+            |s: &Step| matches!(s, Step::Portal { name, .. } if name.contains("Qalaba'r"));
+        assert!(far.steps.iter().any(by_qalabar), "{far:?}");
     }
 
     #[test]

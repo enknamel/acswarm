@@ -79,6 +79,9 @@ impl Client {
             // Off a flown leg (landed, or the walk put down): the flying it turned on ends, but
             // over a trap plate it flies on to the crossing's landing first, nothing else steered.
             let crossing = end_flight(&mut self.steering, pl);
+            // Each mover below caps this frame's step at its aim; keys and nothing steering, none.
+            pl.step_cap = None;
+            pl.climb_cap = None;
             // A sidestep out of a spell's way comes before every other
             // goal, for the moment it lasts; it ends when its time is
             // up, when it is reached, or when the user takes over.
@@ -105,6 +108,8 @@ impl Client {
                     if flat.length() > 1e-3 {
                         pl.heading = (-flat.x).atan2(flat.y);
                     }
+                    // No step past the spot (docs/movement-plan.md).
+                    pl.step_cap = Some(flat.length());
                     input.forward = 1.0;
                     input.run = true;
                     None
@@ -157,17 +162,18 @@ impl Client {
                 } else if let Some((g, stop, goal_cell)) = goal {
                     // Whoever is steering says how far this frame may
                     // carry us; by default nothing does.
-                    pl.step_cap = None;
                     let d = g - pl.world_position();
                     let flat = glam::Vec2::new(d.x, d.y);
                     if !manual && pl.noclip && !self.steering.flying {
                         // Flying: straight there, up or down as needed,
-                        // nothing in the way.
+                        // nothing in the way, and never past it.
                         if flat.length() > stop {
                             pl.heading = (-flat.x).atan2(flat.y);
+                            pl.step_cap = Some(flat.length());
                             input.forward = 1.0;
                             input.run = true;
                         }
+                        pl.climb_cap = Some(d.z.abs());
                         input.climb = if d.z > 1.0 {
                             1.0
                         } else if d.z < -1.0 {
@@ -288,8 +294,8 @@ impl Client {
             // Stamina caps the jump (ACE refuses nothing but retail
             // greyed the charge bar; we cap the power at what is left).
             pl.max_jump_power = player::max_jump_power(self.world.stats.vitals[1].current, 0.0);
-            // The Jump skill drives the height and the Run skill the
-            // pace, both from the sheet at their current (buffed) value.
+            // The Jump skill drives the height, from the sheet at its current (buffed) value; every
+            // character runs at the one rate, whatever its Run skill (`player::RUN_RATE`).
             let table = self.assets.skill_table().ok();
             let current = |stats: &ac_world::stats::PlayerStats, id: u32| {
                 stats
@@ -301,7 +307,7 @@ impl Client {
             if jump > 0 {
                 pl.jump_skill = jump;
             }
-            pl.run_rate = player::run_rate(current(&self.world.stats, ac_world::stats::skill::RUN));
+            pl.run_rate = player::RUN_RATE;
             pl.speed_boost = self.speed_boost;
             pl.jump_height = self.jump_height;
             pl.set_limits(self.movement_rules.limits());
@@ -373,6 +379,9 @@ impl Client {
 fn fly_at(pl: &mut player::Player, input: &mut player::Input, at: glam::Vec3) {
     let d = at - pl.world_position();
     let flat = glam::Vec2::new(d.x, d.y);
+    // No step past the aim, on the flat or the height (docs/movement-plan.md).
+    pl.step_cap = Some(flat.length());
+    pl.climb_cap = Some(d.z.abs());
     // Eased over the last 0.3 m: a long frame at full climb overshoots the height.
     input.climb = (d.z / 0.3).clamp(-1.0, 1.0);
     input.forward = 0.0;

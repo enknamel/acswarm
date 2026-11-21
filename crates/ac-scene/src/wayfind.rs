@@ -8,9 +8,7 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 use glam::Vec3;
 
 use crate::collision::{Capsule, FOOTING};
-use crate::nav::{
-    flat, in_berth, is_chest_clear, line_clear, walk_kind, EdgeKind, Ground, NavGraph, NavNode,
-};
+use crate::nav::{flat, in_berth, line_clear, walk_kind, EdgeKind, Ground, NavGraph, NavNode};
 
 /// A point further than this (metres) over or under a floor is not standing on it: the capsule's
 /// step down.
@@ -852,8 +850,9 @@ fn smooth(
     out
 }
 
-/// A smoothing shortcut: the walk test of an edge for the body itself, and for one `wide` enough
-/// to keep off the walls; the wide one's feet bridge cracks the body falls through.
+/// A smoothing shortcut: the walk test of an edge for the body itself (`can_walk`, its floor kept
+/// either side as an edge's), and for one `wide` enough to keep off the walls; the wide one's feet
+/// bridge cracks the body falls through.
 fn can_cut_to(
     ground: &Ground,
     berths: &Berths,
@@ -863,9 +862,8 @@ fn can_cut_to(
     wide: &Capsule,
 ) -> bool {
     !berths.crosses(a.0, b.0)
-        && is_chest_clear(ground.collision, a.0, b.0)
         && ground.body_reaches(a.0, a.1, b.0, wide)
-        && ground.body_reaches(a.0, a.1, b.0, cap)
+        && ground.can_walk(a, b, cap)
 }
 
 #[cfg(test)]
