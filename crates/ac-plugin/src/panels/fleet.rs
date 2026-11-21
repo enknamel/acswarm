@@ -295,8 +295,8 @@ pub(crate) fn migrate(
 /// leaves everything as it is. An escort leads its squad and kills for
 /// it out of any fellowship; a squad member follows it and fights
 /// nothing, its XP being quests' (kill XP goes by damage,
-/// Creature_Death.cs:167-200). What either turned off comes back with
-/// leader or follower.
+/// Creature_Death.cs:167-200), so neither restocks as a party. What
+/// either turned off comes back with leader or follower.
 pub(crate) fn apply_role(cfg: &mut ac_client::autoplay::Config, role: Role) {
     use ac_client::autoplay::Role as Part;
     match role {
@@ -305,8 +305,10 @@ pub(crate) fn apply_role(cfg: &mut ac_client::autoplay::Config, role: Role) {
                 cfg.team.role = Part::Fighter;
             }
             cfg.team.fellowship = true;
+            cfg.team.restock.together = true;
         }
-        Role::Escort | Role::Squad | Role::Manual => {}
+        Role::Escort | Role::Squad => cfg.team.restock.together = false,
+        Role::Manual => {}
     }
     match role {
         Role::Leader => {
@@ -2927,7 +2929,7 @@ mod tests {
         let mut escort = ac_client::autoplay::Config::default();
         apply_role(&mut escort, Role::Escort);
         let t = &escort.team;
-        assert!(t.enabled && t.lead && !t.follow && !t.fellowship);
+        assert!(t.enabled && t.lead && !t.follow && !t.fellowship && !t.restock.together);
         assert_eq!(t.role, Part::Escort);
         let mut member = ac_client::autoplay::Config::default();
         member.quests.on = true;
@@ -2937,12 +2939,12 @@ mod tests {
         assert_eq!(member.quests, Default::default(), "a quest of the player's");
         assert_eq!(member.loot.profile, ac_client::profile::SQUAD);
         let t = &member.team;
-        assert!(t.enabled && t.follow && !t.lead && !t.fellowship);
+        assert!(t.enabled && t.follow && !t.lead && !t.fellowship && !t.restock.together);
         // Switched by hand at 50: what the two roles turned off comes back.
         apply_role(&mut escort, Role::Leader);
         assert!(escort.team.fellowship && escort.team.role == Part::Fighter);
         apply_role(&mut member, Role::Follower);
-        assert!(member.fight.enabled && member.team.fellowship);
+        assert!(member.fight.enabled && member.team.fellowship && member.team.restock.together);
         assert!(Role::Squad.follows() && !Role::Escort.follows());
         assert_eq!(Role::parse("Escort"), Some(Role::Escort));
     }

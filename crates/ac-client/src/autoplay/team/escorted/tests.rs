@@ -151,3 +151,34 @@ fn a_buff_with_no_end_is_said_as_a_number_the_board_can_carry() {
     );
     assert!(serde_json::from_value::<SquadWord>(serde_json::to_value(&word).unwrap()).is_ok());
 }
+
+#[test]
+fn a_member_released_at_its_errand_goes_to_pick_it_up() {
+    // Live, 2026-11-20: the escort stood at the Log Book and both members stood "waiting" 90 m off.
+    let mut c = member_on(working("give:32847"));
+    sworn(&mut c);
+    // As the Squad role leaves it: a party restock held it, its pack empty of what it never casts.
+    c.autoplay.config.team.restock.together = false;
+    let me = c.my_position().unwrap();
+    let book = me + Vec3::new(0.0, 60.0, 0.0);
+    c.autoplay.team.mates[0].world = book;
+    c.pursuit = vec![crate::autoplay::PursuitLine {
+        id: "give:32847".into(),
+        title: "Lord Marsan's Log Book".into(),
+        step: crate::autoplay::PursuitStep::PickUp {
+            wcid: 32847,
+            name: "Lord Marsan's Log Book".into(),
+            at: ac_world::Place {
+                at: book,
+                cell: 0xA9B4_0019,
+            },
+        },
+        working: true,
+        via: None,
+    }];
+    assert!(c.is_released());
+    for _ in 0..3 {
+        c.tick_autoplay(Instant::now());
+    }
+    assert!(c.is_walking() || c.traveling(), "{}", c.autoplay.status);
+}
