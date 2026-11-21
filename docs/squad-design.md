@@ -102,6 +102,36 @@ read the XP. Then the plan is re-ranked. Further limits:
 - The Castellans may be spawned only during the Defense of Zaikhal event. No event is in the data,
   but this needs checking.
 
+**Proven on local ACE (phase 3, 2026-11-20).** A fresh level 1 per row handed the item in; the
+XP is what it received. The Tamian note and the Log Book came from their real floor spots; the rest
+were `@create`d (their drops are in the data). Every timer is 72000 s (ace_world `quest`).
+
+| Quest (`Team.jobs` id) | XP at level 1 | Shared with | Timer stamped at | Who may do it |
+|---|---|---|---|---|
+| Radiant Mana Infusion (`give:40090`) | 275,000,000 | all | pickup | nobody: its Reinforced Door asks lockpicking 700 |
+| Tamian's note (`gottamiannote4award`) | 35,000,000 (to level 45) | none | hand-in | anyone; Champion of the Blood (L160) ground |
+| Tamian's journal (`gottamianjournalaward`) | 23,400,000 | none | hand-in | anyone; the giver of the journal wants a flag |
+| Storage Box (`give:42111`) | 20,000,000 | all | pickup | anyone; L135-300 ground |
+| Gold medallion (`goldknightmedallion`) | 12,000,000 | allegiance | pickup and hand-in | level 80 up (Gold Ward) |
+| Silver medallion (`silverknightmedallion`) | 10,000,000 | allegiance | pickup and hand-in | level 65 up (Silver Ward) |
+| Copper medallion (`copperknightmedallion`) | 6,500,000 | allegiance | pickup and hand-in | level 50 up (Copper Ward) |
+| Insignia Badge (`give:31725`) | 4,500,000 | none | pickup | anyone with the IcyHideout flag |
+| A Note from a Scout (`give:24259`) | 4,153,202 | all | pickup | anyone by `can_reach`, which sees only the last portal; the catacombs before it ask 30-40 |
+| Olthoi Hunting 6 (`olthoihunting6`) | 850,000 | all | pickup | anyone; Olthoi Worker L50 |
+| Olthoi Hunting 2 (`olthoihunting2`) | 750,000 | all | pickup | anyone; Olthoi Gardener L30 |
+| Sword of Bellenesse (`give:32832:32769`) | 1,150 (1.15 levels' worth) | allegiance | pickup | anyone; Escaped Thief L115 |
+| Lord Marsan's Log Book (`give:32847`) | 1,000 (one level's worth) | allegiance | pickup | anyone |
+
+- **Re-ranked:** `Team.jobs` holds these rows but the Radiant one, in this order. Tamian's note
+  and journal together (58.4M) take a level 1 past 50 in one day, without passup.
+- **Who may do it** is what `can_reach` checks: a job is taken only when every member's level is
+  let through each portal to its source. The medallion wards (weenies 29429/29432/29430) come only
+  from Portal Gems, so the portal data lacks them and `WARDS` lists them.
+- **The hand-ins check no timer.** Each row paid twice in a row with two `@create`d items (only the
+  journal, mid-emote, refused one). The 20 h limit of a pickup row is its pickup stamp alone, which
+  an `@create`d item skips (Player_Inventory.cs:1249-1262).
+- `/myquests` is switched off on the local ACE, so the client never hears a pickup stamp there.
+
 ## 4. No fellowship for the squad
 
 Kill XP is not what the squad earns, so a fellowship has nothing to share for them.
@@ -225,21 +255,22 @@ drops for the squad alone. Anything beyond these is asked first.
    ("Squad", the quest rule alone), shelved and set by the Squad role, which also clears the
    player's quests.
 8. Escort jobs are chosen and pursued from the ranked list, with each member's 20 h timers read
-   from its quest log. *Built (section 10):* `Team.jobs`, empty until phase 3 ranks it.
+   from its quest log. *Built (section 10):* `Team.jobs`, by default the rows phase 3 proved
+   (section 3).
 9. The chain is sworn by fealty's `Chain` shape as each member leaves the Academy, before its first
    hand-in. *Built:* the chain. The Squad role pursues nothing until a job is taken up, and a job
    is taken up only once sworn (`autoplay_take_job`); the escort starts none until all are.
 
-## 10. Escort jobs (built 2026-11-20, unproven)
+## 10. Escort jobs (built 2026-11-20, one job run live)
 
 The user's words: the squad plays together always and completes every quest together, so its
 timers stay aligned. Blargerton ignores what he passes and keeps their health up. The group
 recovers its own; what it cannot, it brings home and leaves for a human.
 
 **The board** (`Mate.squad`, `SquadWord`). Each member says its running quest timers, whether it
-is sworn, its working pursuit's place (`JobPlace`: the place, and the creatures sought when it is a
-hunt), its enchantments with time left, and whether following found no way to him. He says his
-job (`EscortJob`: quest, squad by name, stage).
+is sworn, its level, its working pursuit's place (`JobPlace`: the place, the creatures sought when
+it is a hunt, and whether it is a hand-in), its enchantments with time left, and whether following
+found no way to him. He says his job (`EscortJob`: quest, squad by name, stage).
 
 **Stages** (`autoplay/team/escort.rs`, moved on every tick by `autoplay_escort_job`):
 
@@ -247,19 +278,25 @@ job (`EscortJob`: quest, squad by name, stage).
 |---|---|---|
 | Park | goes to the town lifestone nearest; once they are there and all sworn (an oath is sent from beside the patron), hunts alone | stands at it |
 | Gather | goes to where they are parked | follows him |
-| Work | leads to each member's errand: a hunt while any still hunts, else the first member's visit by name; stands by there | follows; let go to its own errand once he stands at it (`is_released`); calls on a giver only then |
+| Work | leads to each member's errand: a hunt while any still hunts, else a fetch while any still fetches, else the first member's hand-in by name; stands by there | follows; let go to its own errand once he stands at it (`is_released`); calls on a giver only then |
 | Fetch | goes back to the member that died (it rises at its lifestone) or found no way to him | follows |
 | Halt | goes to the town lifestone nearest and stands; status and a warning name the member and why | stands at it |
 
-- A job is the first of `Team.jobs` whose timers run for no member, every member sworn. Gather
-  turns to Work once all are within 20 m.
-- Work ends when every member's timer for the quest runs (each has handed in). The next job due for
+- A job is the first of `Team.jobs` whose timers run for no member, every member sworn, and whose
+  source every member may reach (`can_reach`, section 3). Gather turns to Work once all are within
+  20 m.
+- Work ends when every member's timer for the quest runs and none has an errand left (each has
+  handed in). A pickup stamp starts the timer before the hand-in; the member carrying the item is
+  still Ready to hand it in. The next job due for
   all follows at once; with none, Park.
 - Fetch turns back to Work once the member is alive and within 20 m.
 - Halt comes when a member is gone from the board (logged off, process ended), or no journey
   reaches the one to fetch. It stays until a human changes something (a restart clears it).
 - Members take the job up as a pursuit once sworn, and let it go when it parks or halts. Their own
-  pursuit finds the source, sought creatures, giver and hand-in. He hands in nothing.
+  pursuit finds the source, sought creatures, giver and hand-in, worked out while they follow him
+  (`pursuit_leader`). He hands in nothing.
+- The Escort and Squad roles turn the party restock off: a member's empty pack would hold the
+  party in Restocking, and growth (the pursuit's row) steps aside while it restocks.
 - Only quests with a timer belong in `Team.jobs`: one without never shows a member as done.
 
 **Checked live** on local ACE, 2026-11-20 (+Scn Mage and two fresh war mages, roles from the
@@ -267,6 +304,25 @@ fleet's entries): both left the Academy, parked at the Holtburg lifestone, swore
 (Gamma to +Scn Mage, Delta to Gamma), and fought nothing and joined no fellowship. Not yet live:
 a job (needs `Team.jobs` from phase 3), a hand-in's passup (ACE's `@grantxp` shares nothing).
 
-**Not handled yet:** a member that loses the way again as soon as it is fetched loops between Work
-and Fetch. The live check will show whether that happens.
+**A whole job, live** on local ACE, 2026-11-20: escort Sqd Lead (level 5, fresh), Sqd Eta sworn to
+him and Sqd Theta to Eta, the job Lord Marsan's Log Book (real floor pickup at 2A940016, hand-in to
+Lieutenant Durgan in Fort Tethana). A throwaway admin, cloaked, kept `@smite all` going round the
+escort and at the book: Shadow Nightmares there kill a level 5. Seen: Park at the Fort Tethana
+stone, Gather, Work to the book (Eta had his from a try before, Theta waited for it to come
+back), a lifestone recall to Durgan, both paid 6,783 XP, then Park again, the squad standing at
+the stone while he hunted alone. Deaths on the way (before the admin's guard) were fetched and
+the job went on.
+- Passup, measured: Eta got 1,765 from Theta's 6,783 (26%), and Sqd Lead 1,812 (Eta's 26% and
+  about 46 from Theta through Eta).
+- Fixed on the way, each with a test: a follower's pursuit was held "following" so no errand
+  reached him; the party restock held the members; he led to Eta's hand-in while Theta's book
+  had not come back.
+
+**Not handled yet:**
+- A member that loses the way again as soon as it is fetched loops between Work and Fetch.
+  Seen once: Sqd Theta found no way to him 250 m off near the book.
+- The parking stone is chosen from where he stands; inside a dungeon (the Academy) that is not on
+  the map, and the first try parked at Qalaba'r.
+- A job no member's pursuit can work (a flag it cannot earn) stays in Work for good.
+- `can_reach` reads only the last portal into a source's landblock, not the ones before it.
 
