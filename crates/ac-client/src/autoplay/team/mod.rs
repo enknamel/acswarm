@@ -37,7 +37,7 @@ impl Client {
             return true;
         }
 
-        // Hand over what a teammate is short of.
+        // Hand over what a teammate is short of: that many, and only what this one can spare.
         if team.share_supplies
             && self
                 .autoplay
@@ -46,12 +46,14 @@ impl Client {
         {
             let mate = self.autoplay.team.wanting(me, 6.0).cloned();
             if let Some(mate) = mate {
-                for want in &mate.wants {
-                    if let Some((item, name)) = self.spare_for(want) {
-                        self.give(mate.guid, item, None);
+                for (want, short) in &mate.short_of {
+                    if let Some((item, name, n)) = self.spare_for(want, *short) {
+                        self.give(mate.guid, item, Some(n));
                         self.autoplay.last_give = Some(now);
-                        self.autoplay
-                            .say(Doing::Helping, format!("giving {name} to {}", mate.name));
+                        self.autoplay.say(
+                            Doing::Helping,
+                            format!("giving {n} {name} to {}", mate.name),
+                        );
                         return true;
                     }
                 }

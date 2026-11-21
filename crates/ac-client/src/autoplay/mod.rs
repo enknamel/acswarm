@@ -323,6 +323,12 @@ pub struct Autoplay {
     pub(crate) straggling_since: Option<Instant>,
     /// An escort's job for its squad (`team::escort`), said on the board.
     pub(crate) job: Option<team::escort::EscortJob>,
+    /// An escort waits for its squad (rule 2): from one past `ESCORT_BEHIND` until all are inside
+    /// `squad_inner()` (`autoplay_escort_job`).
+    pub(crate) squad_waiting: bool,
+    /// Members an escort watches for headway, by name: distance and space (`space_of`) when it
+    /// last gained a metre on him, and when (`is_stuck`).
+    pub(crate) squad_headway: std::collections::BTreeMap<String, (f32, u32, Instant)>,
     /// Where an escort last stood on the map (outdoors or in a building): its parking stone is
     /// chosen from here, never from a dungeon's own coordinates.
     pub(crate) on_map: Option<glam::Vec3>,
@@ -332,6 +338,9 @@ pub struct Autoplay {
     pub(crate) job_taken_at: Option<Instant>,
     /// Following found no way to the leader: said on the board, so an escort comes back for it.
     pub(crate) lost_leader: bool,
+    /// Sworn to its patron by this process's fealty roster (`ac_plugin::fealty`): known at login,
+    /// where ACE says an allegiance only at an oath or when asked (Player_Allegiance.cs:134).
+    pub roster_sworn: bool,
     /// Protections an escort cast on its squad lately: member, category, when.
     pub(crate) squad_buffed: Vec<(u32, u32, Instant)>,
     /// The first shot thrown at a target since anything last got to it,
@@ -484,8 +493,8 @@ pub struct Autoplay {
     pub team: TeamView,
     /// Targets this character has landed its debuffs on.
     pub debuffed: Vec<u32>,
-    /// What this character is short of, for the others to hand over.
-    pub wants: Vec<String>,
+    /// What this character is short of and how many, for the others to hand over.
+    pub short_of: Vec<(String, u32)>,
     last_debuff: Option<Instant>,
     last_give: Option<Instant>,
     /// Hand-overs that have not gone through, by what was being handed
@@ -674,10 +683,12 @@ impl Client {
         self.autoplay.was_on = on;
         // The team's housekeeping runs whether or not the character
         // plays on its own: a leader played by hand still gathers the
-        // fellowship, and everyone answers its invitations.
+        // fellowship, and everyone answers its invitations. A squad's
+        // founder gathers here always: parked, catch up holds the tick.
         if self.autoplay.config.team.enabled && self.world.player_guid.is_some() {
             self.autoplay_accept_invites();
-            if self.autoplay.config.team.lead && !self.autoplay.config.enabled {
+            let by_hand = self.autoplay.config.team.lead && !self.autoplay.config.enabled;
+            if by_hand || self.is_squad_founder() {
                 self.autoplay_fellowship(now);
             }
         }

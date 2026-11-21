@@ -71,11 +71,13 @@ impl Client {
             }
             // A give to someone mid-emote: the hand-in gives again once it is over, no stall
             // counted (see `Client::hear_give_refusal`).
-            // The gives under way hear it too (see `Client::hear_gift_refusal`).
+            // The gives under way hear it too (see `Client::hear_gift_refusal`), and the academy's
+            // (see `academy::State::give_refused`).
             Refusal::Give => {
                 let answer = crate::refusals::answer(&refusal);
                 self.hear_give_refusal(answer, now);
                 self.hear_gift_refusal(&refusal, answer);
+                self.autoplay.academy.give_refused(answer, now);
             }
             // A receiver turning a give away: the gives under way wait or end on it.
             Refusal::Gift { .. } => {

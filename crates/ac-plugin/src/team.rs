@@ -361,7 +361,7 @@ fn describe_as(client: &ac_client::Client, session: usize, with_supplies: bool) 
         target,
         target_name,
         in_fellowship,
-        wants: client.autoplay.wants.clone(),
+        short_of: client.autoplay.short_of.clone(),
         debuffed: client.autoplay.debuffed.clone(),
         looting,
         looting_for,
@@ -645,6 +645,23 @@ mod tests {
         assert_eq!(v.mates[0].skills, said.skills);
         assert_eq!(v.mates[0].shut, said.shut);
         assert!(v.mates[0].opens_bodies);
+    }
+
+    #[test]
+    fn a_row_naming_its_wants_without_counts_still_reads_and_is_handed_nothing() {
+        // An older build said its wants by name alone. The row is heard, asking for nothing: a
+        // count it never said is no count to give by.
+        let old =
+            serde_json::json!({"name": "Blargerton", "guid": 5, "wants": ["Prismatic Taper"]});
+        let heard: Mate = serde_json::from_value(old).expect("an older row still reads");
+        assert_eq!((heard.guid, heard.short_of.len()), (5, 0));
+        let said = Mate {
+            short_of: vec![("Prismatic Taper".into(), 3)],
+            ..mate("Blargerton", 5)
+        };
+        let json = serde_json::to_value(&said).expect("a mate is JSON");
+        let back: Mate = serde_json::from_value(json).expect("and comes back");
+        assert_eq!(back.short_of, said.short_of);
     }
 
     #[test]

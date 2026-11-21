@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use glam::Vec3;
 
@@ -529,4 +529,134 @@ fn the_squad_is_parked_by_a_stone_on_the_map_never_from_the_academy() {
         matches!(stage, JobStage::Park { cell, .. } if cell >> 16 == 0x2780),
         "{stage:?}"
     );
+}
+
+/// [`escort_of`] at work on a job, `squad` each `off` metres east of him in his cell.
+fn working_with(squad: &[&str], off: f32) -> Client {
+    let (first, _) = two_timed();
+    let mut c = escort_of(squad);
+    c.autoplay.job = Some(EscortJob {
+        quest: first,
+        squad: squad.iter().map(|n| n.to_string()).collect(),
+        stage: JobStage::Work,
+    });
+    let cell = c.player.as_ref().unwrap().cell;
+    for m in &mut c.autoplay.team.mates {
+        m.cell = cell;
+    }
+    squad_off(&mut c, off);
+    c
+}
+
+/// Every member `off` metres east of the escort.
+fn squad_off(c: &mut Client, off: f32) {
+    let me = c.my_position().unwrap();
+    for m in &mut c.autoplay.team.mates {
+        m.world = me + Vec3::new(off, 0.0, 0.0);
+    }
+}
+
+#[test]
+fn a_waiting_escort_walks_on_only_once_the_squad_is_well_inside_the_limit() {
+    // Rule 2 at one 20 m line: a squad a little slower than him crossed it every second or two,
+    // and he stopped, turned and went each time, stalling them behind him.
+    let now = Instant::now();
+    let mut c = working_with(&["Squad A", "Squad B"], 21.0);
+    let inner = c.squad_inner();
+    assert_eq!(
+        inner, 10.0,
+        "the follow distance's break at the default 4 m"
+    );
+    let waits_at = |c: &mut Client, off: f32| {
+        squad_off(c, off);
+        c.autoplay_escort_job(now);
+        !c.squad_behind(now).is_empty()
+    };
+    assert!(waits_at(&mut c, 21.0), "past the limit");
+    assert!(
+        waits_at(&mut c, 19.0),
+        "back inside the limit, not inside the follow break"
+    );
+    assert!(waits_at(&mut c, 11.0));
+    assert!(!waits_at(&mut c, 9.0), "all well inside: on");
+    assert!(!waits_at(&mut c, 19.0), "walking, held to the limit");
+    assert!(waits_at(&mut c, 21.0));
+    assert_eq!(c.autoplay.job.as_ref().unwrap().stage, JobStage::Work);
+}
+
+#[test]
+fn a_member_on_its_way_is_waited_for_and_only_one_stuck_is_fetched() {
+    // Squad A's follow said "no way" between steps while it closed on him at its pace, and he
+    // went back for it every second or two (live, dungeon 0x0007).
+    let t0 = Instant::now();
+    let mut c = working_with(&["Squad A"], 25.0);
+    c.autoplay.team.mates[0].squad.lost = true;
+    let mut off = 25.0;
+    let mut t = t0;
+    for _ in 0..10 {
+        squad_off(&mut c, off);
+        c.autoplay_escort_job(t);
+        let stage = &c.autoplay.job.as_ref().unwrap().stage;
+        assert_eq!(*stage, JobStage::Work, "fetched {off:.2} m off, closing");
+        off -= 0.75;
+        t += Duration::from_millis(500);
+    }
+    // It stops gaining: stuck once STUCK_FOR passes without a metre, and fetched.
+    let stood = t;
+    while t < stood + STUCK_FOR + Duration::from_secs(1) {
+        c.autoplay_escort_job(t);
+        t += Duration::from_millis(500);
+    }
+    assert_eq!(
+        c.autoplay.job.as_ref().unwrap().stage,
+        JobStage::Fetch {
+            who: "Squad A".into()
+        }
+    );
+}
+
+#[test]
+fn a_squad_sworn_in_the_roster_lets_him_hunt_alone_and_gathers_for_a_job_due() {
+    // A process started again: the squad swore the night before, the fealty roster says so, and
+    // the server has said nothing of an allegiance (ACE answers only an update request).
+    let (first, _) = two_timed();
+    let now = Instant::now();
+    let member = |sworn: bool| {
+        let mut m = testkit::character_of_level(testkit::no_data(), 5);
+        let team = &mut m.autoplay.config.team;
+        team.enabled = true;
+        team.follow = true;
+        team.lead = false;
+        let mut escort = testkit::mate(0x5000_0001, "Blargerton");
+        escort.role = Role::Escort;
+        escort.leader = true;
+        escort.leads = true;
+        m.autoplay.team = testkit::view_of(vec![escort]);
+        m.autoplay.roster_sworn = sworn;
+        assert!(m.world.allegiance.is_none());
+        m.squad_word()
+    };
+    assert!(!member(false).sworn);
+    let word = member(true);
+    assert!(word.sworn, "sworn by the roster");
+    // The escort parked at the stone, both members beside him saying so.
+    let mut c = escort_of(&["Squad A", "Squad B"]);
+    for m in &mut c.autoplay.team.mates {
+        m.squad = word.clone();
+    }
+    let me = c.my_position().unwrap();
+    c.autoplay.job = Some(EscortJob {
+        quest: String::new(),
+        squad: vec!["Squad A".into(), "Squad B".into()],
+        stage: JobStage::Park {
+            cell: 0xA9B4_0019,
+            at: me,
+        },
+    });
+    assert!(!c.escort_due(now), "he hunts alone");
+    c.autoplay.config.team.jobs = vec![first.clone()];
+    c.autoplay_escort_job(now);
+    let job = c.autoplay.job.clone().unwrap();
+    assert_eq!(job.quest, first);
+    assert!(matches!(job.stage, JobStage::Gather { .. }), "{job:?}");
 }

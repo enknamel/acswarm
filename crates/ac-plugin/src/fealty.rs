@@ -369,6 +369,7 @@ impl Fealty {
         }
         let mut wanted_members: Vec<(usize, u32)> = Vec::new();
         for t in 0..self.trees.len() {
+            tell_sworn(&self.trees[t], &mut cx.clients);
             let here = target_session(cx, &self.trees[t]);
             if here.is_none() {
                 continue;
@@ -845,7 +846,17 @@ fn depth(slot: u32) -> u32 {
 
 /// The session of `account` on `host` entering as `character`.
 fn session_of(cx: &Ctx, host: &str, account: &str, character: &str) -> Option<usize> {
-    cx.clients.iter().position(|c| {
+    session_in(&cx.clients, host, account, character)
+}
+
+/// [`session_of`] among `clients`.
+fn session_in(
+    clients: &[&mut Client],
+    host: &str,
+    account: &str,
+    character: &str,
+) -> Option<usize> {
+    clients.iter().position(|c| {
         c.config.host == host
             && c.config.account == account
             && c.config
@@ -853,6 +864,17 @@ fn session_of(cx: &Ctx, host: &str, account: &str, character: &str) -> Option<us
                 .as_deref()
                 .is_some_and(|n| same_name(n, character))
     })
+}
+
+/// Each member's session told what the roster knows of its oath, so one sworn before a restart is
+/// sworn at once: ACE says an allegiance at an oath or when asked, never at login
+/// (Player_Allegiance.cs:134, GameActionAllegianceUpdateRequest.cs:19).
+fn tell_sworn(tree: &Tree, clients: &mut [&mut Client]) {
+    for m in &tree.members {
+        if let Some(s) = session_in(clients, &tree.host, &m.account, &m.character) {
+            clients[s].autoplay.roster_sworn = m.sworn;
+        }
+    }
 }
 
 /// The target's session, in the world.

@@ -326,7 +326,10 @@ fn a_stack_on_its_way_out_does_not_hide_the_shortfall_of_the_one_that_stays() {
     // And the party is told the same.
     c.autoplay.config.team.enabled = true;
     c.autoplay_stock();
-    assert_eq!(c.autoplay.wants, vec!["Prismatic Taper".to_string()]);
+    assert_eq!(
+        c.autoplay.short_of,
+        vec![("Prismatic Taper".to_string(), 22)]
+    );
     // With the five hundred sold, nothing changes but the count.
     c.world.objects.remove(&0x8000_0015);
     c.autoplay.ledger.forget(0x8000_0015);
@@ -548,7 +551,7 @@ fn an_archer_short_of_arrows_buys_them_by_the_profiles_ammunition_line() {
     // The party is not asked for them by name: "arrow" names an arrowhead too.
     c.autoplay.config.team.enabled = true;
     c.autoplay_stock();
-    assert!(c.autoplay.wants.is_empty(), "{:?}", c.autoplay.wants);
+    assert!(c.autoplay.short_of.is_empty(), "{:?}", c.autoplay.short_of);
 }
 
 #[test]

@@ -289,7 +289,8 @@ pub(crate) fn migrate(
 /// leaves everything as it is. An escort leads its squad and kills for
 /// it out of any fellowship; a squad member follows it and fights
 /// nothing, its XP being quests' (kill XP goes by damage,
-/// Creature_Death.cs:167-200), so neither restocks as a party. What
+/// Creature_Death.cs:167-200), shared in the squad's own fellowship
+/// (`is_squad_founder`), so neither restocks as a party. What
 /// either turned off comes back with leader or follower, and only for one
 /// leaving it (an escort's team role, a squad member's profile): a
 /// player's own settings are left as they are on every placement.
@@ -335,12 +336,15 @@ pub(crate) fn apply_role(cfg: &mut ac_client::autoplay::Config, role: Role) {
             cfg.enabled = true;
             cfg.fight.enabled = false;
             cfg.team.enabled = true;
-            cfg.team.fellowship = false;
+            cfg.team.fellowship = true;
             cfg.team.follow = true;
             cfg.team.lead = false;
             // Its quests are its escort's jobs, once sworn (rules 8 and 9); its loot, theirs (7).
             cfg.quests = Default::default();
             cfg.loot.profile = ac_client::profile::SQUAD.into();
+            // The player's own hunting area and jobs, which every new session's rules start from.
+            cfg.fight.area = None;
+            cfg.team.jobs.clear();
         }
         Role::Manual => {}
     }
@@ -2935,12 +2939,27 @@ mod tests {
         let mut member = ac_client::autoplay::Config::default();
         member.quests.on = true;
         member.quests.chosen.push("ishaqsmace".into());
+        // Started from the player's rules: its hunting area (a level-100 dungeon) and jobs.
+        member.fight.area = Some(ac_client::hunt::HuntArea {
+            name: "matron".into(),
+            shape: ac_client::hunt::Shape::Dungeon {
+                landblock: 0x6146_0000,
+                rooms: Vec::new(),
+            },
+        });
+        member.team.jobs.push("olthoihunting6".into());
         apply_role(&mut member, Role::Squad);
         assert!(member.enabled && !member.fight.enabled);
+        assert_eq!(member.fight.area, None, "the player's hunting area");
+        assert!(member.team.jobs.is_empty(), "the escort's jobs");
         assert_eq!(member.quests, Default::default(), "a quest of the player's");
         assert_eq!(member.loot.profile, ac_client::profile::SQUAD);
         let t = &member.team;
-        assert!(t.enabled && t.follow && !t.lead && !t.fellowship && !t.restock.together);
+        assert!(t.enabled && t.follow && !t.lead && !t.restock.together);
+        assert!(
+            t.fellowship,
+            "the squad shares its XP in a fellowship of its own"
+        );
         // Switched by hand at 50: what the two roles turned off comes back.
         apply_role(&mut escort, Role::Leader);
         assert!(escort.team.fellowship && escort.team.role == Part::Fighter);

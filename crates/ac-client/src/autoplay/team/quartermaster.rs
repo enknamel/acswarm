@@ -14,32 +14,53 @@ pub(crate) const GIVE_REACH: f32 = 2.0;
 pub(crate) const GIVE_EVERY: Duration = Duration::from_millis(700);
 
 impl Client {
-    /// The carried stack to hand a teammate short of `want`, by name.
+    /// The carried stack to hand a teammate `short` of `want`, by name, and how many of it: no more
+    /// than it is short, nor than this character carries beyond its own buy line's keep.
     ///
     /// The stack the player said to sell first, since it is leaving
     /// anyway, and a stack they said to keep only when there is no
-    /// other of the kind. The first stack whose name matched used to
-    /// go, which was the kept stack as often as not while the one
-    /// meant for a counter stayed.
-    pub(crate) fn spare_for(&self, want: &str) -> Option<(u32, String)> {
-        let want = want.to_lowercase();
+    /// other of the kind.
+    pub(crate) fn spare_for(&self, want: &str, short: u32) -> Option<(u32, String, u32)> {
+        let spare = self.carried_named(want).saturating_sub(self.kept_of(want));
+        let lower = want.to_lowercase();
         let ledger = &self.autoplay.ledger;
         self.world
             .inventory()
-            .filter(|o| o.name.to_lowercase().contains(&want))
+            .filter(|o| o.name.to_lowercase().contains(&lower))
             .min_by_key(|o| match ledger.by_guid(o.guid) {
                 Some(LootAction::Sell) => 0,
                 Some(LootAction::Keep) => 2,
                 _ => 1,
             })
-            .map(|o| (o.guid, o.name.clone()))
+            .map(|o| {
+                (
+                    o.guid,
+                    o.name.clone(),
+                    short.min(spare).min(o.stack_size.max(1)),
+                )
+            })
+            .filter(|(_, _, n)| *n > 0)
+    }
+
+    /// How many of `want` this character's own buy list holds back: the line's keep, out of what
+    /// it holds as stock (`held_stock`: what is leaving is no stock, and so spare).
+    fn kept_of(&self, want: &str) -> u32 {
+        let Some(profile) = self.profiles.get(&self.autoplay.config.loot.profile) else {
+            return 0;
+        };
+        let keep = profile.stocked_count(want, &self.wielder(), &self.world.stats.name);
+        if keep == 0 {
+            return 0;
+        }
+        let leaving = self.leaving_of(&self.item_stats());
+        keep.min(self.held_stock(want, &leaving, None))
     }
 
     /// Note what this character is running short of, so the others can
     /// hand it over.
     pub(crate) fn autoplay_stock(&mut self) {
         if !self.autoplay.config.team.enabled {
-            self.autoplay.wants.clear();
+            self.autoplay.short_of.clear();
             return;
         }
         // What this character is short of, from the same buy list that
@@ -48,7 +69,7 @@ impl Client {
         // with the same arithmetic the profile already does.
         //
         // This is what a teammate reads before handing anything over
-        // (`Mate::wants`), so a character with nothing on its buy list
+        // (`Mate::short_of`), so a character with nothing on its buy list
         // asks for nothing -- which is right, and is also why the list
         // matters more than it looks.
         //
@@ -62,13 +83,13 @@ impl Client {
         // The ammunition line is left out: a mate gives by name (`spare_for`), and the launcher's
         // rounds are a kind, not a name ("arrow" is an arrowhead's name too).
         let ammo = self.ammo_carried();
-        self.autoplay.wants = profile
+        self.autoplay.short_of = profile
             .map(|p| {
                 let held = |what: &str| self.held_stock(what, &leaving, ammo);
                 p.shortfall(held, &me, my_name)
                     .into_iter()
                     .filter(|s| !s.want.is_ammunition())
-                    .map(|s| s.want.what.clone())
+                    .map(|s| (s.want.what.clone(), s.short))
                     .collect()
             })
             .unwrap_or_default();

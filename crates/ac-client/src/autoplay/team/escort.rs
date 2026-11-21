@@ -4,7 +4,7 @@
 //! or lost the way, and halts at a town lifestone when one cannot be fetched. Between jobs the
 //! squad is parked at a town lifestone while the escort hunts alone. The members' side: `escorted`.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,19 @@ use serde::{Deserialize, Serialize};
 use super::view::Mate;
 use crate::autoplay::{Doing, Role};
 use crate::body::server_walk::reached;
+use crate::plan::Behind;
 use crate::Client;
+
+/// Metres a watched member (`watch_squad`) must gain on the escort to show headway: a follower at
+/// run pace gains it in well under a second.
+const HEADWAY: f32 = 1.0;
+/// A watched member with no `HEADWAY` in this long is stuck and fetched: ten board rows (0.5 s each).
+const STUCK_FOR: Duration = Duration::from_secs(5);
+
+/// A cell's space: its landblock, and whether indoors. Distances across two spaces say nothing.
+fn space_of(cell: u32) -> u32 {
+    (cell & 0xFFFF_0000) | u32::from(cell & 0xFFFF >= 0x100)
+}
 
 /// What an escort tells its squad: the job's quest, who is in the squad, and the stage.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -371,6 +383,7 @@ impl Client {
             return;
         };
         let unix = crate::holdings::unix_now();
+        self.watch_squad(&squad, me, now);
         let job = self.autoplay.job.clone();
         let next = match job {
             None => self.park_or_gather(&squad, map, unix, None),
@@ -384,7 +397,7 @@ impl Client {
                     self.park_or_gather(&squad, map, unix, Some(parked))
                         .filter(|j| j.stage != job.stage)
                 }
-                _ => self.job_goes_on(&job, &squad, me, map, unix),
+                _ => self.job_goes_on(&job, &squad, me, map, unix, now),
             },
         };
         if let Some(next) = next {
@@ -396,6 +409,52 @@ impl Client {
             self.autoplay.note(said, now);
             self.autoplay.job = Some(next);
         }
+    }
+
+    /// Rule 2's wait, held from one past `ESCORT_BEHIND` until all are inside `squad_inner()`, and
+    /// the headway of members on the way: one lost, or waited for in his space, is watched.
+    fn watch_squad(&mut self, squad: &[Mate], me: Vec3, now: Instant) {
+        let working = (self.autoplay.job.as_ref()).is_some_and(|j| j.stage == JobStage::Work);
+        if !working {
+            self.autoplay.squad_waiting = false;
+            self.autoplay.squad_headway.clear();
+            return;
+        }
+        let behind = self.squad_behind(now);
+        self.autoplay.squad_waiting = !behind.is_empty();
+        let inner = self.squad_inner();
+        let mine = self.player.as_ref().map_or(0, |p| space_of(p.cell));
+        let waited =
+            |name: &str| (behind.iter()).any(|s| s.name == name && matches!(s.why, Behind::Off(_)));
+        let watch = &mut self.autoplay.squad_headway;
+        watch.retain(|n, _| squad.iter().any(|m| &m.name == n));
+        for m in squad {
+            let d = m.world.truncate().distance(me.truncate());
+            let space = space_of(m.cell);
+            let lost = m.squad.lost && d > inner;
+            if m.health <= 0.0 || !(lost || (waited(&m.name) && space == mine)) {
+                watch.remove(&m.name);
+                continue;
+            }
+            let gained = (watch.get(&m.name))
+                .is_none_or(|&(was, there, _)| there != space || d < was - HEADWAY);
+            if gained {
+                watch.insert(m.name.clone(), (d, space, now));
+            }
+        }
+    }
+
+    /// Metres inside which every member stands before a waiting escort walks on: the follow
+    /// distance's `follow_break`, inside which a follower counts itself with him (10 m at 4).
+    pub(crate) fn squad_inner(&self) -> f32 {
+        let keep = self.autoplay.config.team.follow_distance.max(1.5);
+        super::follow::follow_break(keep).min(crate::plan::ESCORT_BEHIND / 2.0)
+    }
+
+    /// A member stuck on the way: watched (`watch_squad`), with no `HEADWAY` in `STUCK_FOR`.
+    fn is_stuck(&self, name: &str, now: Instant) -> bool {
+        (self.autoplay.squad_headway.get(name))
+            .is_some_and(|&(_, _, since)| now.duration_since(since) >= STUCK_FOR)
     }
 
     /// With no job in hand: one due for the whole squad, all sworn, gathers it (from `parked`, or
@@ -439,8 +498,9 @@ impl Client {
         })
     }
 
-    /// A job under way moved on: one gone from the board halts it, one dead or lost is fetched,
-    /// a gathered squad works, and a job every member has handed in gives way to the next.
+    /// A job under way moved on: one gone from the board halts it, one dead or stuck is fetched
+    /// (one on its way is waited for), a gathered squad works, and a job every member has handed in
+    /// gives way to the next.
     fn job_goes_on(
         &self,
         job: &EscortJob,
@@ -448,6 +508,7 @@ impl Client {
         me: Vec3,
         map: Vec3,
         unix: u64,
+        now: Instant,
     ) -> Option<EscortJob> {
         let with = |stage: JobStage| {
             Some(EscortJob {
@@ -482,7 +543,8 @@ impl Client {
                 .then(|| with(JobStage::Work))
                 .flatten(),
             _ => {
-                if let Some(m) = squad.iter().find(|m| m.health <= 0.0 || m.squad.lost) {
+                let stuck = |m: &&Mate| m.health <= 0.0 || self.is_stuck(&m.name, now);
+                if let Some(m) = squad.iter().find(stuck) {
                     return with(JobStage::Fetch {
                         who: m.name.clone(),
                     });

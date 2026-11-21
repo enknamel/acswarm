@@ -621,3 +621,85 @@ fn the_squad_s_fellowship_never_asks_its_escort_in() {
     let asked: Vec<u32> = c.autoplay.recruited.iter().map(|(g, _)| *g).collect();
     assert_eq!(asked, vec![squad]);
 }
+
+/// A level-5 squad member called `name` at the Holtburg lifestone, autoplay `on`, following its
+/// escort Blargerton (the squad `parked` there by him, or on no job) with the rest of the squad
+/// (`others`) beside it, on a settled board.
+fn squad_member(name: &str, others: &[&str], on: bool, parked: bool) -> Client {
+    let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 5);
+    crate::testkit::stand(&mut c, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    c.world.stats.name = name.into();
+    c.autoplay.config.enabled = on;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.follow = true;
+    team.lead = false;
+    team.fellowship = true;
+    let here = c.my_position().unwrap();
+    let mut escort = Mate {
+        name: "Blargerton".into(),
+        guid: 0x5000_0001,
+        role: crate::autoplay::Role::Escort,
+        leader: true,
+        leads: true,
+        world: here,
+        ..Default::default()
+    };
+    if parked {
+        escort.squad.job = Some(crate::autoplay::EscortJob {
+            squad: std::iter::once(name)
+                .chain(others.iter().copied())
+                .map(String::from)
+                .collect(),
+            stage: crate::autoplay::JobStage::Park {
+                cell: 0xA9B4_0019,
+                at: here,
+            },
+            ..Default::default()
+        });
+    }
+    let squad = (0x5000_0010..).zip(others).map(|(guid, n)| Mate {
+        name: (*n).into(),
+        guid,
+        following: true,
+        world: here,
+        ..Default::default()
+    });
+    c.autoplay.team.mates = std::iter::once(escort).chain(squad).collect();
+    c.autoplay.team.settled = true;
+    c
+}
+
+/// The share-XP word of each FellowshipCreate queued (its body's last four bytes).
+fn foundings(c: &Client) -> Vec<u32> {
+    let word = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    c.session
+        .queued()
+        .iter()
+        .filter(|(_, b)| b.len() >= 16 && word(b, 0) == 0xF7B1)
+        .filter(|(_, b)| word(b, 8) == ac_net::messages::action::FELLOWSHIP_CREATE)
+        .map(|(_, b)| word(b, b.len() - 4))
+        .collect()
+}
+
+#[test]
+fn the_first_of_a_squad_founds_its_xp_sharing_fellowship_and_the_rest_only_accept() {
+    // The user's word: "The squad needs to form an xp sharing fellowship". Its escort leads the
+    // team, founds none and is never asked in, so the squad's first founds it, autoplay on or off.
+    let t0 = Instant::now();
+    for (on, parked) in [(true, false), (true, true), (false, false), (false, true)] {
+        let mut a = squad_member("Blargerton Squad A", &["Blargerton Squad B"], on, parked);
+        a.tick_autoplay(t0);
+        let said = format!("autoplay on {on}, parked {parked}: {}", a.autoplay.status);
+        assert_eq!(foundings(&a), [1], "Squad A, {said}");
+        let mut b = squad_member("Blargerton Squad B", &["Blargerton Squad A"], on, parked);
+        b.tick_autoplay(t0);
+        assert!(foundings(&b).is_empty(), "Squad B founded one, {said}");
+    }
+    // Founded, it brings the rest in, its escort never.
+    let mut a = squad_member("Blargerton Squad A", &["Blargerton Squad B"], true, true);
+    leading_a_fellowship(&mut a, &[], t0);
+    assert!(a.autoplay_fellowship(t0), "{}", a.autoplay.status);
+    let asked: Vec<u32> = a.autoplay.recruited.iter().map(|(g, _)| *g).collect();
+    assert_eq!(asked, vec![0x5000_0010]);
+}

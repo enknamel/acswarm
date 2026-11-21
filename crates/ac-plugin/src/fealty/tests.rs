@@ -268,3 +268,28 @@ fn a_chain_member_keeps_the_fleet_s_rules() {
         vec![serde_json::json!({ "account": "blargertonvassal1" })]
     );
 }
+
+#[test]
+fn a_member_sworn_in_the_roster_is_told_so_with_no_word_from_the_server() {
+    // A process started again on a squad sworn the night before: ACE says nothing of an allegiance
+    // at login, and the escort stood at the lifestone for good waiting for the squad to swear.
+    let mut t = Tree {
+        host: "127.0.0.1".into(),
+        shape: Shape::Chain,
+        ..Default::default()
+    };
+    t.link(&squad(2));
+    t.members[0].sworn = true;
+    let session = |i: usize| {
+        let mut c = Client::offline(std::rc::Rc::new(ac_scene::Assets::empty()));
+        c.config.host = "127.0.0.1".into();
+        c.config.account = t.members[i].account.clone();
+        c.config.character = Some(t.members[i].character.to_uppercase());
+        c
+    };
+    let (mut a, mut b) = (session(0), session(1));
+    assert!(a.world.allegiance.is_none() && !a.autoplay.roster_sworn);
+    tell_sworn(&t, &mut [&mut a, &mut b]);
+    assert!(a.autoplay.roster_sworn, "the roster's oath");
+    assert!(!b.autoplay.roster_sworn, "not sworn yet");
+}
