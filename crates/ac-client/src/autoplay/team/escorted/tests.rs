@@ -182,3 +182,31 @@ fn a_member_released_at_its_errand_goes_to_pick_it_up() {
     }
     assert!(c.is_walking() || c.traveling(), "{}", c.autoplay.status);
 }
+
+#[test]
+fn a_member_says_its_job_cannot_go_on_once_its_pursuit_is_worked_out() {
+    let now = Instant::now();
+    let mut c = member_on(working("give:32847"));
+    sworn(&mut c);
+    c.autoplay_take_job(now);
+    c.pursuit = vec![crate::autoplay::PursuitLine {
+        id: "give:32847".into(),
+        title: "Lord Marsan's Log Book".into(),
+        step: crate::autoplay::PursuitStep::Stuck {
+            why: "no way to do it is known".into(),
+        },
+        working: false,
+        via: None,
+    }];
+    assert_eq!(
+        c.squad_word().stuck,
+        None,
+        "not worked out since it was taken"
+    );
+    c.quest_board_at = Some(now + std::time::Duration::from_millis(10));
+    let said = c.squad_word().stuck.expect("stuck");
+    assert!(
+        said.contains("Log Book") && said.contains("no way"),
+        "{said}"
+    );
+}

@@ -106,6 +106,8 @@ pub struct SquadWord {
     pub flags: Vec<String>,
     /// A member's lockpicking, 0 untrained: one in the party opens a door for all.
     pub lockpick: u32,
+    /// A member's pursuit of the job cannot go on, and why: the job halts for a human.
+    pub stuck: Option<String>,
 }
 
 /// The timers of quest `id`'s rows.
@@ -478,6 +480,21 @@ impl Client {
                 if let Some(m) = squad.iter().find(|m| m.health <= 0.0 || m.squad.lost) {
                     return with(JobStage::Fetch {
                         who: m.name.clone(),
+                    });
+                }
+                // One that cannot go on with it: the whole group returns and waits for a human
+                // (the user, 2026-11-20), never another job in its place.
+                let stuck = squad.iter().find_map(|m| {
+                    let why = m.squad.stuck.as_ref()?;
+                    let done = is_waiting(&job.quest, &m.squad.waits, unix);
+                    (!done).then(|| format!("{} cannot go on with {}: {why}", m.name, job.quest))
+                });
+                if let Some(why) = stuck {
+                    let stone = town_lifestone(map.truncate())?;
+                    return with(JobStage::Halt {
+                        cell: stone.cell,
+                        at: stone.at,
+                        why,
                     });
                 }
                 // A pickup stamp (the Log Book's) starts the timer before the hand-in: done also

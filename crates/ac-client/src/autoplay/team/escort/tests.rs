@@ -313,6 +313,30 @@ fn each_default_job_is_open_only_to_a_squad_the_game_lets_reach_its_source() {
 }
 
 #[test]
+fn a_job_a_member_cannot_go_on_with_halts_for_a_human() {
+    // The user, 2026-11-20: "the whole group returns and pauses for resetting and human
+    // intervention", not another job in its place.
+    let (first, second) = two_timed();
+    let now = Instant::now();
+    let mut c = escort_of(&["Squad A", "Squad B"]);
+    c.autoplay.config.team.jobs = vec![first.clone(), second];
+    c.autoplay.on_map = c.my_position();
+    c.autoplay.job = Some(EscortJob {
+        quest: first.clone(),
+        squad: vec!["Squad A".into(), "Squad B".into()],
+        stage: JobStage::Work,
+    });
+    c.autoplay.team.mates[1].squad.stuck = Some("Its Item: nobody known gives the x flag".into());
+    c.autoplay_escort_job(now);
+    let stage = &c.autoplay.job.as_ref().unwrap().stage;
+    assert!(
+        matches!(stage, JobStage::Halt { why, .. }
+            if why.contains("Squad B") && why.contains(&first) && why.contains("nobody known")),
+        "{stage:?}"
+    );
+}
+
+#[test]
 fn a_timer_stamped_at_pickup_is_not_done_till_the_hand_in() {
     // Lord Marsan's Log Book: its row's timer is the book's pickup stamp (Player_Inventory.cs:1249-1262).
     let quest = "give:32847".to_string();

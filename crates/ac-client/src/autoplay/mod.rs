@@ -328,6 +328,8 @@ pub struct Autoplay {
     pub(crate) on_map: Option<glam::Vec3>,
     /// A squad member's escort job it pursues now (`Client::autoplay_take_job`).
     pub(crate) job_taken: Option<String>,
+    /// When it was taken up: a pursuit worked out since says whether it can go on.
+    pub(crate) job_taken_at: Option<Instant>,
     /// Following found no way to the leader: said on the board, so an escort comes back for it.
     pub(crate) lost_leader: bool,
     /// Protections an escort cast on its squad lately: member, category, when.

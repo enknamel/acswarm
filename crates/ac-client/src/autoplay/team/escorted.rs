@@ -33,7 +33,22 @@ impl Client {
                 .map(|f| f.to_ascii_lowercase())
                 .collect(),
             lockpick: self.lockpick(),
+            stuck: self.job_stuck(),
         }
+    }
+
+    /// The taken job's pursuit that cannot go on, in words, once worked out since it was taken:
+    /// no line working, one stuck.
+    fn job_stuck(&self) -> Option<String> {
+        let taken = self.autoplay.job_taken_at?;
+        let worked_out = self.quest_board_at.is_some_and(|t| t > taken);
+        if !worked_out || self.working_pursuit().is_some() {
+            return None;
+        }
+        self.pursuit.iter().find_map(|l| match &l.step {
+            PursuitStep::Stuck { why } => Some(format!("{}: {why}", l.title)),
+            _ => None,
+        })
     }
 
     /// The working pursuit's place, and its creatures when it is a hunt.
@@ -138,7 +153,7 @@ impl Client {
 
     /// Housekeeping, every tick: the escort's job is pursued once sworn (rule 9) and let go when
     /// it ends, parks or halts. Never acts.
-    pub(crate) fn autoplay_take_job(&mut self, _now: Instant) {
+    pub(crate) fn autoplay_take_job(&mut self, now: Instant) {
         let sworn = (self.world.allegiance.as_ref()).is_some_and(|a| a.patron.is_some());
         let wanted = self
             .escorted_job()
@@ -157,6 +172,7 @@ impl Client {
             tracing::info!("escorted: taking up {new}");
             quests.pursue_quest(new, false, crate::holdings::unix_now());
         }
+        self.autoplay.job_taken_at = wanted.is_some().then_some(now);
         self.autoplay.job_taken = wanted;
     }
 }
