@@ -1093,6 +1093,44 @@ fn a_key_use_cancelled_is_sent_again_not_taken_for_an_unlock() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
+fn a_dungeon_no_journey_reaches_has_every_spot_in_it_left_out_at_once() {
+    // Blargerton, without the BurunLiberator_Start flag the Rock into 0x00CE asks, was walked at
+    // each of its six Skeletal Falatacot Reliquaries in turn, each planned and refused anew.
+    let reliquary = |w: u32| {
+        let all = ac_world::quests::sources().iter();
+        let mut chests = all.filter(|s| s.wcid == w && s.kind == Yield::Container);
+        chests.next().expect("a reliquary")
+    };
+    let first = reliquary(73261);
+    let (mut c, line) = fetching(|_| PursuitStep::OpenChest {
+        chest: first,
+        at: first.places[0],
+        key: None,
+    });
+    c.world.stats.level = 122;
+    let mut t = Instant::now();
+    let mut got = None;
+    for _ in 0..20 {
+        got = c.grow_fetch(&line, t);
+        if got == Some(false) {
+            break;
+        }
+        t += Duration::from_millis(100);
+    }
+    assert_eq!(got, Some(false), "{}", c.autoplay.status);
+    let retry = c.pursuit_retry();
+    let dropped = &c.autoplay.growth.places_dropped;
+    for w in 73262..=73266 {
+        let open = |p: &Place| !dropped.within(&(w, p.cell), t, retry);
+        assert!(
+            reliquary(w).places.iter().all(|p| !open(p)),
+            "{w} is tried next"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
 fn a_key_that_does_not_fit_drops_the_chest_for_the_pursuit() {
     let (mut c, line) = fetching(old_chest);
     lying(&mut c, CHEST, 27890, "An old Chest", chest_at(&line));

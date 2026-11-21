@@ -356,6 +356,23 @@ impl Client {
         self.quest_board_at = None;
     }
 
+    /// Every source's spot in `goal`'s dungeon, unreached from outside with nothing opening a way,
+    /// left out as [`Self::drop_place`] leaves one: the trip planner joins a dungeon's every cell.
+    fn drop_dungeon(&mut self, goal: Place, now: Instant) {
+        let block = goal.cell >> 16;
+        let here = self.player.as_ref().map(|p| p.cell >> 16);
+        if !goal.is_indoors() || (here == Some(block) && self.underground()) {
+            return;
+        }
+        let in_it = |p: &&Place| p.is_indoors() && p.cell >> 16 == block;
+        let st = &mut self.autoplay.growth;
+        for s in ac_world::quests::sources() {
+            for p in s.places.iter().filter(in_it) {
+                st.places_dropped.mark((s.wcid, p.cell), now);
+            }
+        }
+    }
+
     /// Leave `source`'s spot `place`, with no journey to it, out for [`Self::pursuit_retry`]: true, the
     /// board worked out again, when another of its spots is left to try.
     fn drop_place(&mut self, source: u32, place: Place, now: Instant) -> bool {
@@ -489,6 +506,7 @@ impl Client {
             if self.want_way_to((&line.id, &line.title), &label, goal, now) {
                 return Some(false);
             }
+            self.drop_dungeon(goal, now);
             if self.drop_place(key.1, place, now) {
                 return Some(false);
             }
