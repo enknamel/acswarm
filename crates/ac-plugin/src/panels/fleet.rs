@@ -341,6 +341,9 @@ pub(crate) fn apply_role(cfg: &mut ac_client::autoplay::Config, role: Role) {
             // Its quests are its escort's jobs, once sworn (rules 8 and 9); its loot, theirs (7).
             cfg.quests = Default::default();
             cfg.loot.profile = ac_client::profile::SQUAD.into();
+            // The player's own hunting area and jobs, which every new session's rules start from.
+            cfg.fight.area = None;
+            cfg.team.jobs.clear();
         }
         Role::Manual => {}
     }
@@ -2935,8 +2938,19 @@ mod tests {
         let mut member = ac_client::autoplay::Config::default();
         member.quests.on = true;
         member.quests.chosen.push("ishaqsmace".into());
+        // Started from the player's rules: its hunting area (a level-100 dungeon) and jobs.
+        member.fight.area = Some(ac_client::hunt::HuntArea {
+            name: "matron".into(),
+            shape: ac_client::hunt::Shape::Dungeon {
+                landblock: 0x6146_0000,
+                rooms: Vec::new(),
+            },
+        });
+        member.team.jobs.push("olthoihunting6".into());
         apply_role(&mut member, Role::Squad);
         assert!(member.enabled && !member.fight.enabled);
+        assert_eq!(member.fight.area, None, "the player's hunting area");
+        assert!(member.team.jobs.is_empty(), "the escort's jobs");
         assert_eq!(member.quests, Default::default(), "a quest of the player's");
         assert_eq!(member.loot.profile, ac_client::profile::SQUAD);
         let t = &member.team;
