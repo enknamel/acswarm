@@ -607,8 +607,9 @@ fn nearest_from(
 }
 
 /// The goal set: nodes within `within` of `g` on its floor in sight of it, and nodes from which
-/// the body walks to `g`, or to where it stops within `within` of it. A goal with no floor (a
-/// leader on a hillside too steep to stand, or in the air) is the ground under it, any floor near.
+/// the body walks to `g`, or to where it stops within `within` of it. An outdoor goal with nothing
+/// under it but terrain too steep to stand (a leader slid up a hillside) is the terrain under it:
+/// any floor near and not above it ends there. Over a floor (a deck, a storey) the rule holds.
 fn ends(
     ground: &Ground,
     l: &mut impl Lattice,
@@ -624,11 +625,16 @@ fn ends(
     let nav = l.nav();
     let mut ends: HashMap<u32, End> = HashMap::new();
     let mut rest: Vec<(bool, f32, u32)> = Vec::new();
-    let floored = ground.has_floor(g, cap);
-    let under = match ground.terrain_under(g.x, g.y) {
-        Some(t) if !floored => Vec3::new(g.x, g.y, t.min(g.z)),
-        _ => g,
+    // The goal as asked, not its floor: one hovering over a deck resolves to the ground below it.
+    let asked = q.goal.0;
+    let built_under =
+        (ground.collision.floors_at_xy(g.x, g.y).iter()).any(|f| f.0 <= asked.z + cap.step_up);
+    let hillside = match ground.terrain_under(g.x, g.y) {
+        Some(t) if cell == 0 && !built_under && !ground.has_floor(g, cap) => Some(t.min(g.z)),
+        _ => None,
     };
+    let floored = hillside.is_none();
+    let under = hillside.map_or(g, |t| Vec3::new(g.x, g.y, t));
     // Floorless, the floors near lie any way above or below it, not only an edge's rise.
     let ids: Vec<u32> = if floored {
         nav.near(g, r).into_iter().map(|(_, id)| id).collect()
@@ -645,10 +651,11 @@ fn ends(
             continue;
         }
         let d = n.pos.distance(under);
-        if d <= q.within
-            && (!floored || (n.pos.z - g.z).abs() <= cap.step_up)
-            && line_clear(ground.collision, n.pos, under)
-        {
+        let level = match floored {
+            true => (n.pos.z - g.z).abs() <= cap.step_up,
+            false => n.pos.z <= g.z + cap.step_up,
+        };
+        if d <= q.within && level && line_clear(ground.collision, n.pos, under) {
             ends.insert(
                 id,
                 End {
@@ -1160,6 +1167,33 @@ mod tests {
             ))
             .is_none(),
             "climbed the cliff"
+        );
+    }
+
+    #[test]
+    fn a_goal_hovering_over_a_deck_on_a_hillside_does_not_end_on_the_ground_below() {
+        // A flyer 2 m over a deck (z 4) built over a slope too steep to stand: its floor is the
+        // deck, not the hillside's foot under it.
+        let mut w = CollisionWorld::default();
+        floor(&mut w, 10.0, 13.0, 0.0, 8.0, 4.0, 0);
+        let terrain = |x: f32, _y: f32| Some(if x < 10.0 { 0.0 } else { (x - 10.0) * 2.0 });
+        let ground = Ground {
+            terrain: Some(&terrain),
+            ..inside(&w)
+        };
+        let mut g = NavGraph::new(
+            Vec2::new(0.0, 0.0),
+            Vec2::new(20.0, 8.0),
+            2.0,
+            &Capsule::default(),
+        );
+        g.build_all(&ground);
+        let flat = (Vec3::new(1.0, 4.0, 0.0), 0);
+        let over = (Vec3::new(11.0, 4.0, 6.0), 0);
+        let end = points(ask(&ground, &mut g, flat, over, 2.5));
+        assert!(
+            end.as_ref().is_none_or(|e| e.last().unwrap().z > 3.0),
+            "ended on the ground under the deck: {end:?}"
         );
     }
 
