@@ -48,11 +48,6 @@ priority; a live report starts from the telemetry (`tools/telemetry.py`, `--mark
   lost_leader. Fix: FloorZ from the terrain triangle stepped onto, the same in the graph and the
   body, a 5 cm margin at creases; the F985 four-block-corner trial is the regression to beat.
   Test: a_leader_on_a_hillside_too_steep_to_stand_is_followed_to_its_foot (ignored till then).
-- **A grow journey that never moves (exploring_does_not_pace).** At the one pace the Holtburg
-  Dungeon is walked round inside RESTART_EVERY; explore stands aside and grow sets off "going to
-  hunt White Rat (step 1 of 7)" from (98, -169.9, -24) in 0x01F6: a walk in the slot, the body
-  never moving, and explore stands aside while it travels. A stall at any pace. Test:
-  exploring_does_not_pace_between_two_rooms (ignored till then).
 
 
 ## 2. Plays badly

@@ -648,11 +648,13 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "fails at the one pace: docs/bugs.md, a grow journey that never moves"]
+    #[ignore = "needs AC_DATA_DIR"]
     fn exploring_does_not_pace_between_two_rooms() {
         // Blargerton, 172 s in the Holtburg Dungeon: bound for 0x21B from 0x21A, the route went
         // back through 0x216 first, and stepping into 0x216 counted as arriving; from there the
-        // way on was 0x21A again. Round every 0.8 s.
+        // way on was 0x21A again. Round every 0.8 s. Explore alone walks him: at the one pace the
+        // dungeon is round within the minute, and a ground elsewhere is set off for through the
+        // exit portal at (98, -169.9, -24), which offline never fires.
         let mut c = crate::testkit::standing_in_the_field(
             27,
             0x01F6_021A,
@@ -661,6 +663,7 @@ mod tests {
         c.world.player_guid = Some(crate::testkit::ME);
         c.autoplay.config.enabled = true;
         c.autoplay.config.fight.enabled = true;
+        c.autoplay.config.growth.hunt_grounds = false;
         let scene = ac_scene::landblock::load(&c.assets, 0x01F6_0000).unwrap();
         for cs in &scene.cells {
             if cs.cell_id & 0xFFFF != 0x21B {
