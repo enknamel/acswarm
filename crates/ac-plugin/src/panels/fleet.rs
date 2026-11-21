@@ -345,6 +345,8 @@ pub(crate) fn apply_role(cfg: &mut ac_client::autoplay::Config, role: Role) {
             // The player's own hunting area and jobs, which every new session's rules start from.
             cfg.fight.area = None;
             cfg.team.jobs.clear();
+            // An escort part would found no fellowship and say no oath (`squad_word`).
+            cfg.team.role = Part::Fighter;
         }
         Role::Manual => {}
     }
@@ -2948,7 +2950,11 @@ mod tests {
             },
         });
         member.team.jobs.push("olthoihunting6".into());
+        // The player's escort part: a member saying it is an escort founds no fellowship and
+        // says no oath on the board (squad_word).
+        member.team.role = Part::Escort;
         apply_role(&mut member, Role::Squad);
+        assert_eq!(member.team.role, Part::Fighter, "the player's escort part");
         assert!(member.enabled && !member.fight.enabled);
         assert_eq!(member.fight.area, None, "the player's hunting area");
         assert!(member.team.jobs.is_empty(), "the escort's jobs");
