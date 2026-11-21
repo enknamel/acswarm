@@ -108,25 +108,31 @@ were `@create`d (their drops are in the data). Every timer is 72000 s (ace_world
 
 | Quest (`Team.jobs` id) | XP at level 1 | Shared with | Timer stamped at | Who may do it |
 |---|---|---|---|---|
-| Radiant Mana Infusion (`give:40090`) | 275,000,000 | all | pickup | nobody: its Reinforced Door asks lockpicking 700 |
+| Radiant Mana Infusion (`give:40090`) | 275,000,000 | all | pickup | one in the party picking 700 (its Reinforced Door) |
 | Tamian's note (`gottamiannote4award`) | 35,000,000 (to level 45) | none | hand-in | anyone; Champion of the Blood (L160) ground |
-| Tamian's journal (`gottamianjournalaward`) | 23,400,000 | none | hand-in | anyone; the giver of the journal wants a flag |
+| Tamian's journal (`gottamianjournalaward`) | 23,400,000 | none | hand-in | each holding spokewithdelton (Tian Li Quan gives it only then) |
 | Storage Box (`give:42111`) | 20,000,000 | all | pickup | anyone; L135-300 ground |
 | Gold medallion (`goldknightmedallion`) | 12,000,000 | allegiance | pickup and hand-in | level 80 up (Gold Ward) |
 | Silver medallion (`silverknightmedallion`) | 10,000,000 | allegiance | pickup and hand-in | level 65 up (Silver Ward) |
 | Copper medallion (`copperknightmedallion`) | 6,500,000 | allegiance | pickup and hand-in | level 50 up (Copper Ward) |
-| Insignia Badge (`give:31725`) | 4,500,000 | none | pickup | anyone with the IcyHideout flag |
-| A Note from a Scout (`give:24259`) | 4,153,202 | all | pickup | anyone by `can_reach`, which sees only the last portal; the catacombs before it ask 30-40 |
+| Insignia Badge (`give:31725`) | 4,500,000 | none | pickup | each holding icyhideout (the Icy Hideout's part of 0x0033) |
+| A Note from a Scout (`give:24259`) | 4,153,202 | all | pickup | level 30 up (the Deeper Catacombs before Scout Luzumin) |
 | Olthoi Hunting 6 (`olthoihunting6`) | 850,000 | all | pickup | anyone; Olthoi Worker L50 |
 | Olthoi Hunting 2 (`olthoihunting2`) | 750,000 | all | pickup | anyone; Olthoi Gardener L30 |
 | Sword of Bellenesse (`give:32832:32769`) | 1,150 (1.15 levels' worth) | allegiance | pickup | anyone; Escaped Thief L115 |
 | Lord Marsan's Log Book (`give:32847`) | 1,000 (one level's worth) | allegiance | pickup | anyone |
 
-- **Re-ranked:** `Team.jobs` holds these rows but the Radiant one, in this order. Tamian's note
-  and journal together (58.4M) take a level 1 past 50 in one day, without passup.
-- **Who may do it** is what `can_reach` checks: a job is taken only when every member's level is
-  let through each portal to its source. The medallion wards (weenies 29429/29432/29430) come only
-  from Portal Gems, so the portal data lacks them and `WARDS` lists them.
+- **Re-ranked:** `Team.jobs` holds these rows in this order. Tamian's note and journal together
+  (58.4M) take a level 1 past 50 in one day, without passup.
+- **Who may do it** is what `can_reach` checks, by the game's rules; a job is taken only when it
+  holds for every member:
+  - every portal on the way to the source lets its level and flags by (`quest_chain::can_enter`);
+  - an NPC that gives the item asks only flags it holds;
+  - the data's gaps are listed: the medallion wards (weenies 29429/29432/29430, from Portal Gems),
+    the Icy Hideout's flag, the Reinforced Door (picked at even odds or better by someone in the
+    party: skill at its 700, SkillCheck.cs:7; trained only, Lock.cs:125-131).
+  - A fresh squad has six open: Tamian's note, the Storage Box, both Olthoi pincers, the Sword and
+    the Log Book.
 - **The hand-ins check no timer.** Each row paid twice in a row with two `@create`d items (only the
   journal, mid-emote, refused one). The 20 h limit of a pickup row is its pickup stamp alone, which
   an `@create`d item skips (Player_Inventory.cs:1249-1262).
@@ -290,11 +296,17 @@ found no way to him. He says his job (`EscortJob`: quest, squad by name, stage).
   still Ready to hand it in. The next job due for
   all follows at once; with none, Park.
 - Fetch turns back to Work once the member is alive and within 20 m.
-- Halt comes when a member is gone from the board (logged off, process ended), or no journey
-  reaches the one to fetch. It stays until a human changes something (a restart clears it).
+- Halt comes when a member is gone from the board (logged off, process ended), no journey
+  reaches the one to fetch, or a member's pursuit of the job (worked out since it was taken) has
+  nothing that can go on: the status and a note name the member, the job and why. It stays
+  until a human changes something (a restart clears it).
 - Members take the job up as a pursuit once sworn, and let it go when it parks or halts. Their own
   pursuit finds the source, sought creatures, giver and hand-in, worked out while they follow him
   (`pursuit_leader`). He hands in nothing.
+- While he leads (Work) and one is more than 20 m behind, he stands still: a journey under way
+  is put down and planned again once the squad is up.
+- The parking stone is chosen from where he last stood on the map (outdoors or in a building),
+  else a member outdoors; never from a dungeon's own coordinates (the Academy).
 - The Escort and Squad roles turn the party restock off: a member's empty pack would hold the
   party in Restocking, and growth (the pursuit's row) steps aside while it restocks.
 - Only quests with a timer belong in `Team.jobs`: one without never shows a member as done.
@@ -314,15 +326,15 @@ the stone while he hunted alone. Deaths on the way (before the admin's guard) we
 the job went on.
 - Passup, measured: Eta got 1,765 from Theta's 6,783 (26%), and Sqd Lead 1,812 (Eta's 26% and
   about 46 from Theta through Eta).
-- Fixed on the way, each with a test: a follower's pursuit was held "following" so no errand
-  reached him; the party restock held the members; he led to Eta's hand-in while Theta's book
-  had not come back.
+- Fixed on the way, each with a test:
+  - a follower's pursuit was held "following", so no errand reached him;
+  - the party restock held the members;
+  - he led to Eta's hand-in while Theta's book had not come back;
+  - he said "waiting" for the squad but walked on;
+  - Theta's "no way" 250 m behind him: he had slid up a hillside too steep to stand (2A920008),
+    and the planner's goal set took no node below such a goal (wayfind `ends`);
+  - the first try parked at Qalaba'r, the town nearest the Academy's own coordinates.
 
-**Not handled yet:**
-- A member that loses the way again as soon as it is fetched loops between Work and Fetch.
-  Seen once: Sqd Theta found no way to him 250 m off near the book.
-- The parking stone is chosen from where he stands; inside a dungeon (the Academy) that is not on
-  the map, and the first try parked at Qalaba'r.
-- A job no member's pursuit can work (a flag it cannot earn) stays in Work for good.
-- `can_reach` reads only the last portal into a source's landblock, not the ones before it.
+**Not handled yet:** a member that loses the way again as soon as it is fetched loops between
+Work and Fetch; Fetch's "no journey reaches the member" is the backstop (Halt).
 
