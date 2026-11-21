@@ -2953,6 +2953,13 @@ mod tests {
         apply_role(&mut member, Role::Follower);
         assert!(member.fight.enabled && member.team.fellowship && member.team.restock.together);
         assert!(Role::Squad.follows() && !Role::Escort.follows());
+        // Only the Squad role clears a player's pursued quests.
+        for role in [Role::Leader, Role::Follower, Role::Escort, Role::Manual] {
+            let mut cfg = ac_client::autoplay::Config::default();
+            cfg.quests.chosen.push("ishaqsmace".into());
+            apply_role(&mut cfg, role);
+            assert_eq!(cfg.quests.chosen, ["ishaqsmace"], "{}", role.label());
+        }
         // A player's own choice is kept on each placement as leader or follower.
         let mut own = ac_client::autoplay::Config::default();
         own.team.fellowship = false;
