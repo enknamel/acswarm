@@ -32,6 +32,9 @@ impl Client {
         {
             return false;
         }
+        // What it is short of, recounted as autoplay's housekeeping does, so the board's want
+        // cannot outlive the gifts that filled it (test: a_want_played_by_hand_ends_once_the_gifts_arrive).
+        self.autoplay_stock();
         // A leader that has got well away is caught up with and nothing
         // else: a swing sent after that is a swing at something standing
         // where the leader no longer is.

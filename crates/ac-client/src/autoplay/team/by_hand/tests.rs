@@ -318,3 +318,18 @@ fn its_player_keeps_the_legs_and_the_hands() {
         "nothing for autoplay to do either, so the count above says nothing"
     );
 }
+
+#[test]
+fn a_want_played_by_hand_ends_once_the_gifts_arrive() {
+    // An escort played by hand three tapers short: the squad hands them over, and the board
+    // stops asking. Its want once stood at the last count autoplay made, and every mate within
+    // reach gave on.
+    let mut c = played_by_hand(1.0);
+    testkit::with_a_buy_list(&mut c, &[("Prismatic Taper", 1_000, 250)]);
+    testkit::tapers_in_the_pack(&mut c, 0x8000_0001, 997);
+    tick(&mut c);
+    assert_eq!(c.autoplay.short_of, [("Prismatic Taper".to_string(), 3)]);
+    testkit::tapers_in_the_pack(&mut c, 0x8000_0002, 3);
+    tick(&mut c);
+    assert!(c.autoplay.short_of.is_empty(), "{:?}", c.autoplay.short_of);
+}
