@@ -259,11 +259,25 @@ impl Client {
             return;
         }
         let Some(me) = self.my_position() else { return };
-        let unix = crate::holdings::unix_now();
         let squad: Vec<Mate> = self.squad().into_iter().cloned().collect();
+        // A stone is chosen from the map: in a dungeon (the Academy) the last spot on it, else a
+        // member's; with none yet, nothing is decided.
+        let assets = self.assets.clone();
+        let underground =
+            (self.player.as_mut()).is_some_and(|p| p.is_indoors() && p.in_dungeon(&assets));
+        if !underground {
+            self.autoplay.on_map = Some(me);
+        }
+        let on_map = |m: &&Mate| m.cell & 0xFFFF < 0x100;
+        let Some(map) =
+            (self.autoplay.on_map).or_else(|| squad.iter().find(on_map).map(|m| m.world))
+        else {
+            return;
+        };
+        let unix = crate::holdings::unix_now();
         let job = self.autoplay.job.clone();
         let next = match job {
-            None => self.park_or_gather(&squad, me, unix, None),
+            None => self.park_or_gather(&squad, map, unix, None),
             Some(job) => match &job.stage {
                 JobStage::Halt { .. } => None,
                 JobStage::Park { cell, at } => {
@@ -271,10 +285,10 @@ impl Client {
                         at: *at,
                         cell: *cell,
                     };
-                    self.park_or_gather(&squad, me, unix, Some(parked))
+                    self.park_or_gather(&squad, map, unix, Some(parked))
                         .filter(|j| j.stage != job.stage)
                 }
-                _ => self.job_goes_on(&job, &squad, me, unix),
+                _ => self.job_goes_on(&job, &squad, me, map, unix),
             },
         };
         if let Some(next) = next {
@@ -293,7 +307,7 @@ impl Client {
     fn park_or_gather(
         &self,
         squad: &[Mate],
-        me: Vec3,
+        map: Vec3,
         unix: u64,
         parked: Option<ac_world::Place>,
     ) -> Option<EscortJob> {
@@ -318,7 +332,7 @@ impl Client {
                 },
             });
         }
-        let stone = parked.or_else(|| town_lifestone(me.truncate()))?;
+        let stone = parked.or_else(|| town_lifestone(map.truncate()))?;
         Some(EscortJob {
             quest: String::new(),
             squad: names,
@@ -336,6 +350,7 @@ impl Client {
         job: &EscortJob,
         squad: &[Mate],
         me: Vec3,
+        map: Vec3,
         unix: u64,
     ) -> Option<EscortJob> {
         let with = |stage: JobStage| {
@@ -349,7 +364,7 @@ impl Client {
             .iter()
             .find(|n| !squad.iter().any(|m| &m.name == *n));
         if let Some(who) = gone {
-            let stone = town_lifestone(me.truncate())?;
+            let stone = town_lifestone(map.truncate())?;
             return with(JobStage::Halt {
                 cell: stone.cell,
                 at: stone.at,
@@ -389,7 +404,7 @@ impl Client {
                         ..job.clone()
                     }),
                     None => {
-                        let stone = town_lifestone(me.truncate())?;
+                        let stone = town_lifestone(map.truncate())?;
                         with(JobStage::Park {
                             cell: stone.cell,
                             at: stone.at,
@@ -505,9 +520,7 @@ impl Client {
             // One that cannot be gone back for is a human's to see to.
             if let JobStage::Fetch { who } = &job.stage {
                 let why = format!("no way back to {who}");
-                let stone = self
-                    .my_position()
-                    .and_then(|me| town_lifestone(me.truncate()));
+                let stone = (self.autoplay.on_map).and_then(|at| town_lifestone(at.truncate()));
                 if let Some(stone) = stone {
                     tracing::warn!("escort halted: {why}");
                     let stage = JobStage::Halt {

@@ -323,6 +323,9 @@ pub struct Autoplay {
     pub(crate) straggling_since: Option<Instant>,
     /// An escort's job for its squad (`team::escort`), said on the board.
     pub(crate) job: Option<team::escort::EscortJob>,
+    /// Where an escort last stood on the map (outdoors or in a building): its parking stone is
+    /// chosen from here, never from a dungeon's own coordinates.
+    pub(crate) on_map: Option<glam::Vec3>,
     /// A squad member's escort job it pursues now (`Client::autoplay_take_job`).
     pub(crate) job_taken: Option<String>,
     /// Following found no way to the leader: said on the board, so an escort comes back for it.

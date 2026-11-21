@@ -384,3 +384,38 @@ fn an_escorts_job_crosses_the_board() {
         serde_json::from_value(said.clone()).unwrap_or_else(|e| panic!("{e}: {said}"));
     assert_eq!(heard, m);
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn the_squad_is_parked_by_a_stone_on_the_map_never_from_the_academy() {
+    // Live 2026-11-20: an escort made fresh in the Academy (0x8602, a dungeon) parked his squad at
+    // Qalaba'r, the town nearest the dungeon's own coordinates.
+    let now = Instant::now();
+    let mut c = testkit::standing_in_the_field(120, 0x8602_01AD, Vec3::new(60.0, -40.0, 0.0));
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    team.jobs = Vec::new();
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = c.my_position().unwrap();
+    a.cell = 0x8602_01AD;
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay_escort_job(now);
+    assert_eq!(
+        c.autoplay.job, None,
+        "a stone chosen from inside the Academy"
+    );
+    // Fort Tethana's stone: where he last stood on the map.
+    c.autoplay.on_map = Some(Vec3::new(7510.0, 24713.7, 144.0));
+    c.autoplay_escort_job(now);
+    let stage = &c.autoplay.job.as_ref().unwrap().stage;
+    assert!(
+        matches!(stage, JobStage::Park { cell, .. } if cell >> 16 == 0x2780),
+        "{stage:?}"
+    );
+}
