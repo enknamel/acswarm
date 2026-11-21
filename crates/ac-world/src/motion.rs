@@ -7,6 +7,17 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// The run rate every character on this client runs at, whatever its Run skill (the user's rule:
+/// one run speed for all, the fastest any of ours runs): Blargerton's, measured live at 30.6 m/s
+/// on foot at the default boost 2 over the human run cycle's 5.68 m/s. ACE drops a position only
+/// when it is more than MaxSpeed 50 m from the last and more than a landblock away
+/// (Player_Tick.cs:146, :451).
+pub const RUN_RATE: f32 = 2.7;
+/// The run animation's own pace, m/s, which the run rate multiplies (ACE `RunAnimSpeed`, MotionInterp.cs:28).
+pub const RUN_ANIM_SPEED: f32 = 4.0;
+/// How fast every character runs, m/s: [`RUN_RATE`] times [`RUN_ANIM_SPEED`].
+pub const RUN_SPEED: f32 = RUN_RATE * RUN_ANIM_SPEED;
+
 /// How many recent commands to remember for duplicate detection.
 const HISTORY: usize = 16;
 

@@ -294,8 +294,8 @@ impl Client {
             // Stamina caps the jump (ACE refuses nothing but retail
             // greyed the charge bar; we cap the power at what is left).
             pl.max_jump_power = player::max_jump_power(self.world.stats.vitals[1].current, 0.0);
-            // The Jump skill drives the height and the Run skill the
-            // pace, both from the sheet at their current (buffed) value.
+            // The Jump skill drives the height, from the sheet at its current (buffed) value; every
+            // character runs at the one rate, whatever its Run skill (`player::RUN_RATE`).
             let table = self.assets.skill_table().ok();
             let current = |stats: &ac_world::stats::PlayerStats, id: u32| {
                 stats
@@ -307,7 +307,7 @@ impl Client {
             if jump > 0 {
                 pl.jump_skill = jump;
             }
-            pl.run_rate = player::run_rate(current(&self.world.stats, ac_world::stats::skill::RUN));
+            pl.run_rate = player::RUN_RATE;
             pl.speed_boost = self.speed_boost;
             pl.jump_height = self.jump_height;
             pl.set_limits(self.movement_rules.limits());

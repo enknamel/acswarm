@@ -648,7 +648,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs AC_DATA_DIR"]
+    #[ignore = "fails at the one pace: docs/bugs.md, a grow journey that never moves"]
     fn exploring_does_not_pace_between_two_rooms() {
         // Blargerton, 172 s in the Holtburg Dungeon: bound for 0x21B from 0x21A, the route went
         // back through 0x216 first, and stepping into 0x216 counted as arriving; from there the

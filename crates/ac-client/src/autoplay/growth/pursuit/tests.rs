@@ -2920,8 +2920,9 @@ fn at_the_nth_mire_witch_ground(now: std::time::Instant, nth: usize) -> (Client,
 fn a_mire_witch_shore_is_looked_over_then_camped_and_cleared() {
     // The Mosswart Mire-Witch's camp is 0.49% of a shore generator's rolls, but a shore cleared
     // rolls it about three times an hour: looked over, then waited at, everything on it fought.
+    // Her second ground on land (0x4992): a wait of 1029 s against 1159 s to the next ground.
     let now = std::time::Instant::now();
-    let (mut c, here) = at_a_mire_witch_ground(now);
+    let (mut c, here) = at_the_nth_mire_witch_ground(now, 1);
     assert!(!c.is_rotating_hunt());
     assert_eq!(c.grow_pursuit(now), Some(true), "looked over");
     assert_eq!(c.autoplay.growth.looking, Some((here, now)));
@@ -3648,8 +3649,9 @@ fn a_ground_set_off_for_past_the_soonest_few_has_its_creatures_sought() {
 fn a_ground_waited_at_in_vain_is_not_waited_at_again() {
     // A shore with no spawn spot known was waited at, nothing came, and the same figures chose
     // the same wait again for ever: a wait that ends empty counts camping there as never coming.
+    // Her second ground on land (0x4992), where waiting is cheaper than the next ground.
     let now = std::time::Instant::now();
-    let (mut c, here) = at_a_mire_witch_ground(now);
+    let (mut c, here) = at_the_nth_mire_witch_ground(now, 1);
     assert_eq!(c.grow_pursuit(now), Some(true), "looked over");
     let later = now + std::time::Duration::from_secs(16);
     assert_eq!(c.grow_pursuit(later), Some(true), "waited at");
@@ -4018,7 +4020,14 @@ fn played_by_the_tusker_barracks_portal_the_chase_walks_on_till_in_reach() {
     let in_reach =
         |f: &crate::walk_trial::Frame| f.at.is_some_and(|at| at.distance(guard) <= radius * 0.8);
     let walked: Vec<_> = trace.iter().take_while(|f| !in_reach(f)).collect();
-    assert!(walked.len() >= 40, "in reach at once:\n{shown}");
+    // Walked a good way before in reach, at whatever pace: the 23 m two seconds once covered.
+    let gone =
+        |f: &&crate::walk_trial::Frame| f.at.map_or(0.0, |at| trace[0].at.unwrap().distance(at));
+    let far = walked.last().map_or(0.0, gone);
+    assert!(
+        far >= 23.0,
+        "in reach at once ({far:.1} m walked):\n{shown}"
+    );
     for f in &walked {
         let to_guard = f
             .goal

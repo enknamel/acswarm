@@ -418,7 +418,7 @@ pub struct Client {
     /// The projectiles being watched for it.
     pub dodge: dodge::State,
     /// Client-side multiplier on the run speed (see
-    /// [`player::run_rate`] for the game's own rate and the server's
+    /// [`player::RUN_RATE`] for the rate every character runs at and the server's
     /// tolerance). 1 is the game as it was.
     pub speed_boost: f32,
     /// Height of a full jump in metres, whatever the Jump skill says

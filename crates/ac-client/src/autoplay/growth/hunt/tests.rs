@@ -1375,7 +1375,8 @@ fn a_boss_absent_from_its_room_is_looked_for_in_its_others_under_blows() {
         c.autoplay.attacked_by("Burun Ruuk Adherent", now);
         c.tick_autoplay(now);
         c.tick_player(crate::player::Input::default(), dt, now);
-        if c.autoplay.step == Some("fight") {
+        // Fought only once round its rooms, the rule's own word (is_going_round): before, never.
+        if c.autoplay.step == Some("fight") && c.is_going_round(0x6246, now) {
             fought += 1;
         }
         nearest = nearest.min(others(c.my_position().unwrap()));

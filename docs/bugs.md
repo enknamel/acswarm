@@ -40,6 +40,19 @@ priority; a live report starts from the telemetry (`tools/telemetry.py`, `--mark
   ground went from (23746.6 26317.9 157.9) to (23744.3 26326.2 172.3) in 0.4 s at 7B890029, then
   stood 85 s while every walk out was "Planner(Stranded)" and the journey replanned each second
   (scenarios 2026-11-09, c0557ba1). The body's collision lift, not the route.
+- **The body runs up terrain too steep to stand (hillside follow).** At the one pace (run rate
+  2.7) a follower's first leg to the foot of the hillside at 2A920008 runs straight over a 6 m
+  hump: bare terrain is followed at any slope (stride.rs, "Bare terrain: followed"; FloorZ 0.66417,
+  PhysicsGlobals.cs:50, is not applied to terrain), so the body climbs 2.8 m off the leg's floor,
+  is off the corridor, finds no way from the slope and flies, ending 2.7 m below the leader:
+  lost_leader. Fix: FloorZ from the terrain triangle stepped onto, the same in the graph and the
+  body, a 5 cm margin at creases; the F985 four-block-corner trial is the regression to beat.
+  Test: a_leader_on_a_hillside_too_steep_to_stand_is_followed_to_its_foot (ignored till then).
+- **A grow journey that never moves (exploring_does_not_pace).** At the one pace the Holtburg
+  Dungeon is walked round inside RESTART_EVERY; explore stands aside and grow sets off "going to
+  hunt White Rat (step 1 of 7)" from (98, -169.9, -24) in 0x01F6: a walk in the slot, the body
+  never moving, and explore stands aside while it travels. A stall at any pace. Test:
+  exploring_does_not_pace_between_two_rooms (ignored till then).
 
 
 ## 2. Plays badly

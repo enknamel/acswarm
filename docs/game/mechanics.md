@@ -974,9 +974,12 @@ with `--heritage`, `--gender`, `--template`,
   portal or a save at the edge -- Rawr II outside Arwic) was aimed 2 m
   behind itself and stepped back and forward for ever. The point has to
   be a stride ahead, otherwise the goal itself is the aim.
-* **Run and Jump come from the sheet.** The run speed is the run
-  animation's pace times the server's run rate for the Run skill (ACE
-  `MovementSystem.GetRunRate`: 1 at nothing, 2.4 at 200, 4.5 from 800);
+* **Jump comes from the sheet; Run is one rate for everyone.** The
+  game's run speed is the run animation's pace times the server's run
+  rate for the Run skill (ACE `MovementSystem.GetRunRate`: 1 at nothing,
+  2.4 at 200, 4.5 from 800); this client runs every character at 2.7,
+  the fastest of ours measured live, whatever its Run skill
+  (`ac_world::motion::RUN_RATE`);
   the jump height is `GetJumpHeight` with the Jump skill (id 22 -- not
   4, which is Dagger, as the client once had it). The server refuses a
   move only when it is both more than 50 m from the last it accepted and

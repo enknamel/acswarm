@@ -18,8 +18,8 @@ pub const WINDUP_LEAST: f32 = 0.2;
 pub const WINDUP_MOST: f32 = 3.1;
 /// Metres a ring reaches past its range: spawned 1.2 x (1 m caster + 0.5 m projectile) out, plus both radii (`WorldObject_Magic.cs:1576-1594`).
 pub const RING_MARGIN: f32 = 3.0;
-/// The slowest run, m/s: run rate 1 (`player::run_rate(0)`) times the 4 m/s run cycle.
-pub const RUN_LEAST: f32 = 4.0;
+/// The slowest run, m/s: the one every character runs at, at boost 1 (`ac_world::motion::RUN_SPEED`).
+pub const RUN_LEAST: f32 = ac_world::motion::RUN_SPEED;
 /// Seconds kept in hand before the ring could reach us: a tick or two, and the turn.
 pub const LEAVE_SLACK: f32 = 0.3;
 /// How long a cast of ours takes from its send to its answer, at most (guess: 1.5-2 s live).
