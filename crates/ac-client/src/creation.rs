@@ -66,6 +66,33 @@ pub const ALWAYS_TRAINED: [u32; 6] = [14, 15, 22, 24, 36, 40];
 /// tinkering skills are specialized by augmentation later instead.
 pub const NO_SPECIALIZE_COST: u32 = 999;
 
+/// A build of our own beside the game's templates: attributes in [`ATTRIBUTE_NAMES`] order, the
+/// skills trained and specialized. Sent as the Adventurer template, whose index picks only the
+/// title (ACE PlayerFactory.cs:135-138).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Preset {
+    pub name: &'static str,
+    pub attributes: [u32; 6],
+    pub trained: &'static [u32],
+    pub specialized: &'static [u32],
+}
+
+/// Our builds, offered ahead of the game's templates.
+pub const PRESETS: [Preset; 1] = [Preset {
+    name: "All-School Mage",
+    // Endurance, Focus and Self at 100 leave the other three at 10 (330 points).
+    attributes: [10, 100, 10, 10, 100, 100],
+    // Creature 8, Item 8, Life 12, War 16, Summoning 8: the 52 credits (SkillTable 0x0E000004).
+    trained: &[31, 32, 33, 34, 54],
+    specialized: &[],
+}];
+
+/// The preset by name, case-insensitive.
+pub fn preset(name: &str) -> Option<&'static Preset> {
+    let want = name.trim();
+    PRESETS.iter().find(|p| p.name.eq_ignore_ascii_case(want))
+}
+
 /// Heritage ids (ACE `HeritageGroup`).
 pub const HERITAGE_ALUVIAN: u32 = 1;
 pub const HERITAGE_OLTHOI: u32 = 12;
@@ -376,7 +403,9 @@ impl CharacterBuild {
         let mut build =
             CharacterBuild::new(assets, heritage_id, gender_id).map_err(|e| e.to_string())?;
         build.name = name.trim().to_string();
-        if let Some(t) = template {
+        if let Some(p) = template.and_then(preset) {
+            build.apply_preset(&rules, p);
+        } else if let Some(t) = template {
             let i = rules
                 .template_index(t)
                 .ok_or_else(|| format!("unknown template {t:?}; have {:?}", rules.templates))?;
@@ -413,6 +442,25 @@ impl CharacterBuild {
             self.skills.insert(s, SkillChoice::Trained);
         }
         for &s in &t.primary_skills {
+            self.skills.insert(s, SkillChoice::Specialized);
+        }
+    }
+
+    /// Set the attributes and skills from one of our [`PRESETS`], as [`Self::apply_template`]
+    /// does from the game's.
+    pub fn apply_preset(&mut self, rules: &Rules, p: &Preset) {
+        self.template = 0;
+        self.attributes = p.attributes;
+        self.skills.clear();
+        for r in &rules.skills {
+            if r.default != SkillChoice::Unusable {
+                self.skills.insert(r.skill, r.default);
+            }
+        }
+        for &s in p.trained {
+            self.skills.insert(s, SkillChoice::Trained);
+        }
+        for &s in p.specialized {
             self.skills.insert(s, SkillChoice::Specialized);
         }
     }
@@ -1428,6 +1476,54 @@ mod tests {
         let (build, rules) = strong.build(&assets).unwrap();
         assert_eq!(build.attributes[STRENGTH], ATTRIBUTE_MAX);
         assert!(build.validate(&rules).is_ok(), "{:?}", build.attributes);
+    }
+
+    #[test]
+    fn a_preset_sets_its_attributes_and_skills_over_the_defaults() {
+        let rules = aluvian();
+        let mut b = blank(&rules);
+        b.template = 1;
+        let p = preset(" all-school mage ").unwrap();
+        b.apply_preset(&rules, p);
+        assert_eq!(b.template, 0, "sent as the Adventurer");
+        assert_eq!(b.attributes, [10, 100, 10, 10, 100, 100]);
+        assert_eq!(b.skill(34), SkillChoice::Trained, "War Magic");
+        assert_eq!(b.skill(54), SkillChoice::Trained, "Summoning");
+        assert_eq!(b.skill(14), SkillChoice::Trained, "Arcane Lore stays");
+        assert_eq!(b.skill(6), SkillChoice::Untrained, "Melee Defense stays");
+        assert!(preset("Bow Hunter").is_none());
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn the_all_school_mage_spends_every_point_and_credit_for_each_heritage() {
+        let assets = ac_scene::Assets::open(ac_dat::test_data_dir()).unwrap();
+        for heritage in [
+            "Aluvian",
+            "Gharu'ndim",
+            "Sho",
+            "Viamontian",
+            "Umbraen",
+            "Empyrean",
+        ] {
+            let spec = CreateSpec {
+                name: "Squad Mage".into(),
+                heritage: Some(heritage.into()),
+                template: Some("All-School Mage".into()),
+                ..Default::default()
+            };
+            let (build, rules) = spec.build(&assets).unwrap();
+            assert!(build.validate(&rules).is_ok(), "{heritage}");
+            assert_eq!(build.attribute_points_left(&rules), 0, "{heritage}");
+            assert_eq!(build.credits_left(&rules), 0, "{heritage}");
+            for school in [31, 32, 33, 34, 54] {
+                assert_eq!(
+                    build.skill(school),
+                    SkillChoice::Trained,
+                    "{heritage} {school}"
+                );
+            }
+        }
     }
 
     #[test]

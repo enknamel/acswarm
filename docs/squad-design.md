@@ -7,7 +7,8 @@ into one allegiance chain under him.
 
 ## 1. What the user decided
 
-1. **The squad is a template**, configurable: 8 war mages by default, "like Blargerton".
+1. **The squad is a template**, configurable: 8 All-School Mages by default (Endurance, Focus and
+   Self 100; Creature, Item, Life and War Magic and Summoning trained: all 52 credits).
 2. **The switch at 50 is by hand.** Blargerton's role goes from escort to leader.
 3. **Blargerton does all the killing.** That includes bosses, such as the Escaped Thief for the
    Sword of Bellenesse. The squad fights nothing.

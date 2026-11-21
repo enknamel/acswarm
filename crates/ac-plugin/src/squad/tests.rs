@@ -3,11 +3,15 @@ use super::*;
 const HOST: &str = "play.example:9000";
 
 #[test]
-fn a_squad_is_eight_war_mages_unless_the_template_says_otherwise() {
+fn a_squad_is_eight_all_school_mages_unless_the_template_says_otherwise() {
     let t = Template::default();
     assert_eq!(t.count, 8);
     let spec = t.create("Blargerton Squad A");
-    assert_eq!(spec.template.as_deref(), Some("War Mage"));
+    assert_eq!(spec.template.as_deref(), Some("All-School Mage"));
+    assert!(
+        ac_client::creation::preset(&t.template).is_some(),
+        "one of our builds"
+    );
     assert!(ac_client::creation::valid_name(&spec.name));
     let t: Template = serde_json::from_str(r#"{"count": 3, "template": "Life Caster"}"#).unwrap();
     assert_eq!(

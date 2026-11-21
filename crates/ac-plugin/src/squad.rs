@@ -33,7 +33,7 @@ impl Default for Template {
     fn default() -> Self {
         Template {
             count: MAX_MEMBERS,
-            template: "War Mage".into(),
+            template: "All-School Mage".into(),
             heritage: "Aluvian".into(),
             sex: "m".into(),
             town: "Holtburg".into(),

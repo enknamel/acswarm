@@ -106,7 +106,8 @@ pub(crate) const HERITAGES: [&str; 11] = [
     "Gearknight",
 ];
 pub(crate) const SEXES: [(&str, &str); 2] = [("m", "male"), ("f", "female")];
-pub(crate) const TEMPLATES: [&str; 7] = [
+/// The game's templates, then ours (`ac_client::creation::PRESETS`), kept last so saved indices hold.
+pub(crate) const TEMPLATES: [&str; 8] = [
     "Adventurer",
     "Bow Hunter",
     "Swashbuckler",
@@ -114,6 +115,7 @@ pub(crate) const TEMPLATES: [&str; 7] = [
     "War Mage",
     "Wayfarer",
     "Soldier",
+    "All-School Mage",
 ];
 pub(crate) const TOWNS: [&str; 4] = ["Holtburg", "Shoushi", "Yaraq", "Sanamar"];
 
