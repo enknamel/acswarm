@@ -671,7 +671,7 @@ fn a_squad_holds_where_it_is_while_its_escort_clears_ahead() {
 }
 
 #[test]
-#[ignore = "fails at the one pace: docs/bugs.md, the body runs up terrain too steep to stand"]
+#[ignore = "needs AC_DATA_DIR"]
 fn a_leader_on_a_hillside_too_steep_to_stand_is_followed_to_its_foot() {
     // The hillside at 2A920008, on the road to Lord Marsan's Log Book, is too steep to stand
     // (rise 1.67): a leader slid 5 m up it is followed to its foot, within 4 m.

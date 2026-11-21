@@ -271,14 +271,15 @@ fn a_refusal_stands_while_another_goal_holds_the_slot() {
         assert_eq!(c.going.as_ref().map(|g| g.owner), Some(fight));
         assert_eq!(*plans.get_or_insert(c.pathfinder.plans), c.pathfinder.plans);
     }
-    // One owner asking for both, as the quartermaster's hand-out round does: planned once each.
+    // One owner asking for both, as the quartermaster's hand-out round does: the ledge planned
+    // once, the floor's walk the fight's, taken over as planned, not planned again.
     let qm = Owner::Step("quartermaster");
     for tick in 6..12 {
         c.autoplay.tick = tick;
         assert!(matches!(c.go(qm, up, now), Did::Blocked(_)));
         assert_eq!(c.go(qm, floor, now), Did::Acting, "tick {tick}");
     }
-    assert_eq!(c.pathfinder.plans, plans.unwrap_or(0) + 2);
+    assert_eq!(c.pathfinder.plans, plans.unwrap_or(0) + 1);
 }
 
 #[test]
@@ -544,5 +545,32 @@ fn a_flown_walk_lands_though_its_goal_is_in_reach_from_the_air() {
         !c.is_aloft() && (at.z - corpse.z).abs() < 0.1,
         "hung at {:?} over the corpse",
         at - o
+    );
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_walk_asked_again_by_another_row_is_taken_over_not_planned_again() {
+    // Catch up handed the walk to the leader to follow at 10 m, on the hillside 2A920008's slope:
+    // planned again from there, no node stood under the body (Stranded), and the follower flew.
+    let (mut c, _) = under_the_ledge();
+    let now = Instant::now();
+    let me = c.my_position().expect("standing");
+    let place = c
+        .standable_near(me, 8.0)
+        .expect("built offline")
+        .into_iter()
+        .find(|p| p.at.distance(me) > 3.0)
+        .expect("floor round the start");
+    let goal = Goal::At { place, within: 1.0 };
+    let (catch_up, follow) = (Owner::Step("catch up"), Owner::Step("follow"));
+    assert_eq!(c.go(catch_up, goal, now), Did::Acting);
+    let plans = c.pathfinder.plans;
+    assert_eq!(c.go(follow, goal, now), Did::Acting);
+    assert_eq!(c.pathfinder.plans, plans, "planned again");
+    assert_eq!(c.going.as_ref().map(|g| g.owner), Some(follow));
+    assert!(
+        matches!(c.go(catch_up, goal, now), Did::Waiting(_)),
+        "the walk's first row is not told it was taken"
     );
 }

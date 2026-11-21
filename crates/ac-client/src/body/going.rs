@@ -162,9 +162,22 @@ impl Client {
             return Did::blocked(why);
         }
         let tick = self.autoplay.tick;
-        if let Some(g) = self.going.as_mut().filter(|g| {
-            g.owner == owner && g.journey == journey && g.goal.is_same(goal) && g.refused.is_none()
-        }) {
+        if let Some(g) = self
+            .going
+            .as_mut()
+            .filter(|g| g.journey == journey && g.goal.is_same(goal) && g.refused.is_none())
+        {
+            // Another row asking the same walk takes it as planned (docs/movement-plan.md, the
+            // slot): planned again from mid-leg, a hillside the graph has no node on was Stranded.
+            if g.owner != owner {
+                tracing::info!(
+                    "walk: {} takes the walk from {}, as planned",
+                    owner.label(),
+                    g.owner.label()
+                );
+                self.taken = Some((g.owner, owner));
+                g.owner = owner;
+            }
             g.goal = goal;
             g.asked = tick;
             return self.answer_going(me.at, place, now);
