@@ -20,7 +20,7 @@ const ANSWER_LOST: Duration = Duration::from_secs(20);
 /// ACE's `AttunedItem` (0x0426): an attuned item to a player (Player_Inventory.cs:3280-3283).
 const ATTUNED_ITEM: u32 = 0x0426;
 /// ACE's `TradeAiRefuseEmote` (0x04CD): an NPC's Refuse emote (Player_Inventory.cs:3465).
-const REFUSE_EMOTE: u32 = 0x04CD;
+pub(crate) const REFUSE_EMOTE: u32 = 0x04CD;
 /// ACE's `ActionCancelled` (0x0036): its walk to the receiver cut short, not a refusal
 /// (Player_Inventory.cs:3249-3259).
 const ACTION_CANCELLED: u32 = 0x0036;

@@ -427,7 +427,9 @@ impl Client {
         // server's quest log has had its say: from the board before it, a stipend on cooldown was
         // set off for at every login (a_quest_call_waits_for_the_servers_quest_log).
         // A squad member calls only once its escort stands at the giver with it (section 10).
+        // A giver refused lately is not called on again, whatever the pursuit's step still says.
         let call = self.pursuit_call().filter(|_| self.may_call_on_giver());
+        let call = call.filter(|(row, at)| !self.is_giver_refused(row, at, now));
         if let Some((row, at)) = call.filter(|_| self.quests_synced(now)) {
             if self.start_quest_call(row, at, now) {
                 return true;

@@ -357,6 +357,8 @@ impl Client {
         self.autoplay.growth.givers_refused.mark(key, now);
         self.autoplay.growth.givers_means.remove(&key);
         self.autoplay.note(format!("{why} for {}", row.title), now);
+        // A pursued quest's step on this giver is worked out again at once.
+        self.quest_board_at = None;
     }
 
     /// The run that just set off for its counter takes the ready hand-ins that pay, every call
@@ -733,6 +735,10 @@ impl Client {
             } else if now.duration_since(at) < GIVE_PAUSE {
                 self.autoplay.growth.run = Some(run);
                 return Turn::Waited;
+            } else if self.is_examined(wcid, at) {
+                // Its Refuse emote looked it over and kept none: given again, the same emote runs
+                // on the same quest state (Cara the Apprentice, short of five mana fields).
+                stalls = GIVE_STALLS;
             } else {
                 stalls += 1;
             }
@@ -787,6 +793,20 @@ impl Client {
         };
         self.autoplay.growth.run = Some(run);
         Turn::Acted
+    }
+}
+
+impl Client {
+    /// Whether a carried `wcid` was answered since `at` by the giver's Refuse emote, which takes
+    /// it, if at all, by its own TakeItems (Player_Inventory.cs:3459-3466).
+    fn is_examined(&self, wcid: u32, at: Instant) -> bool {
+        let examined = |guid: &u32| {
+            self.move_refused
+                .get(guid)
+                .is_some_and(|(e, t)| *e == crate::giving::REFUSE_EMOTE && *t >= at)
+        };
+        let mut held = self.world.inventory().filter(|o| o.weenie_class_id == wcid);
+        held.any(|o| examined(&o.guid))
     }
 }
 

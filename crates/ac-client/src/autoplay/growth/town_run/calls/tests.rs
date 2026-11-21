@@ -152,6 +152,23 @@ fn a_give_turned_away_mid_emote_is_given_again_once_it_is_over() {
 }
 
 #[test]
+fn a_give_its_refuse_emote_looked_over_and_kept_none_is_not_given_again() {
+    // Cara the Apprentice examines a mana stone short of five fields (TradeAiRefuseEmote) and
+    // hands it back: given three times a run, then the same again on the next run.
+    let t0 = Instant::now();
+    let (mut c, row) = at_a_collector(1, t0);
+    let cfg = c.autoplay.config.growth.clone();
+    assert_eq!(c.grow_run_step(t0, &cfg), Turn::Acted, "the first give");
+    let gives = c.session.actions_sent();
+    c.move_refused
+        .insert(0x8000_0100, (crate::giving::REFUSE_EMOTE, Instant::now()));
+    let now = t0 + std::time::Duration::from_secs(4);
+    assert_eq!(c.grow_run_step(now, &cfg), Turn::Over, "the call goes on");
+    assert_eq!(c.session.actions_sent(), gives, "given again");
+    assert!(c.is_giver_refused(row, &row.places[0], now), "not left out");
+}
+
+#[test]
 fn a_collector_is_handed_every_tail_one_at_a_time_and_the_run_ends_when_none_is_left() {
     let now = Instant::now();
     let (mut c, _) = at_a_collector(2, now);
@@ -541,6 +558,20 @@ fn a_pursued_jaw_carried_starts_a_call_on_its_giver_at_once() {
         run.phase
     );
     assert_eq!(run.reason, "for Engorged Eater Jaw");
+}
+
+#[test]
+fn a_pursued_hand_in_its_giver_just_refused_is_not_called_on_again() {
+    // Cara the Apprentice would not take the stone: the run ended, and the pursuit's step, not
+    // yet worked out again, set the same call off at once and she was handed it three times more.
+    let (mut c, row) = beside_clemenza_with_the_jaw();
+    let now = Instant::now();
+    let at = c.pursuit_call().expect("a call on Clemenza").1;
+    let key = (row.giver_wcid, at.cell);
+    c.autoplay.growth.givers_refused.mark(key, now);
+    c.autoplay.running = Some("town run");
+    c.autoplay_town_run(now);
+    assert!(c.autoplay.growth.run.is_none(), "called on again");
 }
 
 #[test]
