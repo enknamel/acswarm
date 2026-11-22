@@ -149,8 +149,14 @@ pub struct Mate {
 pub struct Live {
     /// Its course, read for a leader only: the route its followers walk.
     pub course: Option<LiveCourse>,
-    /// Its journey's step under way, when that is a portal: the one its followers take after it.
-    pub portal: Option<ac_world::trip::Step>,
+    /// Its journey's step under way when its followers can take it after it: a portal, a recall
+    /// or a gem (each then its own that lands alike, `Client::own_hop`).
+    pub hop: Option<ac_world::trip::Step>,
+    /// Walking its leader's route, it is taking his hop after him (`LeadTrack::hopping`).
+    pub hopping: bool,
+    /// Read for a follower only: its recalls and gems, what its leader's journey may use.
+    pub recalls: Vec<ac_world::trip::Recall>,
+    pub gems: Vec<ac_world::trip::Gem>,
     /// When the server last carried it off (PlayerTeleport): a portal gone through.
     pub teleported_at: Option<std::time::Instant>,
     /// Walking its leader's route, how far behind him along it (metres; a portal counts nothing).
@@ -428,6 +434,10 @@ impl Client {
 
     /// What this character is doing this tick for a mate's view of it ([`Mate::see_live`]).
     pub fn live(&self, course: bool) -> Live {
+        let (recalls, gems) = match course {
+            true => Default::default(),
+            false => (self.castable_recalls(), self.carried_gems()),
+        };
         let course = (self.steering.route.as_ref())
             .filter(|_| course)
             .map(|c| LiveCourse {
@@ -436,13 +446,22 @@ impl Client {
                 waypoints: c.waypoints.clone(),
                 next: c.next,
             });
-        let portal =
-            (self.travel_step()).filter(|s| matches!(s, ac_world::trip::Step::Portal { .. }));
+        use ac_world::trip::Step;
+        let hop = (self.travel_step()).filter(|s| {
+            matches!(
+                s,
+                Step::Portal { .. } | Step::Recall { .. } | Step::Gem { .. }
+            )
+        });
+        let track = self.autoplay.lead_track.as_ref();
         Live {
             course,
-            portal: portal.cloned(),
+            hop: hop.cloned(),
+            hopping: track.is_some_and(|t| t.hopping),
+            recalls,
+            gems,
             teleported_at: self.teleported_at,
-            behind: self.autoplay.lead_track.as_ref().and_then(|t| t.gap),
+            behind: track.and_then(|t| t.gap),
         }
     }
 

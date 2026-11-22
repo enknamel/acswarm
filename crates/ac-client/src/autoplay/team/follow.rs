@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use ac_nav::routing::Waypoint;
 use ac_scene::nav::EdgeKind;
-use ac_world::trip::Step;
+use ac_world::trip::{Gem, Recall, Step};
 use ac_world::Place;
 
 use super::view::{Live, Mate};
@@ -21,6 +21,15 @@ const FOLLOW_BREAK: f32 = 10.0;
 /// A leader this far from the journey's goal has moved on (metres): the journey is planned again.
 const FOLLOW_TRIP_MOVED: f32 = 30.0;
 
+/// Metres apart two landings may be and count as one: two attunements at a lifestone each stand
+/// within its use radius (12 m, `recalls::NEXT_TO`) of it.
+const SAME_LANDING: f32 = 24.0;
+
+/// Whether hops landing at `a` and `b` land alike: one landblock, [`SAME_LANDING`] apart at most.
+fn lands_alike(a: Place, b: Place) -> bool {
+    a.cell >> 16 == b.cell >> 16 && a.at.distance(b.at) <= SAME_LANDING
+}
+
 /// How far from its leader a follower keeping `keep` metres may stray
 /// before following comes before everything else.
 pub fn follow_break(keep: f32) -> f32 {
@@ -28,19 +37,19 @@ pub fn follow_break(keep: f32) -> f32 {
 }
 
 /// A leader's route as his follower walks it (docs/movement-plan.md, a follower walks its leader's
-/// route): his courses joined where he left each, cut at the portals he took.
+/// route): his courses joined where he left each, cut at the hops (portals, recalls, gems) he took.
 #[derive(Debug)]
 pub(crate) struct LeadTrack {
     /// Whose route it is.
     guid: u32,
-    /// Its stretches, the first the one walked; each but the last ends at a portal he took.
+    /// Its stretches, the first the one walked; each but the last ends at a hop he took.
     stretches: VecDeque<Stretch>,
     /// His course last seen: when planned, where its waypoints begin in the last stretch, and
     /// the one he walked at.
     his: Option<(Instant, usize, usize)>,
-    /// Where he stood last tick, the portal step he was on, and his last teleport.
+    /// Where he stood last tick, the hop he was on, and his last teleport.
     last_at: Place,
-    portal: Option<Step>,
+    hop: Option<Step>,
     teleported_at: Option<Instant>,
     /// Bumped when the stretches change: the walk along the first is taken up afresh.
     version: u64,
@@ -50,18 +59,21 @@ pub(crate) struct LeadTrack {
     mine: usize,
     /// The follower's own last teleport when it took up the first stretch: a new one is its portal.
     my_teleport: Option<Instant>,
-    /// The first stretch's portal set off for, its journey under way.
-    hopping: bool,
+    /// The first stretch's hop set off for, its journey under way.
+    pub(crate) hopping: bool,
+    /// Its own recall or gem set off with his, beside him: it lands before he does, and his
+    /// stretch to there is dropped once he lands too.
+    ahead: bool,
     /// How far behind him along his route the follower is this tick ([`LeadTrack::behind`]);
     /// `None` while it is not on his route.
     pub(crate) gap: Option<f32>,
 }
 
-/// One stretch of a leader's route, and the portal he took at its end.
+/// One stretch of a leader's route, and the hop he took at its end.
 #[derive(Debug)]
 struct Stretch {
     points: Vec<Waypoint>,
-    portal: Option<Step>,
+    hop: Option<Step>,
 }
 
 /// A route point at `at`, walked into by `kind`.
@@ -84,17 +96,18 @@ impl LeadTrack {
             guid: leader.guid,
             stretches: VecDeque::from([Stretch {
                 points: Vec::new(),
-                portal: None,
+                hop: None,
             }]),
             his: None,
             last_at: here,
-            portal: None,
+            hop: None,
             teleported_at: live.teleported_at,
             version: 1,
             walked: None,
             mine: 0,
             my_teleport: None,
             hopping: false,
+            ahead: false,
             gap: None,
         }
     }
@@ -108,21 +121,26 @@ impl LeadTrack {
         };
         if live.teleported_at != self.teleported_at {
             self.teleported_at = live.teleported_at;
-            if let Some(step) = self.portal.take() {
-                // Through his portal: the stretch ends where he last stood, then in its mouth,
-                // which carries off whoever walks into it (`Portal.cs:103`).
+            if let Some(step) = self.hop.take() {
+                // Through his hop: the stretch ends where he last stood, then for a portal in its
+                // mouth, which carries off whoever walks into it (`Portal.cs:103`).
                 let last_at = self.last_at;
                 self.cut(last_at);
                 if let Some(last) = self.stretches.back_mut() {
                     if let Step::Portal { mouth, .. } = &step {
                         last.points.push(point(*mouth, EdgeKind::Walk));
                     }
-                    last.portal = Some(step);
+                    last.hop = Some(step);
                 }
                 self.stretches.push_back(Stretch {
                     points: vec![point(here, EdgeKind::Walk)],
-                    portal: None,
+                    hop: None,
                 });
+                if std::mem::take(&mut self.ahead) {
+                    // Already through on its own beside him: his way on starts where he lands.
+                    self.stretches.pop_front();
+                    (self.walked, self.mine) = (None, 0);
+                }
                 self.his = None;
                 self.version += 1;
             }
@@ -160,7 +178,9 @@ impl LeadTrack {
             }
         }
         self.last_at = here;
-        self.portal = live.portal.clone();
+        self.hop = live.hop.clone();
+        // His recall or gem put down unlanded: the one it took with him leads nowhere of his.
+        self.ahead &= self.hop.is_some();
     }
 
     /// End the last stretch where he walked to, at `at`: his course's waypoints still ahead of him
@@ -316,6 +336,8 @@ impl Client {
         }
         let track = (self.autoplay.lead_track.as_ref()).filter(|t| t.guid == leader.guid);
         let flat = match (&leader.live, track) {
+            // Landed before him by its own recall: where he lands is where it waits.
+            (Some(_), Some(t)) if t.ahead => 0.0,
             (Some(_), Some(t)) => t.behind(me, leader.world),
             _ => flat,
         };
@@ -450,7 +472,7 @@ impl Client {
         on
     }
 
-    /// The walk along `track`'s first stretch, or the portal at its end; false standing beside him.
+    /// The walk along `track`'s first stretch, or the hop at its end; false standing beside him.
     fn walk_track(
         &mut self,
         track: &mut LeadTrack,
@@ -466,25 +488,33 @@ impl Client {
             self.keep_journey();
             return true;
         }
+        if track.ahead {
+            // Through on its own beside him, before him: where it landed it waits for him.
+            self.stop_going(Some(owner), "landed ahead of him");
+            track.gap = Some(0.0);
+            return true;
+        }
+        // His recall or gem begun beside him: its own, begun with his, lands with him.
+        let cast = (track.hop.as_ref()).filter(|s| !matches!(s, Step::Portal { .. }));
+        let beside = track.behind(me, leader.world) <= follow_break(keep);
+        if let Some(own) = cast.filter(|_| beside && track.stretches.len() == 1) {
+            if let Some(own) = self.own_hop(own) {
+                self.take_hop(owner, own);
+                (track.hopping, track.ahead) = (true, true);
+                return true;
+            }
+        }
         let Some(first) = track.stretches.front() else {
             return false;
         };
         let end = first.points.last().map(|w| w.place);
-        if let (Some(step), Some(end)) = (first.portal.clone(), end) {
+        if let (Some(step), Some(end)) = (first.hop.as_ref(), end) {
             if reached(me, end.at, ac_nav::steering::ARRIVE) {
-                // At the mouth he went in by: his portal step, taken as he took it.
-                let exit = step.end();
-                let trip = ac_world::trip::Trip {
-                    steps: vec![step],
-                    seconds: 0.0,
+                // Where he went: his portal, taken as he took it, or its own recall or gem.
+                let Some(own) = self.own_hop(step) else {
+                    return false;
                 };
-                let goal = crate::Goal::At {
-                    place: exit,
-                    within: crate::travel::ARRIVE,
-                };
-                self.stop_going(Some(owner), "his portal");
-                self.start_trip(owner, trip, goal);
-                self.autoplay.follow_trip = Some(exit.at.truncate());
+                self.take_hop(owner, own);
                 track.hopping = true;
                 return true;
             }
@@ -513,6 +543,73 @@ impl Client {
         true
     }
 
+    /// Set off for `owner` on `step`, its own hop after its leader's.
+    fn take_hop(&mut self, owner: Owner, step: Step) {
+        let exit = step.end();
+        let trip = ac_world::trip::Trip {
+            steps: vec![step],
+            seconds: 0.0,
+        };
+        let goal = crate::Goal::At {
+            place: exit,
+            within: crate::travel::ARRIVE,
+        };
+        self.stop_going(Some(owner), "his hop");
+        self.start_trip(owner, trip, goal);
+        self.autoplay.follow_trip = Some(exit.at.truncate());
+    }
+
+    /// Its own way to take `his` hop after its leader: his portal as it is, else a recall or gem
+    /// of its own landing where his does; `None` with none.
+    pub(crate) fn own_hop(&self, his: &Step) -> Option<Step> {
+        let exit = his.end();
+        match his {
+            Step::Recall { .. } => (self.castable_recalls().into_iter())
+                .find(|r| lands_alike(r.exit, exit))
+                .map(|r| Step::Recall {
+                    spell: r.spell,
+                    name: r.name,
+                    exit: r.exit,
+                }),
+            Step::Gem { .. } => (self.carried_gems().into_iter())
+                .find(|g| lands_alike(g.exit, exit))
+                .map(|g| Step::Gem {
+                    guid: g.guid,
+                    name: g.name,
+                    exit: g.exit,
+                    summons: g.summons,
+                }),
+            _ => Some(his.clone()),
+        }
+    }
+
+    /// Of `recalls` and `gems`, those every mate following this character can take after it, one
+    /// of its own landing alike; one heard only on the board has none. All, with none following.
+    pub(crate) fn followable_hops(
+        &self,
+        recalls: Vec<Recall>,
+        gems: Vec<Gem>,
+    ) -> (Vec<Recall>, Vec<Gem>) {
+        let team = &self.autoplay.team;
+        if !team.leader || !self.autoplay.config.team.lead {
+            return (recalls, gems);
+        }
+        let followers: Vec<&Mate> = (team.mates.iter())
+            .filter(|m| m.guid != 0 && m.following)
+            .collect();
+        let can = |exit: Place| {
+            followers.iter().all(|m| {
+                m.live.as_ref().is_some_and(|l| {
+                    let mut own =
+                        (l.recalls.iter().map(|r| r.exit)).chain(l.gems.iter().map(|g| g.exit));
+                    own.any(|e| lands_alike(e, exit))
+                })
+            })
+        };
+        let recalls = recalls.into_iter().filter(|r| can(r.exit)).collect();
+        (recalls, gems.into_iter().filter(|g| can(g.exit)).collect())
+    }
+
     /// Take in what `leader`, played here, does this tick on the route it follows him by, and
     /// where on it the follower walks at, from the walk in the slot along it.
     fn see_lead(&mut self, leader: &Mate, live: &Live) {
@@ -525,6 +622,10 @@ impl Client {
         // Carried off by the portal at the first stretch's end (taken, or walked into): the next
         // stretch is walked from its exit.
         let through = track.my_teleport != self.teleported_at;
+        if track.hopping && !self.traveling() && !through {
+            // Its own hop came to nothing: nothing of its is ahead of him.
+            track.ahead = false;
+        }
         if through || (track.hopping && !self.traveling()) {
             if track.stretches.len() > 1 {
                 track.stretches.pop_front();

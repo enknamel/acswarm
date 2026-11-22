@@ -1012,3 +1012,123 @@ fn a_squad_walks_its_escorts_route_through_his_portal_at_the_one_pace() {
         "not all joined his route: {joined:?}"
     );
 }
+
+/// A recall step landing at `exit` in the Holtburg field (`local` there).
+fn recall_to(spell: u32, local: Vec3) -> Recall {
+    Recall {
+        spell,
+        name: format!("spell {spell}"),
+        exit: Place {
+            at: ac_world::landblock_origin(HOLTBURG) + local,
+            cell: HOLTBURG,
+        },
+    }
+}
+
+/// `c`'s lifestone (its sanctuary, where /lifestone lands) at `local` in the Holtburg field.
+fn attuned_at(c: &mut Client, local: Vec3) {
+    let p = ac_world::object::Position {
+        cell: HOLTBURG,
+        local,
+        rotation: glam::Quat::IDENTITY,
+    };
+    c.world
+        .stats
+        .set_recall_position(ac_world::recalls::position_type::SANCTUARY, p);
+}
+
+#[test]
+fn a_followed_leader_plans_only_the_recalls_its_followers_can_take_after_it() {
+    // Live, Blargerton cast Lifestone Sending 18 km to Holtburg on the way to the squad's job;
+    // none of them could, and each ran its own 5 minute way round after him.
+    let mut c = testkit::character_of_level(testkit::no_data(), 120);
+    testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 84.0, 94.0));
+    c.autoplay.config.team.enabled = true;
+    c.autoplay.config.team.lead = true;
+    let stone = Vec3::new(84.0, 7.0, 94.0);
+    let sending = recall_to(ac_world::recalls::spell::LIFESTONE_SENDING, stone);
+    let elsewhere = recall_to(2645, Vec3::new(20.0, 150.0, 94.0));
+    let mine = vec![sending.clone(), elsewhere.clone()];
+    let follower = |recalls: Option<Vec<Recall>>| Mate {
+        following: true,
+        live: recalls.map(|recalls| Live {
+            recalls,
+            ..Default::default()
+        }),
+        ..testkit::mate(0x5000_0003, "Squad A")
+    };
+    // Its own /lifestone lands at the same stone, a few metres off where his does.
+    let free = ac_world::recalls::spell::FREE_LIFESTONE;
+    let own = recall_to(free, stone + Vec3::new(3.0, 2.0, 0.0));
+    c.autoplay.team = testkit::view_of(vec![follower(Some(vec![own]))]);
+    c.autoplay.team.leader = true;
+    let (recalls, _) = c.followable_hops(mine.clone(), Vec::new());
+    assert_eq!(recalls, vec![sending], "only the stone they share");
+    // One heard only on the board, its ways unknown, follows him through none.
+    c.autoplay.team = testkit::view_of(vec![follower(None)]);
+    c.autoplay.team.leader = true;
+    let (recalls, _) = c.followable_hops(mine.clone(), Vec::new());
+    assert!(recalls.is_empty(), "{recalls:?}");
+    // Followed by nobody, all of his own.
+    c.autoplay.team = testkit::view_of(Vec::new());
+    c.autoplay.team.leader = true;
+    let (recalls, _) = c.followable_hops(mine.clone(), Vec::new());
+    assert_eq!(recalls, mine);
+}
+
+#[test]
+fn a_follower_beside_its_leader_casts_its_own_recall_with_his_and_waits_where_it_lands() {
+    let stone = Vec3::new(84.0, 7.0, 94.0);
+    let his = recall_to(ac_world::recalls::spell::LIFESTONE_SENDING, stone);
+    let hop = Step::Recall {
+        spell: his.spell,
+        name: his.name.clone(),
+        exit: his.exit,
+    };
+    let casting = |c: &mut Client| {
+        c.autoplay.team.mates[0].live = Some(Live {
+            hop: Some(hop.clone()),
+            ..Default::default()
+        });
+    };
+    // Attuned elsewhere, it has no recall landing with his: it casts nothing.
+    let mut c = following(3.0);
+    attuned_at(&mut c, Vec3::new(20.0, 150.0, 94.0));
+    casting(&mut c);
+    let now = ticks(&mut c, Instant::now(), 3);
+    assert!(c.travel_step().is_none(), "{:?}", c.travel_step());
+    // Attuned at his stone: its own /lifestone, begun as he casts.
+    let mut c = following(3.0);
+    attuned_at(&mut c, stone + Vec3::new(3.0, 2.0, 0.0));
+    casting(&mut c);
+    let now = ticks(&mut c, now, 3);
+    let step = c.travel_trip().map(|t| t.steps[0].clone());
+    let free = ac_world::recalls::spell::FREE_LIFESTONE;
+    assert!(
+        matches!(step, Some(Step::Recall { spell, .. }) if spell == free),
+        "{step:?}"
+    );
+    // Landed before him (his spell still in the air), it walks nowhere: not back to him.
+    c.cancel_travel();
+    testkit::stand(&mut c, HOLTBURG, stone + Vec3::new(3.0, 2.0, 0.0));
+    c.teleported_at = Some(now);
+    let now = ticks(&mut c, now, 5);
+    assert!(
+        c.going.is_none() && !c.traveling(),
+        "{:?}",
+        c.going.as_ref().map(|g| &g.goal)
+    );
+    // He lands: his way on starts there.
+    let at = c.my_position().unwrap() + Vec3::new(2.0, 0.0, 0.0);
+    let him = &mut c.autoplay.team.mates[0];
+    him.world = at;
+    him.live = Some(Live {
+        teleported_at: Some(now),
+        ..Default::default()
+    });
+    ticks(&mut c, now, 2);
+    let track = c.autoplay.lead_track.as_ref().expect("his route");
+    assert_eq!(track.stretches.len(), 1, "{:?}", track.stretches);
+    let first = track.stretches[0].points.first().map(|w| w.place.at);
+    assert!(first.is_some_and(|p| p.distance(at) < 1.0), "{first:?}");
+}

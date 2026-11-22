@@ -297,6 +297,15 @@ impl Client {
     }
 
     /// The squad on the board: the mates following this escort.
+    /// The squad members played here still carried after him by a recall or gem of their own.
+    fn squad_coming_through(&self) -> Vec<String> {
+        let live = |m: &&Mate| m.live.as_ref().filter(|l| l.hopping)?.hop.clone();
+        (self.squad().into_iter())
+            .filter(|m| live(m).is_some_and(|h| is_cast_hop(&h)))
+            .map(|m| m.name.clone())
+            .collect()
+    }
+
     fn squad(&self) -> Vec<&Mate> {
         let mut squad: Vec<&Mate> = (self.autoplay.team.mates.iter())
             .filter(|m| m.guid != 0 && m.following)
@@ -651,6 +660,18 @@ impl Client {
                 .say(Doing::Idle, crate::plan::waiting_line(&behind));
             return true;
         }
+        // Through a recall or gem of his, he stands while the squad's own, each its own length,
+        // still carry it after him (docs/movement-plan.md, a follower walks its leader's route).
+        let coming = self.squad_coming_through();
+        if !coming.is_empty() && !self.travel_step().is_some_and(is_cast_hop) {
+            if self.traveling() {
+                self.cancel_travel();
+            }
+            self.stop_going(None, "the squad is coming through");
+            let line = format!("waiting for {} to come through", coming.join(", "));
+            self.autoplay.say(Doing::Idle, line);
+            return true;
+        }
         let (goal, said) = match &job.stage {
             JobStage::Halt { cell, at, why } => (
                 ac_world::Place {
@@ -788,6 +809,12 @@ impl Client {
             .say(Doing::Buffing, format!("protecting {name}"));
         true
     }
+}
+
+/// Whether `step` is a recall or gem: a hop each follower takes on its own, not after him.
+fn is_cast_hop(step: &ac_world::trip::Step) -> bool {
+    use ac_world::trip::Step;
+    matches!(step, Step::Recall { .. } | Step::Gem { .. })
 }
 
 #[cfg(test)]

@@ -187,6 +187,11 @@ graph scope, and one meaning of "walkable".
   measured along the route, than that distance; standing, it waits there for him. The route is
   his, so the follower never asks the planner, never replans off the corridor, and never gives
   the walk up; he does.
+- A leader followed plans only hops his followers can take after him: portals, and of his recalls
+  and gems only those every follower has one of its own landing alike (within 24 m, one
+  landblock); a follower heard only on the board has none (`followable_hops`). A follower beside
+  him casts its own as he casts his (`/lifestone` to the same stone, say) and waits where it lands;
+  an escort through his first stands until each one's own is through.
 - A leader played by another process, or one past `follow_break`, is followed by position as
   before.
 

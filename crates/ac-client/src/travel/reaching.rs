@@ -199,6 +199,8 @@ impl Client {
         } else {
             Vec::new()
         };
+        // Followed, only the hops its followers can take after it (docs/movement-plan.md).
+        let (recalls, gems) = self.followable_hops(recalls, gems);
         let quests = self.travel.quests_done.clone();
         let to = self.planning_place(place);
         let ways = self.standing_ways();
