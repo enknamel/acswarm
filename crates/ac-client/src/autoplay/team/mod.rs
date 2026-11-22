@@ -3,6 +3,7 @@ pub(crate) mod escort;
 pub(crate) mod escorted;
 pub(crate) mod fellowship;
 pub(crate) mod follow;
+pub(crate) mod hover;
 pub(crate) mod orders;
 pub(crate) mod quartermaster;
 pub(crate) mod shuts;

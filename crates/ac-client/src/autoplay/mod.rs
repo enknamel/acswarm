@@ -344,6 +344,8 @@ pub struct Autoplay {
     pub(crate) job_taken_at: Option<Instant>,
     /// Following found no way to the leader: said on the board, so an escort comes back for it.
     pub(crate) lost_leader: bool,
+    /// The errand this squad member hovers above, out of reach, while its escort clears it.
+    pub(crate) hover: Option<crate::autoplay::team::escort::JobPlace>,
     /// Sworn to its patron by this process's fealty roster (`ac_plugin::fealty`): known at login,
     /// where ACE says an allegiance only at an oath or when asked (Player_Allegiance.cs:134).
     pub roster_sworn: bool,

@@ -351,3 +351,22 @@ the job went on.
 **Not handled yet:** a member that loses the way again as soon as it is fetched loops between
 Work and Fetch; Fetch's "no journey reaches the member" is the backstop (Halt).
 
+
+## 11. A dangerous errand: cleared first, the squad out of reach (the user's rule, 2026-11-21)
+
+Seen live: at A Note from Tamian Wilmot (`gottamiannote4award`, a floor pickup, 35,000,000 XP each)
+Warlocks and Champions of the Blood killed two members while Blargerton only dodged and healed.
+The user's rule: the squad flies out of the monsters' range but close by, Blargerton clears the
+spot, then the squad flies in and loots.
+
+- He clears a job's pickup or hand-in outdoors of every creature he would fight within 40 m of it
+  (`CLEAR_RADIUS`), whether or not it has attacked anyone. While one stands there he says the errand
+  he clears (`SquadWord::clearing`). There, as on every errand's landblock, rule 1 holds: his saved
+  hunting area and his own pursuit do not narrow his fight.
+- A member within 100 m of it (flat, `HOVER_NEAR`) flies straight up, then hovers 80 m above it
+  (`HOVER_ABOVE`). ACE notices a player within a creature's awareness, 18 m by default and 75 m at
+  most, measured in 3D (Monster_Awareness.cs:288, 377, 382). Hovering, it is not behind him
+  (`SquadWord::hovering`).
+- Once none stands there, each flies down to it, never dropped from the height, and is let go to its
+  errand. Should one come back, they go up again.
+- Not built yet: flying the job's road itself, out of reach.

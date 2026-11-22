@@ -298,6 +298,10 @@ impl Client {
         // A parked or halted escort's squad stands at its lifestone; one let go to its own errand
         // does it (docs/squad-design.md section 10).
         if leader.role == Role::Escort {
+            // Out of reach above the errand he clears, then down to it (docs/squad-design.md 11).
+            if self.hover_for_escort(&leader, now) {
+                return true;
+            }
             if self.squad_stand().is_some() {
                 return self.stand_for_escort(now);
             }

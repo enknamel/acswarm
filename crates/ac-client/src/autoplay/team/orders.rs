@@ -365,6 +365,9 @@ impl Client {
             return Vec::new();
         };
         let mut hands = self.hands_of_team(now, false);
+        // One hovering out of reach above the errand he clears waits there, not behind him.
+        let mates = &self.autoplay.team.mates;
+        hands.retain(|h| !mates.iter().any(|m| m.guid == h.guid && m.squad.hovering));
         // A row is as old as when it was heard: measured against where he stood then, a member
         // beside him is not a board round of the one run rate (15 m) behind.
         for h in &mut hands {

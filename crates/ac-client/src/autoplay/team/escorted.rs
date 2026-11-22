@@ -23,6 +23,7 @@ impl Client {
         if self.autoplay.config.team.role == Role::Escort {
             return SquadWord {
                 job: self.autoplay.job.clone(),
+                clearing: self.errand_to_clear(),
                 ..Default::default()
             };
         }
@@ -47,6 +48,8 @@ impl Client {
                 .collect(),
             lockpick: self.lockpick(),
             stuck: self.job_stuck(),
+            clearing: None,
+            hovering: self.autoplay.hover.is_some(),
         }
     }
 
@@ -136,7 +139,8 @@ impl Client {
         let Some(e) = self.errand().filter(|e| e.hunt.is_empty() && working) else {
             return false;
         };
-        reached(leader.world, e.at, crate::plan::ESCORT_BEHIND)
+        // Not while he clears it: the squad hovers out of reach (`hover_for_escort`).
+        leader.squad.clearing.is_none() && reached(leader.world, e.at, crate::plan::ESCORT_BEHIND)
     }
 
     /// Whether a giver may be called on: by anyone but a squad member, only once released at it.

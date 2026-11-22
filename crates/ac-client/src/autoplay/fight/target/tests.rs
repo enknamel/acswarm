@@ -731,7 +731,7 @@ fn an_escort_at_a_floor_pickup_kills_what_is_after_its_squad() {
     });
     let me = c.my_position().expect("on its feet");
     let cell = c.player.as_ref().unwrap().cell;
-    testkit::standing_by(&mut c, 0x8000_0001, "Drudge Skulker", 3.0);
+    let skulker = testkit::standing_by(&mut c, 0x8000_0001, "Drudge Skulker", 3.0).guid;
     let biter = testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 12.0).guid;
     let mut a = testkit::mate(0x5000_0002, "Squad A");
     a.following = true;
@@ -752,5 +752,6 @@ fn an_escort_at_a_floor_pickup_kills_what_is_after_its_squad() {
     });
     assert_eq!(c.pick_target(&cfg, now), Some(biter), "what hit Squad A");
     c.autoplay.team.mates[0].hit_by.clear();
-    assert_eq!(c.pick_target(&cfg, now), None, "nothing else at a pickup");
+    // Then what stands about it, the squad hovering out of reach till none does (`hover`).
+    assert_eq!(c.pick_target(&cfg, now), Some(skulker), "what stands about it");
 }

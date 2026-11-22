@@ -120,6 +120,10 @@ pub struct SquadWord {
     pub lockpick: u32,
     /// A member's pursuit of the job cannot go on, and why: the job halts for a human.
     pub stuck: Option<String>,
+    /// An escort's errand he clears of creatures: the squad hovers above it till it is none.
+    pub clearing: Option<JobPlace>,
+    /// A member hovers out of reach above the errand its escort clears: not behind him.
+    pub hovering: bool,
 }
 
 /// The timers of quest `id`'s rows.
