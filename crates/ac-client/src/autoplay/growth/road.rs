@@ -64,6 +64,7 @@ impl Client {
                     .map(|_| self.autoplay.resume_about_the_ground),
             )
             || self.followed_leader().is_some_and(|m| m.on_its_way)
+            || self.is_taking_squad_on()
     }
 
     // ---- journeys -------------------------------------------------

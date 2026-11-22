@@ -634,6 +634,12 @@ impl Client {
         }
     }
 
+    /// Whether he is taking the squad to the job's errand, short of its landblock (the source he
+    /// fights at): on his way whether or not a journey stands this tick, so loot does not flip it.
+    pub(crate) fn is_taking_squad_on(&self) -> bool {
+        self.job_errand().is_some() && !self.is_at_source()
+    }
+
     /// Whether he stands at the job's errand: on a hunt's source landblock, else at its place.
     fn is_at_errand(&self) -> bool {
         let Some(e) = self.job_errand() else {

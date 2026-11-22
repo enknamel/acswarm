@@ -678,3 +678,25 @@ fn a_squad_sworn_in_the_roster_lets_him_hunt_alone_and_gathers_for_a_job_due() {
     assert_eq!(job.quest, first);
     assert!(matches!(job.stage, JobStage::Gather { .. }), "{job:?}");
 }
+
+#[test]
+fn an_escort_taking_the_squad_on_is_on_its_way_with_or_without_a_journey() {
+    // The loot row reads `on_its_way`; read off the journey alone, a body beside the road and the
+    // escort row took turns every tick, each putting the other's walk down.
+    let mut c = working_with(&["A"], 3.0);
+    let me = c.my_position().unwrap();
+    c.autoplay.team.mates[0].squad.errand = Some(JobPlace {
+        cell: 0xA9B3_0001,
+        at: me + Vec3::new(0.0, -300.0, 0.0),
+        hunt: Vec::new(),
+        hand_in: false,
+    });
+    assert!(!c.traveling());
+    assert!(
+        c.on_its_way(),
+        "short of the errand with no journey, not on its way"
+    );
+    c.autoplay.team.mates[0].squad.errand.as_mut().unwrap().at = me;
+    c.autoplay.team.mates[0].squad.errand.as_mut().unwrap().cell = c.player.as_ref().unwrap().cell;
+    assert!(!c.on_its_way(), "at the errand, still on its way");
+}
