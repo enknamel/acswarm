@@ -753,5 +753,9 @@ fn an_escort_at_a_floor_pickup_kills_what_is_after_its_squad() {
     assert_eq!(c.pick_target(&cfg, now), Some(biter), "what hit Squad A");
     c.autoplay.team.mates[0].hit_by.clear();
     // Then what stands about it, the squad hovering out of reach till none does (`hover`).
-    assert_eq!(c.pick_target(&cfg, now), Some(skulker), "what stands about it");
+    assert_eq!(
+        c.pick_target(&cfg, now),
+        Some(skulker),
+        "what stands about it"
+    );
 }
