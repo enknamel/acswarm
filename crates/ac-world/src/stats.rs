@@ -23,7 +23,7 @@ fn read_position(r: &mut Reader) -> Result<Position, Truncated> {
     Ok(Position {
         cell,
         local,
-        rotation: glam::Quat::from_xyzw(x, y, z, w).normalize(),
+        rotation: Position::rotation_of(w, x, y, z),
     })
 }
 

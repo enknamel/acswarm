@@ -32,6 +32,17 @@ impl Position {
         }
     }
 
+    /// The server's `w x y z` as a unit rotation. A zero or NaN one normalises to NaN, which
+    /// blanks a camera built on it; ACE stores what a client sent (WorldObject_Properties.cs:799).
+    pub fn rotation_of(w: f32, x: f32, y: f32, z: f32) -> Quat {
+        let q = Quat::from_xyzw(x, y, z, w).normalize();
+        if q.is_finite() {
+            return q;
+        }
+        tracing::warn!("rotation w {w} x {x} y {y} z {z} is no rotation: taken as none");
+        Quat::IDENTITY
+    }
+
     /// `u32 cell, f32 x y z, f32 qw qx qy qz`.
     pub fn parse(r: &mut Reader) -> Result<Self> {
         let cell = r.u32()?;
@@ -43,7 +54,7 @@ impl Position {
         Ok(Position {
             cell,
             local,
-            rotation: Quat::from_xyzw(x, y, z, w).normalize(),
+            rotation: Position::rotation_of(w, x, y, z),
         })
     }
 
@@ -895,7 +906,7 @@ impl UpdatePosition {
             position: Position {
                 cell,
                 local,
-                rotation: Quat::from_xyzw(x, y, z, w).normalize(),
+                rotation: Position::rotation_of(w, x, y, z),
             },
             velocity,
             placement,
@@ -1301,5 +1312,20 @@ mod tests {
         let bytes = w.finish();
         let desc = WeenieDesc::parse(&mut Reader::new(&bytes)).unwrap();
         assert_eq!((desc.valid_locations, desc.coverage), (0x6400, 0xB00));
+    }
+
+    #[test]
+    fn a_position_update_with_every_rotation_part_zero_turns_nothing() {
+        // ACE leaves out each part that is zero (PositionPack.cs:75-82): flags 0x08..0x40 all set.
+        let mut w = Writer::new();
+        w.u32(0x5000_0001).u32(0x78).u32(0xA9B4_0019);
+        w.f32(84.0).f32(7.1).f32(94.0);
+        w.u16(1).u16(2).u16(3).u16(4);
+        let up = UpdatePosition::parse(&w.finish()).unwrap();
+        assert_eq!(up.position.rotation, Quat::IDENTITY);
+        let nan = Position::rotation_of(f32::NAN, 0.0, 0.0, 1.0);
+        assert_eq!(nan, Quat::IDENTITY);
+        let quarter = Position::rotation_of(0.5f32.sqrt(), 0.0, 0.0, 0.5f32.sqrt());
+        assert!(quarter.abs_diff_eq(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2), 1e-6));
     }
 }
