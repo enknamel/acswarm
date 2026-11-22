@@ -721,6 +721,14 @@ fn an_escort_at_a_floor_pickup_kills_what_is_after_its_squad() {
     let mut c = in_the_field();
     c.autoplay.config.team.enabled = true;
     c.autoplay.config.team.role = crate::autoplay::Role::Escort;
+    // His own hunting ground, the Matron Hive, saved in his settings: the job's rules decide.
+    c.autoplay.config.fight.area = Some(crate::hunt::HuntArea {
+        name: "matron".into(),
+        shape: crate::hunt::Shape::Dungeon {
+            landblock: 0x6146_0000,
+            rooms: Vec::new(),
+        },
+    });
     let me = c.my_position().expect("on its feet");
     let cell = c.player.as_ref().unwrap().cell;
     testkit::standing_by(&mut c, 0x8000_0001, "Drudge Skulker", 3.0);

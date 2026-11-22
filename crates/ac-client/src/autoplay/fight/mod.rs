@@ -106,7 +106,8 @@ impl Client {
     /// On a pursued ground being cleared nothing is: what holds a slot there is fought
     /// (a_cleared_ground_is_not_cleared_on_the_way_out).
     pub(crate) fn passing_by(&self, o: &ac_world::WorldObject, cfg: &Fight) -> bool {
-        if self.is_clearing_ground() {
+        // An escort on a job walks past by the job's rules (rule 1, `pick_target`), not a pursuit.
+        if self.is_clearing_ground() || self.escort_job().is_some() {
             return false;
         }
         // A pursued quest's errand is its creature, or for any other step nothing: the rest are

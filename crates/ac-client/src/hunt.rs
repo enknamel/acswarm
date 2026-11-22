@@ -184,7 +184,8 @@ impl Client {
     /// The hunting area the hunt keeps to now: none while a pursued quest or the academy's tasks are
     /// worked, whose creatures, grounds and givers lie where they lie (a_quests_dungeon_is_hunted_under_a_hunting_area_elsewhere, academy_golems_are_fought_under_an_area_elsewhere).
     pub(crate) fn hunting_area(&self) -> Option<&HuntArea> {
-        if self.is_pursuing() || self.autoplay.academy.active {
+        // An escort on a job fights by the job's rules (rule 1, `pick_target`), not his ground.
+        if self.is_pursuing() || self.autoplay.academy.active || self.escort_job().is_some() {
             return None;
         }
         self.autoplay.config.fight.area.as_ref()
