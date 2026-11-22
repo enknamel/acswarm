@@ -510,7 +510,9 @@ impl Client {
         }
         // A follower goes with its leader, not to a ground of its own (`grow_hunt`): a walk there
         // set meanwhile, as a town run's end sets one, is let go whatever the party's mode.
-        if self.is_led() {
+        // An escort on a job with the squad walks to no ground of its own: a tick the escort row
+        // gives the fight row at the source is not one to set off for its own pursuit.
+        if self.is_led() || self.escort_job().is_some() {
             self.autoplay.growth.drop_ground_walk();
             return false;
         }

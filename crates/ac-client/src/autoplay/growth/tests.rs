@@ -214,3 +214,40 @@ fn a_ground_no_journey_reaches_is_skipped_at_once() {
     assert_eq!(c.autoplay.growth.bound, None, "still bound for it");
     assert!(c.autoplay.growth.skip.since(&lb).is_some(), "not skipped");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_on_a_job_walks_to_no_ground_of_its_own() {
+    // A tick the escort row gives the fight row is no tick for his own pursuit's ground: the two
+    // rows would walk him back and forth.
+    use crate::autoplay::team::escort::{EscortJob, JobStage};
+    let mut c = standing_at(0xA9B4_0019, glam::Vec3::new(84.0, 7.1, 94.0));
+    c.world.stats.level = 120;
+    c.world.player_guid = Some(0x5000_0001);
+    c.autoplay.config.enabled = true;
+    c.autoplay.config.growth.town_runs = false;
+    c.autoplay.config.growth.hunt_grounds = true;
+    let me = c.my_position().expect("on its feet");
+    let at = Vec2::new(me.x + 250.0, me.y);
+    let lb = (((at.x / 192.0) as u32) << 8) | (at.y / 192.0) as u32;
+    assert!(
+        c.grow_travel(ac_world::Place::on_map(at), crate::travel::ARRIVE),
+        "no way to the ground"
+    );
+    c.autoplay.growth.bound = Some((lb, at, "Drudge".into()));
+    c.interrupt_travel("the escort row took the legs");
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = crate::autoplay::Role::Escort;
+    c.autoplay.job = Some(EscortJob {
+        quest: "gottamiannote4award".into(),
+        squad: vec!["A".into()],
+        stage: JobStage::Work,
+    });
+    c.autoplay_grow(Instant::now());
+    assert!(!c.traveling(), "he set off for his own ground");
+    assert_eq!(
+        c.autoplay.growth.bound, None,
+        "the walk to his own ground was kept"
+    );
+}
