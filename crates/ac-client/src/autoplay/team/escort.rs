@@ -360,9 +360,10 @@ impl Client {
         errand_of(&errands).cloned()
     }
 
-    /// Whether the escort stands at its job's hunt: the source's landblock, where it kills.
+    /// Whether the escort stands at its job's source: the errand's landblock (a hunt, a floor
+    /// pickup, a hand-in), where it kills what is after the squad (rule 1).
     pub(crate) fn is_at_source(&self) -> bool {
-        let Some(e) = self.job_errand().filter(|e| !e.hunt.is_empty()) else {
+        let Some(e) = self.job_errand() else {
             return false;
         };
         let here = self.player.as_ref().map(|p| p.landblock());

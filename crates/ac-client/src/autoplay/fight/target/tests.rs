@@ -711,3 +711,38 @@ fn an_escort_on_a_job_fights_only_at_its_source_and_a_members_attacker_first() {
     c.autoplay.job = None;
     assert_eq!(c.pick_target(&cfg, now), Some(near), "no job: the nearest");
 }
+
+#[test]
+fn an_escort_at_a_floor_pickup_kills_what_is_after_its_squad() {
+    // Live, at A Note from Tamian Wilmot (a floor pickup, nothing to hunt) Warlocks and Champions
+    // of the Blood killed two of the squad while he only dodged and healed: rule 1 holds there too.
+    let now = Instant::now();
+    let cfg = Fight::default();
+    let mut c = in_the_field();
+    c.autoplay.config.team.enabled = true;
+    c.autoplay.config.team.role = crate::autoplay::Role::Escort;
+    let me = c.my_position().expect("on its feet");
+    let cell = c.player.as_ref().unwrap().cell;
+    testkit::standing_by(&mut c, 0x8000_0001, "Drudge Skulker", 3.0);
+    let biter = testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 12.0).guid;
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = me + glam::vec3(14.0, 0.0, 0.0);
+    a.hit_by = vec!["Warlock of the Blood".into()];
+    a.squad.errand = Some(crate::autoplay::JobPlace {
+        cell,
+        at: me,
+        hunt: Vec::new(),
+        hand_in: false,
+    });
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.job = Some(crate::autoplay::EscortJob {
+        quest: "gottamiannote4award".into(),
+        squad: vec!["Squad A".into()],
+        stage: crate::autoplay::JobStage::Work,
+    });
+    assert_eq!(c.pick_target(&cfg, now), Some(biter), "what hit Squad A");
+    c.autoplay.team.mates[0].hit_by.clear();
+    assert_eq!(c.pick_target(&cfg, now), None, "nothing else at a pickup");
+}
