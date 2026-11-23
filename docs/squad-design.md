@@ -377,7 +377,7 @@ spot, then the squad flies in and loots.
   user's rule, 2026-11-22).
 - Not built yet: flying the job's road itself, out of reach.
 
-## 12. Stage tables under the intent tree (draft 2026-11-23, for the user's review)
+## 12. Stage tables under the intent tree (approved 2026-11-23)
 
 The escort job is a group (docs/intent-tree.md): it decides once for everyone and assigns each
 character its part. Each part is a stage: the STEPS rows allowed to act, by worth as now, and the
@@ -385,8 +385,9 @@ step taken when none does. That step is always the stage's own, never another in
 
 - **Every stage:** the reflexes (survive, dodge, leave trap, recover, academy, unlock, urgent
   buffs, vitals) and housekeeping run as now.
-- **NEW** marks a cell that differs from today. The rest write down today's behaviour under the
-  approved rules (sections 9-11), now as one table instead of guards in other rows.
+- **NEW** marks a cell that differs from today; the user approved every one on 2026-11-23 (a town
+  run between jobs when needed). The rest write down today's behaviour under the approved rules
+  (sections 9-11), now as one table instead of guards in other rows.
 
 ### 12.1 The group: what it decides, and what it assigns
 
