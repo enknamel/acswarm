@@ -544,6 +544,8 @@ pub struct Autoplay {
     /// world through `&Client` and so cannot ask
     /// [`Client::would_fight`] itself (see `crate::steps`).
     pub(crate) nearest_fight: Option<f32>,
+    /// Whether `pick_target` has a creature to pick, measured with `nearest_fight` (`escort_due`).
+    pub(crate) fight_to_pick: bool,
     /// When the last fellowship invitation went out, whoever it was to
     /// (see [`RECRUIT_FLOOR`]).
     last_recruit: Option<Instant>,

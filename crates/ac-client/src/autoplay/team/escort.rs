@@ -624,12 +624,14 @@ impl Client {
                 .all(|m| m.squad.sworn && m.world.distance(*at) <= ESCORT_PARKED),
             JobStage::Gather { .. } | JobStage::Fetch { .. } => true,
             // At the errand he stands by for the squad, his own hunting, town runs and grounds
-            // left; at the source a fight in sight or in hand is the fight row's (rule 1).
+            // left; at the source a fight in hand, or one the fight row will pick, is its (rule 1).
             JobStage::Work => {
-                let fight = self.attack_target.is_some()
-                    || self.autoplay.casting_at().is_some()
-                    || self.autoplay.nearest_fight.is_some();
-                !self.squad_behind(now).is_empty() || !(self.is_at_source() && fight)
+                let fight = || {
+                    self.attack_target.is_some()
+                        || self.autoplay.casting_at().is_some()
+                        || self.autoplay.fight_to_pick
+                };
+                !self.squad_behind(now).is_empty() || !(self.is_at_source() && fight())
             }
         }
     }

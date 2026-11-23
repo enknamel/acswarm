@@ -56,6 +56,14 @@ impl Client {
         // it itself (see [`Self::nearest_fight`]).
         let nearest = self.nearest_fight(now);
         self.autoplay.nearest_fight = nearest;
+        // What an escort at its source hands the tick to the fight row for: never a creature in
+        // sight that its pick refuses (an_escort_at_its_source_hands_no_tick_to_a_fight_it_will_not_pick).
+        self.autoplay.fight_to_pick =
+            nearest.is_some() && self.escort_job().is_some() && self.is_at_source() && {
+                let (cfg, underground) = (self.autoplay.config.fight.clone(), self.underground());
+                self.fight_choices(&cfg, underground, now)
+                    .is_some_and(|c| !c.candidates.is_empty())
+            };
         // Not in the world yet: nothing to say about the ground, and
         // nothing that should start a clock running on it.
         if self.my_position().is_none() {
@@ -254,7 +262,28 @@ impl Client {
     /// The nearest [`Self::would_fight`] allows in `cfg.radius`, a pursued quest's first, then one
     /// the attack reaches; a follower's is by its leader or hitting it, else none (`follow` gets it).
     pub(crate) fn pick_target(&mut self, cfg: &Fight, now: Instant) -> Option<u32> {
-        let underground = self.underground();
+        let Choices {
+            me,
+            candidates,
+            on_mates,
+            source,
+        } = {
+            let underground = self.underground();
+            self.fight_choices(cfg, underground, now)?
+        };
+        // What cannot be judged yet is asked about, not attacked.
+        self.ask_about_strangers(me, cfg);
+        // With nothing to choose between, the sight test cannot change
+        // the answer, and `ready_spells` walks the packs: it is not paid
+        // to rank one creature, or none.
+        if candidates.len() < 2 {
+            return candidates.first().map(|(g, _)| *g);
+        }
+        self.rank_choices(cfg, me, candidates, &on_mates, &source)
+    }
+
+    /// What `pick_target` chooses between, before ranking; None with nowhere to stand or none.
+    fn fight_choices(&self, cfg: &Fight, underground: bool, now: Instant) -> Option<Choices> {
         let me = self.my_position()?;
         // An escort on a job fights nothing on the road, healing instead (squad-design.md rule 1);
         // at its source only the sought creatures and what is after the party.
@@ -270,8 +299,6 @@ impl Client {
             .filter(|_| !self.autoplay.academy.active)
             .map(|m| m.world);
         let fight_radius = self.autoplay.config.team.fight_radius.max(1.0);
-        // What cannot be judged yet is asked about, not attacked.
-        self.ask_about_strangers(me, cfg);
         let candidates: Vec<(u32, glam::Vec3)> = self
             .world
             .objects
@@ -312,12 +339,23 @@ impl Client {
         } else {
             candidates
         };
-        // With nothing to choose between, the sight test cannot change
-        // the answer, and `ready_spells` walks the packs: it is not paid
-        // to rank one creature, or none.
-        if candidates.len() < 2 {
-            return candidates.first().map(|(g, _)| *g);
-        }
+        Some(Choices {
+            me,
+            candidates,
+            on_mates,
+            source,
+        })
+    }
+
+    /// Of two or more `candidates`, the one to fight: by `pick_target`'s order.
+    fn rank_choices(
+        &mut self,
+        cfg: &Fight,
+        me: glam::Vec3,
+        candidates: Vec<(u32, glam::Vec3)>,
+        on_mates: &[u32],
+        source: &[u32],
+    ) -> Option<u32> {
         // The nearest one we can actually hit: one behind a wall is
         // taken only when nothing is in sight, and then the fight rules
         // walk round to it. In sight of what is the attack being made:
@@ -379,6 +417,18 @@ impl Client {
         }
         out
     }
+}
+
+/// What the fight row chooses between this tick (`Client::fight_choices`).
+struct Choices {
+    /// Where the character stands.
+    me: glam::Vec3,
+    /// Each creature it may pick, and where it stands.
+    candidates: Vec<(u32, glam::Vec3)>,
+    /// Of those, the ones after one of an escort's squad.
+    on_mates: Vec<u32>,
+    /// The weenie classes an escort's job hunts at its source.
+    source: Vec<u32>,
 }
 
 #[cfg(test)]

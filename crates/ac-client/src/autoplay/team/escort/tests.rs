@@ -700,3 +700,31 @@ fn an_escort_taking_the_squad_on_is_on_its_way_with_or_without_a_journey() {
     c.autoplay.team.mates[0].squad.errand.as_mut().unwrap().cell = c.player.as_ref().unwrap().cell;
     assert!(!c.on_its_way(), "at the errand, still on its way");
 }
+
+#[test]
+fn an_escort_at_its_source_hands_no_tick_to_a_fight_it_will_not_pick() {
+    // Below the Tamian note a creature in sight but no job's made him stand aside for the fight
+    // row, which picked nothing: he stood at the landblock line, walking a step each way.
+    let now = Instant::now();
+    let mut c = working_with(&["Squad A"], 3.0);
+    let me = c.my_position().unwrap();
+    let cell = c.player.as_ref().unwrap().cell;
+    c.autoplay.team.mates[0].squad.errand = Some(JobPlace {
+        cell,
+        at: me + Vec3::new(0.0, 90.0, 0.0),
+        hunt: Vec::new(),
+        hand_in: false,
+    });
+    testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 25.0);
+    assert!(c.is_at_source());
+    c.a_fight_in_sight(now);
+    assert!(c.autoplay.nearest_fight.is_some(), "a fight in sight");
+    assert!(
+        c.escort_due(now),
+        "handed to a fight row that picks nothing"
+    );
+    // The job's own creature is the fight row's.
+    c.autoplay.team.mates[0].squad.errand.as_mut().unwrap().hunt = vec![8592];
+    c.a_fight_in_sight(now);
+    assert!(!c.escort_due(now), "the source's creature left to him");
+}
