@@ -196,6 +196,11 @@ pub(crate) fn worth_town_run(client: &Client, now: Instant) -> f32 {
     if !client.autoplay.config.growth.town_runs && !growth.run_by_hand() && !for_quest {
         return 0.0;
     }
+    // A squad member let go to its errand calls on its giver and nothing else: no sale or
+    // restock on a job (docs/squad-design.md 12.3).
+    if !for_quest && client.duty(now) == crate::autoplay::Duty::MemberOnErrand {
+        return 0.0;
+    }
     // One under way is carried on where the grow step carried it, so buffs go up on the walk and
     // a leader is followed (test: a_run_under_way_keeps_its_old_place). Hit on the road, it walks
     // on: the fight passes everything by there, and nothing else moves the legs

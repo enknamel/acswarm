@@ -221,3 +221,33 @@ fn a_session_with_no_escort_says_nothing_of_squads() {
     sworn(&mut c);
     assert_eq!(c.squad_word(), SquadWord::default());
 }
+
+#[test]
+fn a_member_let_go_to_its_errand_weighs_no_town_run_but_its_givers_call() {
+    let mut c = member_on(working("give:32847"));
+    sworn(&mut c);
+    c.autoplay.config.team.restock.together = false;
+    c.autoplay.config.growth.town_runs = true;
+    let me = c.my_position().unwrap();
+    let book = me + Vec3::new(0.0, 60.0, 0.0);
+    c.autoplay.team.mates[0].world = book;
+    c.pursuit = vec![crate::autoplay::PursuitLine {
+        id: "give:32847".into(),
+        title: "Lord Marsan's Log Book".into(),
+        step: crate::autoplay::PursuitStep::PickUp {
+            wcid: 32847,
+            name: "Lord Marsan's Log Book".into(),
+            at: ac_world::Place {
+                at: book,
+                cell: 0xA9B4_0019,
+            },
+        },
+        working: true,
+        via: None,
+    }];
+    let now = Instant::now();
+    assert_eq!(c.duty(now), crate::autoplay::Duty::MemberOnErrand);
+    let goals = c.weigh_duties(now);
+    assert!(goals.has_row("grow"), "its pursuit does the errand");
+    assert!(!goals.has_row("town run"), "no sale or restock on a job");
+}

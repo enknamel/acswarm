@@ -132,9 +132,16 @@ const ESCORT_AT_ERRAND: &[&str] = &[
     "buffs",
     "resume the journey",
 ];
-/// The goal rows a squad member may run standing at the stone, parked or halted (12.3); the
-/// follow rows stand it there.
-const MEMBER_STANDING: &[&str] = &["catch up", "follow", "team", "buffs", "read scrolls"];
+/// The goal rows a squad member may run standing at the stone, parked or halted (12.3): the follow
+/// rows stand it there, and a town run between jobs when needed.
+const MEMBER_STANDING: &[&str] = &[
+    "catch up",
+    "follow",
+    "team",
+    "buffs",
+    "read scrolls",
+    "town run",
+];
 /// The goal rows a squad member may run waiting, following or hovering; the follow rows do each.
 const MEMBER_FOLLOWING: &[&str] = &["catch up", "follow", "team", "buffs"];
 /// The goal rows a squad member may run at a hunt errand: it loots the bodies he opens.
