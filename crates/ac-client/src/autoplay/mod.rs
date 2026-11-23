@@ -331,6 +331,8 @@ pub struct Autoplay {
     /// An escort waits for its squad (rule 2): from one past `ESCORT_BEHIND` until all are inside
     /// `squad_inner()` (`autoplay_escort_job`).
     pub(crate) squad_waiting: bool,
+    /// An escort dead on a job goes back to his squad, which holds till all are with him (12.4).
+    pub(crate) escort_returning: bool,
     /// Members an escort watches for headway, by name: distance and space (`space_of`) when it
     /// last gained a metre on him, and when (`is_stuck`).
     pub(crate) squad_headway: std::collections::BTreeMap<String, (f32, u32, Instant)>,

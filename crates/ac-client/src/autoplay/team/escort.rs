@@ -124,6 +124,8 @@ pub struct SquadWord {
     pub clearing: Option<JobPlace>,
     /// A member hovers out of reach above the errand its escort clears: not behind him.
     pub hovering: bool,
+    /// An escort dead on a job comes back to his squad: it holds where it is meanwhile.
+    pub returning: bool,
 }
 
 /// The timers of quest `id`'s rows.
@@ -417,6 +419,7 @@ impl Client {
         };
         let unix = crate::holdings::unix_now();
         self.watch_squad(&squad, me, now);
+        self.watch_own_death(&squad, me);
         let job = self.autoplay.job.clone();
         let next = match job {
             None => self.park_or_gather(&squad, map, unix, None),
@@ -475,6 +478,33 @@ impl Client {
                 watch.insert(m.name.clone(), (d, space, now));
             }
         }
+    }
+
+    /// Dead on a job, he goes back to the squad, which holds where it is till each member alive is
+    /// within 20 m of him or hovers over the errand (docs/squad-design.md 12.4).
+    fn watch_own_death(&mut self, squad: &[Mate], me: Vec3) {
+        let together = (self.autoplay.job.as_ref()).is_some_and(|j| j.stage.is_together());
+        if !together {
+            self.autoplay.escort_returning = false;
+        } else if self.is_dead() {
+            self.autoplay.escort_returning = true;
+        } else if self.autoplay.escort_returning {
+            let with = |m: &Mate| {
+                m.health <= 0.0
+                    || m.squad.hovering
+                    || m.world.distance(me) <= crate::plan::ESCORT_BEHIND
+            };
+            self.autoplay.escort_returning = !squad.iter().all(with);
+        }
+    }
+
+    /// Where a returning escort goes: the first member alive, by name.
+    fn squad_to_return_to(&self) -> Option<ac_world::Place> {
+        let m = self.squad().into_iter().find(|m| m.health > 0.0)?;
+        Some(ac_world::Place {
+            at: m.world,
+            cell: m.cell,
+        })
     }
 
     /// Metres inside which every member stands before a waiting escort walks on: the follow
@@ -691,8 +721,10 @@ impl Client {
             return false;
         };
         let behind = self.squad_behind(now);
-        // Only while leading: gathering or fetching, he goes to the one behind.
-        if job.stage == JobStage::Work && !behind.is_empty() {
+        let returning = self.autoplay.escort_returning;
+        // Only while leading: gathering or fetching, he goes to the one behind; back from a death,
+        // to the squad holding where it was.
+        if job.stage == JobStage::Work && !behind.is_empty() && !returning {
             // Stood still: a journey under way walks the body on by itself, so it is put down and
             // planned again once the squad is up (an_escort_waiting_for_its_squad_stands_still).
             if self.traveling() {
@@ -715,7 +747,9 @@ impl Client {
             self.autoplay.say(Doing::Idle, line);
             return true;
         }
+        let back = self.squad_to_return_to().filter(|_| returning);
         let (goal, said) = match &job.stage {
+            _ if back.is_some() => (back.expect("some"), "going back to the squad".to_string()),
             JobStage::Halt { cell, at, why } => (
                 ac_world::Place {
                     at: *at,

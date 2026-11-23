@@ -302,6 +302,13 @@ impl Client {
             if self.hover_for_escort(&leader, now) {
                 return true;
             }
+            // Dead on a job, he comes back to the squad: it holds where it is (squad-design 12.4).
+            if leader.squad.returning {
+                self.stop_going(Some(self.step_owner()), "the escort comes back");
+                let line = format!("holding while {} comes back", leader.name);
+                self.autoplay.say(Doing::Following, line);
+                return true;
+            }
             if self.squad_stand().is_some() {
                 return self.stand_for_escort(now);
             }

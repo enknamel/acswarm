@@ -754,3 +754,33 @@ fn a_job_due_gathers_the_squad_where_it_stands_not_at_a_stone_it_is_not_at() {
     };
     assert!(at.distance(me) < 20.0, "gathered at the stone {stage:?}");
 }
+
+#[test]
+fn an_escort_dead_on_a_job_goes_back_to_the_squad_which_holds_where_it_is() {
+    // The user (2026-11-23): the squad holds where it is till he is within 20 m again.
+    let now = Instant::now();
+    let mut c = working_with(&["Squad A"], 3.0);
+    c.autoplay_escort_job(now);
+    assert!(!c.squad_word().returning);
+    // An Endurance to draw a maximum from, then health at zero.
+    c.world.stats.name = "Blargerton".into();
+    c.world.stats.attributes[1].base = 100;
+    c.world.stats.vitals[0].current = 0;
+    assert!(c.is_dead(), "not dead");
+    c.autoplay_escort_job(now);
+    assert!(c.squad_word().returning, "dead on a job");
+    // Up at his lifestone, 300 m off: still on his way back, and the squad not waited for.
+    c.world.stats.vitals[0].current = 50;
+    squad_off(&mut c, 300.0);
+    c.autoplay_escort_job(now);
+    assert!(c.squad_word().returning, "300 m off");
+    c.autoplay_escort(now);
+    assert!(
+        !c.autoplay.status.contains("waiting"),
+        "{}",
+        c.autoplay.status
+    );
+    squad_off(&mut c, 10.0);
+    c.autoplay_escort_job(now);
+    assert!(!c.squad_word().returning, "back with them");
+}

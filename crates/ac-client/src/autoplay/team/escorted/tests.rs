@@ -251,3 +251,19 @@ fn a_member_let_go_to_its_errand_weighs_no_town_run_but_its_givers_call() {
     assert!(goals.has_row("grow"), "its pursuit does the errand");
     assert!(!goals.has_row("town run"), "no sale or restock on a job");
 }
+
+#[test]
+fn a_member_holds_where_it_is_while_its_escort_comes_back_from_a_death() {
+    let mut c = member_on(working("give:32847"));
+    sworn(&mut c);
+    let me = c.my_position().unwrap();
+    c.autoplay.team.mates[0].world = me + Vec3::new(300.0, 0.0, 0.0);
+    c.autoplay.team.mates[0].squad.returning = true;
+    assert!(c.autoplay_follow(Instant::now(), false), "holds the tick");
+    assert!(!c.is_walking() && !c.traveling(), "{}", c.autoplay.status);
+    assert!(
+        c.autoplay.status.contains("comes back"),
+        "{}",
+        c.autoplay.status
+    );
+}

@@ -24,6 +24,7 @@ impl Client {
             return SquadWord {
                 job: self.autoplay.job.clone(),
                 clearing: self.errand_to_clear(),
+                returning: self.autoplay.escort_returning,
                 ..Default::default()
             };
         }
@@ -50,6 +51,7 @@ impl Client {
             stuck: self.job_stuck(),
             clearing: None,
             hovering: self.autoplay.hover.is_some(),
+            returning: false,
         }
     }
 
