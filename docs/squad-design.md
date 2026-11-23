@@ -448,6 +448,16 @@ somehow fills waits for Park.
 | Death | recover (a reflex), then go back to the squad; **NEW:** meanwhile the squad holds where it is, hovering if the errand is dangerous, until he is within 20 m | recover, hunt on | recover; the group goes to Fetch for it (section 10) |
 | Pack full | **NEW:** no town run till Park | town run, mule first | **NEW:** no town run till Park |
 
-**Open question.** A full pack stops him opening new bodies (`room.laden`), so at a hunt errand
-the squad could not loot its quest items. Should he still open bodies for the squad while full,
-taking nothing?
+**Room to loot (the user's rule, 2026-11-23).** He always has room to loot.
+- **NEW:** a job is taken up only once his pack is not low. Parked, a town run comes first.
+- **NEW:** full or not, he opens every body the squad may need, taking nothing himself. Today
+  `room.laden` stops new bodies being opened, and the squad then cannot loot its quest items.
+
+**Jobs the escort does for the squad (the user's direction, 2026-11-23; not built).** An escort
+seldom loots for himself. A job's steps split into:
+- those he can do for everyone: kill, open, carry a quest item that lets the job go on, unlock;
+- those each member must do itself: use the portal, hand in, take the flag.
+
+The user's example: on Aerlinthe Recall he does all the work, and the squad only steps into the
+watcher's portal at the end. Each quest's split is worked out from `ac_world::quests` and proved
+on local ACE before it joins `Team.jobs`.
