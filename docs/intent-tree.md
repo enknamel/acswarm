@@ -55,8 +55,14 @@ loop between any number of states fails it.
 
 ## Steps, each on main with a test that fails without it
 
-Built 2026-11-23: steps 1-3 (paths logged; docs/squad-design.md section 12's tables gate the rows
-and the group's decisions; a journey under a duty is the intent's).
+Built 2026-11-23: steps 1-4.
+- Steps 1-3: paths logged; docs/squad-design.md section 12's tables gate the rows and the group's
+  decisions; a journey under a duty is the intent's.
+- Step 4, interruptions: escort and squad as section 12.4 (a death goes back and the squad holds;
+  no town run on a job, one between jobs); a quest's town run only when it cannot go on (as
+  before, `grow_town_run`); a hunt, anything.
+- Step 4, the mule pool by shelf (`Shelf`, `mule_shelf_wanted`, `ac_plugin::mules::pick`). Keys
+  have a shelf but no key is loaded yet: what goes to a mule (`mule_load`) never took keys.
 
 1. **Paths derived and logged, no behaviour change** (`Client::intent_path`, telemetry `intent`,
    `tools/telemetry.py --intent`). Derived per character from today's roles and stages.
