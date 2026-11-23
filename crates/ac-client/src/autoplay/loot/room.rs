@@ -154,8 +154,11 @@ impl Client {
     /// it (see `Autoplay::corpse_waiting`).
     pub(crate) fn room_for_loot(&self) -> Room {
         let (carried, capacity) = self.burden();
+        // An escort on a job opens every body for his squad, full or not, taking what fits: the
+        // squad loots its quest items only off a body he opened (docs/squad-design.md 12.4).
+        let for_squad = self.escort_job().is_some();
         Room {
-            pack_low: self.pack_low_on_room(),
+            pack_low: !for_squad && self.pack_low_on_room(),
             past_the_wall: past_the_wall(carried, capacity),
             // Weighed only while a body is waiting on it: what the loot
             // weighs is judged item by item, and this is asked on every
@@ -166,7 +169,8 @@ impl Client {
                 self.carry_room(&self.autoplay.config.growth)
             },
             // Asked only once a body was left for its weight, as `carry` is.
-            laden: !self.autoplay.left_for_weight.is_empty()
+            laden: !for_squad
+                && !self.autoplay.left_for_weight.is_empty()
                 && self.autoplay.config.growth.town_runs
                 && self.laden(&self.autoplay.config.growth),
         }

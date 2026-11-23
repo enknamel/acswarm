@@ -56,3 +56,28 @@ fn free_space_is_what_one_take_can_use_and_not_the_sum_over_the_packs() {
     assert_eq!(c.free_space(), 4);
     assert_eq!(c.room_anywhere(), 4);
 }
+
+#[test]
+fn an_escort_on_a_job_opens_bodies_for_his_squad_with_his_pack_low() {
+    // The user (2026-11-23): he opens every body the squad may need even full, taking nothing.
+    let mut c = crate::testkit::character_of_level(no_data(), 120);
+    crate::testkit::stand(&mut c, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    // Every slot kept for a counter's money: the pack reads as low.
+    c.autoplay.config.team.restock.money_slots = 10_000;
+    assert!(c.room_for_loot().pack_low, "anyone else's pack is low");
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = crate::autoplay::Role::Escort;
+    team.lead = true;
+    let mut a = crate::testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    c.autoplay.team = crate::testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(crate::autoplay::EscortJob {
+        quest: "gottamiannote4award".into(),
+        squad: vec!["Squad A".into()],
+        stage: crate::autoplay::JobStage::Work,
+    });
+    let room = c.room_for_loot();
+    assert!(!room.pack_low && !room.laden, "{room:?}");
+}
