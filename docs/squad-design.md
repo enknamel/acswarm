@@ -394,7 +394,7 @@ step taken when none does. That step is always the stage's own, never another in
 | Group stage | Begins when | The escort is assigned | The squad is assigned | Ends when |
 |---|---|---|---|---|
 | Park | no job is due for every member | go to the nearest town lifestone, then hunt alone once all stand there sworn | stand at the stone | a job is due for every member, all sworn: Gather |
-| Gather | a job is due | go to where the squad stands | wait where it stands; **NEW:** hover, if within 100 m of an errand with something to clear | all within 20 m of him: Work |
+| Gather | a job is due | go to where the squad stands | follow him, meeting him on the way; **NEW:** hover, if within 100 m of an errand with something to clear | all within 20 m of him, or hovering over the errand: Work |
 | Work, on the road | Gather done, or an errand done with more left | lead to the next errand (`errand_of`) | follow | he stands on the errand's landblock |
 | Work, clearing | something he would fight would notice the squad at the errand | clear it, flying back on if 40 m off | hover 80 m above it, within 100 m of it | nothing there would notice: at the errand |
 | Work, at the errand | on its landblock, nothing to clear | stand by it; fight only what the job seeks or what is after the squad | do their errands: loot, pick up, hand in | every member has handed in: next job due, else Park |
@@ -423,8 +423,8 @@ from the board.
 | Halt | team, buffs | stand at the stone |
 
 **NEW: never during a job (Gather, Work, Fetch):** town run, mule, give, salvage, read scrolls,
-grow, explore, keep to the area, follow, catch up, resume the journey (the intent owns his
-journey). Today a town run can win a tick mid-job: `worth_town_run` asks nothing about a job.
+grow, explore, keep to the area, follow, catch up. `resume the journey` stays allowed until the
+intent owns his journey (docs/intent-tree.md step 3). Today a town run can win a tick mid-job: `worth_town_run` asks nothing about a job.
 
 ### 12.3 A squad member, by stage
 
@@ -433,7 +433,7 @@ Its role already turns fight and the party restock off (sections 6, 10).
 | Stage | Rows allowed (plus the reflexes) | When none acts |
 |---|---|---|
 | Stand (Park, Halt) | team, buffs, read scrolls, town run between jobs if needed | stand at the stone |
-| Wait (Gather) | team, buffs | stand where it is; **NEW:** hover if the group says the errand is dangerous |
+| Gather | catch up, follow, team, buffs | follow him; **NEW:** hover if the group says the errand is dangerous |
 | Follow (Work on the road, Fetch) | catch up, follow, team, buffs; holds while he fights (rule 6) | follow him |
 | Hover (Work, clearing) | team, buffs | hover 80 m above the errand |
 | Do the errand (Work, at the errand) | loot (bodies he opened), grow (its pursuit's errand), town run (only the giver's hand-in or take-up call), team, buffs | stand by the errand |
@@ -446,7 +446,7 @@ somehow fills waits for Park.
 
 | Need | The escort, on a job | The escort, parked | A squad member |
 |---|---|---|---|
-| Death | recover (a reflex), then go back to the squad; **NEW:** meanwhile the squad holds where it is, hovering if the errand is dangerous, until he is within 20 m | recover, hunt on | recover; the group goes to Fetch for it (section 10) |
+| Death | recover (a reflex), then go back to the squad (`SquadWord::returning`); **NEW:** meanwhile the squad holds where it is, hovering if the errand is dangerous, until each member alive is within 20 m of him or hovers | recover, hunt on | recover; the group goes to Fetch for it (section 10) |
 | Pack full | **NEW:** no town run till Park | town run, mule first | **NEW:** no town run till Park |
 
 **Room to loot (the user's rule, 2026-11-23).** He always has room to loot.
@@ -462,3 +462,17 @@ seldom loots for himself. A job's steps split into:
 The user's example: on Aerlinthe Recall he does all the work, and the squad only steps into the
 watcher's portal at the end. Each quest's split is worked out from `ac_world::quests` and proved
 on local ACE before it joins `Team.jobs`.
+
+### 12.5 Built (2026-11-23)
+
+Each on main with a test that fails without it:
+- `Client::duty` and `weigh_duties` (autoplay/intent.rs) gate the goal rows by these tables.
+- A released member's town run is its giver's call only; standing between jobs it may run one.
+- The errand ahead is judged dangerous from Gather on (`errand_ahead`); a member hovering over it
+  counts as gathered.
+- He opens bodies on a job whatever his room (`room_for_loot`); a job waits for room to loot
+  through it (`has_room_for_job`): low with loot to sell, a town run, or a mule first. Low on
+  keepers alone, no counter would help, and the job goes on.
+- Dead on a job he goes back to the squad (`watch_own_death`), which holds where it is.
+- He names the founder (`SquadWord::founder`); members found or give way by that one answer.
+- Already the group's own: the gather spot (`JobStage::Gather`) and the next errand (`errand_of`).
