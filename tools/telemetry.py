@@ -6,6 +6,7 @@
   tools/telemetry.py --compare A B       two runs side by side, per hour, to measure a change
   tools/telemetry.py --marks [FILE]      each F9 mark with the status lines around it
   tools/telemetry.py --setup [FILE]      each character's autoplay settings, as last written
+  tools/telemetry.py --intent [FILE]     each character's path down the intent tree as it changed
 
 A stall is a stretch of samples, SAMPLE_GAP apart, where the character meant to move (a walk being
 steered, or a status that says it is going somewhere) and stayed within STALL_REACH of where the
@@ -373,12 +374,22 @@ def marks(path):
             print(f"   {x.get('k'):7} {x.get('text') or x.get('code')}")
 
 
+def intents(path):
+    from datetime import datetime
+    for r in records(path):
+        if r.get("k") == "intent":
+            at = datetime.fromtimestamp(r.get("t", 0) / 1000).strftime("%H:%M:%S.%f")[:-3]
+            print(f"{at} {r.get('c', '?'):24} {r.get('path')}")
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args[:1] == ["--compare"] and len(args) == 3:
         compare(args[1], args[2])
     elif args[:1] == ["--setup"]:
         setups(args[1] if len(args) > 1 else newest())
+    elif args[:1] == ["--intent"]:
+        intents(args[1] if len(args) > 1 else newest())
     elif args[:1] == ["--marks"]:
         marks(args[1] if len(args) > 1 else newest())
     else:

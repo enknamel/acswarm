@@ -69,7 +69,7 @@ target covers its submodules, and a rule's own status line (`note`, `say`) comes
 
 | system | entry fns | files | state | tests | log target | term |
 |---|---|---|---|---|---|---|
-| steps and tick | `tick_autoplay`, `weigh`, `reflexes` | `autoplay/mod.rs`, `autoplay/steps.rs`, `autoplay/config.rs` | `Autoplay.step`, `Autoplay.doing`, `Autoplay.status` | steps:: | autoplay | step |
+| steps and tick, intent tree | `tick_autoplay`, `weigh`, `reflexes`, `intent_path` | `autoplay/mod.rs`, `autoplay/steps.rs`, `autoplay/config.rs`, `autoplay/intent.rs` | `Autoplay.step`, `Autoplay.doing`, `Autoplay.status` | steps::, intent | autoplay | step, intent |
 | target choice | `pick_target`, `can_keep_target`, `a_fight_in_sight`, `nearest_fight`, `would_fight`, `can_take_on`, `ordered_target` | `autoplay/fight/target.rs`, `autoplay/fight/mod.rs`, `autoplay/team/orders.rs` | `Client.attack_target`, `Autoplay.config.fight`, `Autoplay.nearest_fight` | target | autoplay::fight::target | target |
 | melee | `autoplay_fight`, `autoplay_fight_as`, `stalled_on`, `give_up_target`, `let_go`, `autoplay_take_stand` | `autoplay/fight/melee.rs`, `autoplay/fight/target.rs`, `autoplay/fight/stand.rs` | `Client.attack_target`, `Autoplay.engaged`, `Autoplay.given_up`, `Autoplay.stands` | target, stand | autoplay::fight::melee, autoplay::fight::stand | fight, stand |
 | spells in a fight | `autoplay_fight_with_spells`, `autoplay_make_vulnerable` | `autoplay/fight/spells.rs`, `autoplay/fight/soften.rs`, `autoplay/cast.rs`, `aim.rs` | `Autoplay.casting_at`, `Autoplay.softening`, `Autoplay.vulned`, `Autoplay.cast_sent`, `Autoplay.fight_cast` | spell | autoplay::fight::spells | fight |
@@ -129,7 +129,7 @@ target covers its submodules, and a rule's own status line (`note`, `say`) comes
 | critter | a creature the critter rule walks past | - |
 | target | the creature being fought | enemy, foe |
 | tag | the loot profile's `LootAction` for an item, kept in the ledger | verdict, mark |
-| step | a `steps::STEPS` row, reflex or goal; housekeeping never claims a tick | chore |
+| step, intent | a `steps::STEPS` row, reflex or goal, housekeeping never claiming a tick; what a group, team or character is committed to (docs/intent-tree.md) | chore; goal (a walk's end) |
 | refusal | the server's no, by weenie error or in words | error, rejection |
 | plan, order | the leader's plan for the party, and one character's part in it | - |
 | assist | hit what the leader is hitting, picking nothing | help, support |

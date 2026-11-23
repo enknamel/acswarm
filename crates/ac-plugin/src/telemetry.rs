@@ -41,6 +41,8 @@ pub struct Telemetry {
     steered: BTreeMap<usize, Steered>,
     /// The autoplay settings each session last wrote, so a change is written once.
     setup: BTreeMap<usize, ac_client::autoplay::Config>,
+    /// Each session's path down the intent tree as last written, so a change is written as it happens.
+    intent: BTreeMap<usize, String>,
 }
 
 impl Default for Telemetry {
@@ -62,6 +64,7 @@ impl Default for Telemetry {
             sampled: BTreeMap::new(),
             steered: BTreeMap::new(),
             setup: BTreeMap::new(),
+            intent: BTreeMap::new(),
         }
     }
 }
@@ -163,6 +166,8 @@ fn sample(client: &Client) -> Value {
         "doing": client.autoplay.doing.label(),
         "step": client.autoplay.step_name(),
         "status": client.autoplay.status,
+        // The character's path down the intent tree (docs/intent-tree.md).
+        "intent": client.intent_path().to_string(),
         "target": target,
         "slots": client.room_anywhere(),
         "burden": [carried, capacity],
@@ -223,6 +228,14 @@ impl Plugin for Telemetry {
             }
             None => {
                 self.steered.remove(&index);
+            }
+        }
+        // The intent path, whenever it changes: a flip between intents is seen tick by tick.
+        if client.player.is_some() {
+            let path = client.intent_path().to_string();
+            if self.intent.get(&index) != Some(&path) {
+                self.write(json!({"k": "intent", "path": path}), client);
+                self.intent.insert(index, path);
             }
         }
         if !due || client.player.is_none() {
@@ -294,5 +307,6 @@ impl Plugin for Telemetry {
         crate::shift_removed(&mut self.sampled, index);
         crate::shift_removed(&mut self.setup, index);
         crate::shift_removed(&mut self.steered, index);
+        crate::shift_removed(&mut self.intent, index);
     }
 }

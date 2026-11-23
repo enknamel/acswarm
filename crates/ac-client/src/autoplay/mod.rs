@@ -52,6 +52,7 @@ mod fight;
 pub mod growth;
 mod hands;
 mod hear;
+mod intent;
 mod journey;
 mod ledger;
 mod loot;
@@ -76,6 +77,7 @@ pub use fight::road_fight_over;
 pub use fight::target::{name_matches, wanted_target, Release};
 pub use growth::pursuit::{PursuitLine, PursuitStep};
 pub use hands::ammo::choose_recipe;
+pub use intent::{Intent, IntentNode, IntentPath};
 pub use ledger::retag::arrival_tag;
 #[cfg(doc)]
 use ledger::retag::{RETAG_EVERY, TAG_TIMEOUT};
