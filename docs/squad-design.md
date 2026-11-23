@@ -432,7 +432,7 @@ Its role already turns fight and the party restock off (sections 6, 10).
 
 | Stage | Rows allowed (plus the reflexes) | When none acts |
 |---|---|---|
-| Stand (Park, Halt) | team, buffs, read scrolls | stand at the stone |
+| Stand (Park, Halt) | team, buffs, read scrolls, town run between jobs if needed | stand at the stone |
 | Wait (Gather) | team, buffs | stand where it is; **NEW:** hover if the group says the errand is dangerous |
 | Follow (Work on the road, Fetch) | catch up, follow, team, buffs; holds while he fights (rule 6) | follow him |
 | Hover (Work, clearing) | team, buffs | hover 80 m above the errand |
