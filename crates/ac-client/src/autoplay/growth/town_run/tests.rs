@@ -991,3 +991,70 @@ fn a_run_to_sell_with_no_mule_to_be_had_sells_without() {
     );
     assert!(c.autoplay.growth.run.is_some());
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_with_loot_to_sell_and_his_pack_low_takes_up_no_job_till_a_town_run() {
+    // The user (2026-11-23): he always has room to loot; a job waits for a town run between jobs.
+    let now = Instant::now();
+    let mut c =
+        crate::testkit::standing_in_the_field(120, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    let keep = c.autoplay.config.team.restock.money_slots;
+    crate::testkit::with_a_pack(&mut c, 3 + keep);
+    crate::testkit::a_loot_profile(&mut c, "escort-room-test");
+    c.autoplay.config.enabled = true;
+    let quest = (ac_world::quests::all().iter())
+        .find(|r| !r.timer.is_empty())
+        .map(|r| r.id.to_string())
+        .unwrap();
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = crate::autoplay::Role::Escort;
+    team.lead = true;
+    team.jobs = vec![quest.clone()];
+    let me = c.my_position().unwrap();
+    let mut a = crate::testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = me + glam::Vec3::new(3.0, 0.0, 0.0);
+    a.squad.sworn = true;
+    c.autoplay.team = crate::testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    for g in 0..2 {
+        kept_or_sold(
+            &mut c,
+            0x8000_0041 + g,
+            "Breastplate",
+            ac_world::item_type::ARMOR,
+            crate::profile::LootAction::Keep,
+        );
+    }
+    assert!(
+        c.has_room_for_job(),
+        "low on keepers alone: no counter would help"
+    );
+    kept_or_sold(
+        &mut c,
+        0x8000_0043,
+        "Dagger",
+        ac_world::item_type::MELEE_WEAPON,
+        crate::profile::LootAction::Sell,
+    );
+    c.world.objects.get_mut(&0x8000_0043).unwrap().value = 500;
+    let cfg = c.autoplay.config.growth.clone();
+    assert!(c.pack_low_on_room() && !c.salables(&cfg).is_empty());
+    c.autoplay_escort_job(now);
+    let job = c.autoplay.job.clone().unwrap();
+    assert!(
+        matches!(job.stage, crate::autoplay::JobStage::Park { .. }),
+        "{job:?}"
+    );
+    c.world.objects.remove(&0x8000_0043);
+    c.autoplay_escort_job(now);
+    let job = c.autoplay.job.clone().unwrap();
+    assert_eq!(job.quest, quest);
+    assert!(
+        matches!(job.stage, crate::autoplay::JobStage::Gather { .. }),
+        "{job:?}"
+    );
+}

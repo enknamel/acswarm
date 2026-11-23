@@ -341,6 +341,15 @@ impl Client {
             .collect()
     }
 
+    /// Whether his pack leaves room to loot through a job: not low with loot to sell, nor on a
+    /// town run or at a mule. One low on keepers alone goes on: no counter would help it.
+    pub(crate) fn has_room_for_job(&self) -> bool {
+        let cfg = &self.autoplay.config.growth;
+        let sells = || !self.salables(cfg).is_empty();
+        let low = self.pack_low_on_room() && sells();
+        !low && !self.autoplay.growth.town_run_under_way() && !self.is_muling()
+    }
+
     /// Lockpicking as it stands, 0 untrained (Lock.cs:125-131).
     pub(crate) fn lockpick(&self) -> u32 {
         use ac_world::stats::{sac, skill};
@@ -493,6 +502,7 @@ impl Client {
         let names: Vec<String> = squad.iter().map(|m| m.name.clone()).collect();
         let waits: Vec<&[(String, u64)]> = squad.iter().map(|m| m.squad.waits.as_slice()).collect();
         let ready = !squad.is_empty() && squad.iter().all(|m| m.squad.sworn);
+        let ready = ready && self.has_room_for_job();
         let jobs = self.jobs_open(squad);
         if let Some(quest) = choose_job(&jobs, &waits, unix).filter(|_| ready) {
             // A stone the squad is not at is no place to gather it (it stood together beside him
@@ -604,7 +614,9 @@ impl Client {
                 }
                 let waits: Vec<&[(String, u64)]> =
                     squad.iter().map(|m| m.squad.waits.as_slice()).collect();
-                match choose_job(&self.jobs_open(squad), &waits, unix) {
+                let open = self.jobs_open(squad);
+                let next = choose_job(&open, &waits, unix);
+                match next.filter(|_| self.has_room_for_job()) {
                     Some(quest) => Some(EscortJob {
                         quest: quest.to_string(),
                         ..job.clone()
