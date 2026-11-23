@@ -212,6 +212,17 @@ graph scope, and one meaning of "walkable".
     steep for one, crossed by a leg), and a plan from there is Stranded.
   - The walk ends when its owner stops asking: the step that asked loses the tick, so a walk can
     no longer outlive its step.
+- **A journey under a duty is the intent's** (the user's rule, 2026-11-23; docs/intent-tree.md
+  step 3). An escort's or a squad member's job narrows the rows that may act (`Client::duty`).
+  A journey one of those rows set off:
+  - walks on when no row acts this tick, its own row standing aside included: it is not put down,
+    and the next tick does not plan it again;
+  - is held (its stretch let go, the body standing) while another row acts, as now;
+  - ends only when it arrives, the way is refused or lost (`NoWay`), a row sets off a journey to
+    another goal, or the duty ends (`Duty::Free`).
+
+  With no duty, a row's journey is still put down when its row stands aside. Escort rows no
+  longer need `resume the journey`.
 - **One give-up policy**, in the slot. Callers keep their own reasons to stop that are not about
   movement (no damage on a target, a counter's own refusals), but none of them times a walk
   again.
