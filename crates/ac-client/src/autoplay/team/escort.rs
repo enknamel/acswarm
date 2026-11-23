@@ -356,6 +356,16 @@ impl Client {
     /// The errand the job leads to now, from the squad's own (`errand_of`).
     pub(crate) fn job_errand(&self) -> Option<JobPlace> {
         self.escort_job().filter(|j| j.stage == JobStage::Work)?;
+        self.errand_ahead()
+    }
+
+    /// The errand the job leads to on Work, and on Gather the one it will lead to first: the
+    /// group judges it dangerous from the gathering on (docs/squad-design.md 12.1).
+    pub(crate) fn errand_ahead(&self) -> Option<JobPlace> {
+        let job = self.escort_job()?;
+        if !matches!(job.stage, JobStage::Gather { .. } | JobStage::Work) {
+            return None;
+        }
         let errands: Vec<(&str, &JobPlace)> = self
             .squad()
             .into_iter()
@@ -556,9 +566,10 @@ impl Client {
                 let fetched = squad.iter().find(|m| &m.name == who).is_none_or(found);
                 fetched.then(|| with(JobStage::Work)).flatten()
             }
+            // One hovering above the errand he clears is with the job: it waits there, not here.
             JobStage::Gather { .. } => squad
                 .iter()
-                .all(near)
+                .all(|m| near(m) || m.squad.hovering)
                 .then(|| with(JobStage::Work))
                 .flatten(),
             _ => {

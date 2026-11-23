@@ -186,3 +186,32 @@ fn an_escort_off_the_errand_he_clears_flies_back_to_it_and_lands() {
     );
     assert!(!c.noclip(), "still flying on the errand");
 }
+
+#[test]
+fn a_dangerous_errand_is_judged_from_the_gathering_and_a_squad_hovering_over_it_is_gathered() {
+    // At the Tamian note the squad stood 20 s by the Blood while he gathered it; the user: the
+    // group says the errand is dangerous from the gathering on, and the squad goes up then.
+    let (mut c, errand) = escort_with_pickup(5.0);
+    c.autoplay.team.leader = true;
+    let me = c.my_position().unwrap();
+    c.autoplay.job.as_mut().unwrap().stage = JobStage::Gather {
+        cell: HOLTBURG,
+        at: me,
+    };
+    let warlock = testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 0.0).guid;
+    let beside = errand.at + Vec3::new(15.0, 0.0, 0.0) - ac_world::landblock_origin(HOLTBURG);
+    c.world.objects.get_mut(&warlock).unwrap().position =
+        Some(ac_world::object::Position::new_flat(HOLTBURG, beside));
+    assert_eq!(
+        c.squad_word().clearing,
+        Some(errand),
+        "said while gathering"
+    );
+    c.autoplay_escort_job(Instant::now());
+    let stage = &c.autoplay.job.as_ref().unwrap().stage;
+    assert_eq!(
+        *stage,
+        JobStage::Work,
+        "Squad A hovers over the errand: gathered"
+    );
+}

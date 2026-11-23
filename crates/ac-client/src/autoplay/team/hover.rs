@@ -32,7 +32,7 @@ impl Client {
     /// The errand this escort clears for his squad: a job's pickup or hand-in outdoors that a
     /// creature he would fight sees (`is_seeing_errand`); `None` once none does.
     pub(crate) fn errand_to_clear(&self) -> Option<JobPlace> {
-        let e = (self.job_errand()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
+        let e = (self.errand_ahead()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
         let cfg = &self.autoplay.config.fight;
         let foe =
             self.world.objects.values().any(|o| {
