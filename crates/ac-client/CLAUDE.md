@@ -21,7 +21,7 @@ One `Client` per game session: connection, `World`, body, the manual actions a U
   it does with no character in the world
 - `autoplay_watch_the_ground()`, whose clocks are wound before any step can claim the tick
 - every `steps::HOUSEKEEPING` row; `steps::reflexes()` in table order, each once and only from the
-  table; goals from `steps::weigh()`, best first. The first step that acts sets `Autoplay.step`.
+  table; goals from `weigh_duties()`, best first: `steps::weigh()` less the rows the character's `duty()` leaves out. The first step that acts sets `Autoplay.step`.
 - then `settle_going()`: a row's walk it did not ask for ends, and `settle_journey()` holds a row's
   journey while another row acts and puts it down (broken off) once its row stands aside
 
@@ -69,7 +69,7 @@ target covers its submodules, and a rule's own status line (`note`, `say`) comes
 
 | system | entry fns | files | state | tests | log target | term |
 |---|---|---|---|---|---|---|
-| steps and tick, intent tree | `tick_autoplay`, `weigh`, `reflexes`, `intent_path` | `autoplay/mod.rs`, `autoplay/steps.rs`, `autoplay/config.rs`, `autoplay/intent.rs` | `Autoplay.step`, `Autoplay.doing`, `Autoplay.status` | steps::, intent | autoplay | step, intent |
+| steps and tick, intent tree | `tick_autoplay`, `weigh`, `reflexes`, `intent_path`, `duty`, `weigh_duties` | `autoplay/mod.rs`, `autoplay/steps.rs`, `autoplay/config.rs`, `autoplay/intent.rs` | `Autoplay.step`, `Autoplay.doing`, `Autoplay.status` | steps::, intent | autoplay | step, intent |
 | target choice | `pick_target`, `can_keep_target`, `a_fight_in_sight`, `nearest_fight`, `would_fight`, `can_take_on`, `ordered_target` | `autoplay/fight/target.rs`, `autoplay/fight/mod.rs`, `autoplay/team/orders.rs` | `Client.attack_target`, `Autoplay.config.fight`, `Autoplay.nearest_fight` | target | autoplay::fight::target | target |
 | melee | `autoplay_fight`, `autoplay_fight_as`, `stalled_on`, `give_up_target`, `let_go`, `autoplay_take_stand` | `autoplay/fight/melee.rs`, `autoplay/fight/target.rs`, `autoplay/fight/stand.rs` | `Client.attack_target`, `Autoplay.engaged`, `Autoplay.given_up`, `Autoplay.stands` | target, stand | autoplay::fight::melee, autoplay::fight::stand | fight, stand |
 | spells in a fight | `autoplay_fight_with_spells`, `autoplay_make_vulnerable` | `autoplay/fight/spells.rs`, `autoplay/fight/soften.rs`, `autoplay/cast.rs`, `aim.rs` | `Autoplay.casting_at`, `Autoplay.softening`, `Autoplay.vulned`, `Autoplay.cast_sent`, `Autoplay.fight_cast` | spell | autoplay::fight::spells | fight |

@@ -75,7 +75,7 @@ impl Client {
     }
 
     /// The working pursuit's place, and its creatures when it is a hunt.
-    fn errand(&self) -> Option<JobPlace> {
+    pub(crate) fn errand(&self) -> Option<JobPlace> {
         let line = self.working_pursuit()?;
         let place = match &line.step {
             PursuitStep::Hunt { landblock, .. } => self.pursued_place(*landblock)?,

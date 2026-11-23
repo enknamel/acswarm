@@ -95,3 +95,87 @@ fn a_character_alone_is_its_own_whole_path() {
     c.autoplay.config.enabled = false;
     assert_eq!(c.intent_path().to_string(), "Fletch: by hand");
 }
+
+#[test]
+fn every_row_a_duty_names_is_a_goal_row() {
+    let duties = [
+        Duty::EscortLeading,
+        Duty::EscortAtErrand,
+        Duty::MemberStanding,
+        Duty::MemberFollowing,
+        Duty::MemberAtHunt,
+        Duty::MemberOnErrand,
+    ];
+    for row in duties.iter().flat_map(|d| d.rows().unwrap()) {
+        let step = crate::steps::named(row).unwrap_or_else(|| panic!("no row {row}"));
+        assert_eq!(step.layer, crate::steps::Layer::Goal, "{row}");
+    }
+}
+
+/// An escort leading Squad A on its job's Work stage, the squad beside him and no errand said.
+fn escort_on_the_road() -> Client {
+    let mut c = named("Blargerton");
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    let me = c.my_position().unwrap();
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.cell = HOLTBURG;
+    a.world = me + Vec3::new(3.0, 0.0, 0.0);
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(working());
+    c
+}
+
+#[test]
+fn an_escort_leading_his_squad_weighs_no_row_of_a_hunters_own() {
+    let now = std::time::Instant::now();
+    let alone = named("Fletch");
+    let goals = alone.weigh_duties(now);
+    assert!(goals.has_row("grow") && goals.has_row("read scrolls"));
+    let c = escort_on_the_road();
+    assert_eq!(c.duty(now), Duty::EscortLeading);
+    let goals = c.weigh_duties(now);
+    for row in [
+        "grow",
+        "explore",
+        "read scrolls",
+        "salvage",
+        "give",
+        "keep to the area",
+    ] {
+        assert!(
+            !goals.has_row(row),
+            "{row} weighed for an escort on the road"
+        );
+    }
+}
+
+#[test]
+fn a_squad_member_runs_its_pursuit_only_once_let_go_to_its_errand() {
+    let now = std::time::Instant::now();
+    let mut c = named("Squad A");
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.follow = true;
+    team.lead = false;
+    let mut him = testkit::mate(0x5000_0001, "Blargerton");
+    him.leader = true;
+    him.leads = true;
+    him.role = Role::Escort;
+    him.squad.job = Some(working());
+    c.autoplay.team = testkit::view_of(vec![him]);
+    assert_eq!(c.duty(now), Duty::MemberFollowing);
+    let goals = c.weigh_duties(now);
+    assert!(!goals.has_row("grow") && !goals.has_row("read scrolls"));
+    c.autoplay.team.mates[0].squad.job.as_mut().unwrap().stage = JobStage::Park {
+        cell: HOLTBURG,
+        at: Vec3::ZERO,
+    };
+    assert_eq!(c.duty(now), Duty::MemberStanding);
+    assert!(!c.weigh_duties(now).has_row("grow"));
+}

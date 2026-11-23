@@ -3,6 +3,7 @@
 //! so far, so a live log names what every character thinks it is for.
 
 use std::fmt;
+use std::time::Instant;
 
 use super::team::escort::{EscortJob, JobStage};
 use super::Role;
@@ -118,7 +119,137 @@ fn job_stage(stage: &JobStage) -> String {
     }
 }
 
+/// The goal rows an escort may run leading his squad: gathering, on the road, fetching, halted
+/// (docs/squad-design.md 12.2). `resume the journey` until the intent owns the journey (step 3).
+const ESCORT_LEADING: &[&str] = &["escort", "team", "buffs", "resume the journey"];
+/// The goal rows an escort may run on the errand's landblock, clearing it or standing by it.
+const ESCORT_AT_ERRAND: &[&str] = &[
+    "escort",
+    "fight",
+    "summon",
+    "loot",
+    "team",
+    "buffs",
+    "resume the journey",
+];
+/// The goal rows a squad member may run standing at the stone, parked or halted (12.3); the
+/// follow rows stand it there.
+const MEMBER_STANDING: &[&str] = &["catch up", "follow", "team", "buffs", "read scrolls"];
+/// The goal rows a squad member may run waiting, following or hovering; the follow rows do each.
+const MEMBER_FOLLOWING: &[&str] = &["catch up", "follow", "team", "buffs"];
+/// The goal rows a squad member may run at a hunt errand: it loots the bodies he opens.
+const MEMBER_AT_HUNT: &[&str] = &["catch up", "follow", "loot", "team", "buffs"];
+/// The goal rows a squad member may run let go to its own errand: its pursuit (`grow`) and the
+/// giver's call (`town run`) do it.
+const MEMBER_ON_ERRAND: &[&str] = &[
+    "catch up",
+    "follow",
+    "loot",
+    "grow",
+    "town run",
+    "resume the journey",
+    "team",
+    "buffs",
+];
+
+/// What a character's intent lets it do now: the goal rows that may act (the reflexes and
+/// housekeeping always run). A row left out never falls to another intent's work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Duty {
+    /// Nothing narrows the rows: a hunt, a follow, a quest, an escort hunting alone while parked.
+    Free,
+    /// An escort with his squad: going to the stone, gathering, on the road, fetching, halted.
+    EscortLeading,
+    /// An escort on the errand's landblock, clearing it or standing by it.
+    EscortAtErrand,
+    /// A squad member standing at the stone, parked or halted.
+    MemberStanding,
+    /// A squad member waiting, following or hovering.
+    MemberFollowing,
+    /// A squad member at a hunt errand.
+    MemberAtHunt,
+    /// A squad member let go to its own errand.
+    MemberOnErrand,
+}
+
+impl Duty {
+    /// The goal rows this duty lets act, `None` for every one.
+    pub fn rows(self) -> Option<&'static [&'static str]> {
+        match self {
+            Duty::Free => None,
+            Duty::EscortLeading => Some(ESCORT_LEADING),
+            Duty::EscortAtErrand => Some(ESCORT_AT_ERRAND),
+            Duty::MemberStanding => Some(MEMBER_STANDING),
+            Duty::MemberFollowing => Some(MEMBER_FOLLOWING),
+            Duty::MemberAtHunt => Some(MEMBER_AT_HUNT),
+            Duty::MemberOnErrand => Some(MEMBER_ON_ERRAND),
+        }
+    }
+
+    /// Whether the goal row called `row` may act under this duty.
+    pub fn allows(self, row: &str) -> bool {
+        self.rows().is_none_or(|rows| rows.contains(&row))
+    }
+}
+
 impl Client {
+    /// The goals of this tick, worth most first, less the rows its duty leaves out.
+    pub(crate) fn weigh_duties(&self, now: Instant) -> crate::steps::Weighed {
+        let duty = self.duty(now);
+        let mut goals = crate::steps::weigh(self, now);
+        goals.retain(|row| duty.allows(row));
+        goals
+    }
+
+    /// This character's duty under its intent now (docs/squad-design.md section 12).
+    pub fn duty(&self, now: Instant) -> Duty {
+        let team = &self.autoplay.config.team;
+        if team.enabled && team.role == Role::Escort {
+            return self.escort_duty(now);
+        }
+        self.member_duty()
+    }
+
+    /// An escort's duty: free with no job and hunting alone while parked, else leading his squad
+    /// or, on the errand's landblock, fighting there.
+    fn escort_duty(&self, now: Instant) -> Duty {
+        let Some(job) = &self.autoplay.job else {
+            return Duty::Free;
+        };
+        match job.stage {
+            JobStage::Park { .. } if !self.escort_due(now) => Duty::Free,
+            JobStage::Work if self.is_at_source() || self.errand_to_clear().is_some() => {
+                Duty::EscortAtErrand
+            }
+            _ => Duty::EscortLeading,
+        }
+    }
+
+    /// A squad member's duty from its escort's job: free with no escort or no job.
+    fn member_duty(&self) -> Duty {
+        let Some(leader) = self.escort_leader() else {
+            return Duty::Free;
+        };
+        let Some(job) = &leader.squad.job else {
+            return Duty::Free;
+        };
+        match job.stage {
+            JobStage::Park { .. } | JobStage::Halt { .. } => Duty::MemberStanding,
+            JobStage::Gather { .. } | JobStage::Fetch { .. } => Duty::MemberFollowing,
+            JobStage::Work if self.is_released() => Duty::MemberOnErrand,
+            JobStage::Work => {
+                let at_hunt = self.errand().is_some_and(|e| {
+                    !e.hunt.is_empty() && leader.cell & 0xFFFF_0000 == e.cell & 0xFFFF_0000
+                });
+                if at_hunt && leader.squad.clearing.is_none() {
+                    Duty::MemberAtHunt
+                } else {
+                    Duty::MemberFollowing
+                }
+            }
+        }
+    }
+
     /// This character's path down the intent tree, as its roles and stages stand now.
     pub fn intent_path(&self) -> IntentPath {
         let team = &self.autoplay.config.team;

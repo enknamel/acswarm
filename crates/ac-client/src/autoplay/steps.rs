@@ -734,6 +734,11 @@ pub struct Weighed {
 }
 
 impl Weighed {
+    /// Keep only the goals `keep` allows by row name: a character's duty (`Client::weigh_duties`).
+    pub fn retain(&mut self, keep: impl Fn(&str) -> bool) {
+        self.order.retain(|&(place, _)| keep(STEPS[place].name));
+    }
+
     /// The next goal to try, and what it was worth.
     ///
     /// Takes the client because a goal that has become worthless since

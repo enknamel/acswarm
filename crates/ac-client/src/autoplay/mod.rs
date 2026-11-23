@@ -805,7 +805,7 @@ impl Client {
         // in the table, which is the order they had; the ones with an
         // opinion can say that a corpse about to rot is worth more than
         // the next fight (see `crate::steps`).
-        let mut goals = crate::steps::weigh(self, now);
+        let mut goals = self.weigh_duties(now);
         // A goal weighed worth nothing is passed over: its journey is put down as if it stood aside.
         if let Some(row) = self.journey_row().filter(|r| !goals.has_row(r)) {
             if crate::steps::named(row).is_some_and(|s| s.layer == crate::steps::Layer::Goal) {
