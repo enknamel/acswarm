@@ -376,3 +376,78 @@ spot, then the squad flies in and loots.
   knocked or fallen off its roof, he flies straight back before fighting on, and lands on it (the
   user's rule, 2026-11-22).
 - Not built yet: flying the job's road itself, out of reach.
+
+## 12. Stage tables under the intent tree (draft 2026-11-23, for the user's review)
+
+The escort job is a group (docs/intent-tree.md): it decides once for everyone and assigns each
+character its part. Each part is a stage: the STEPS rows allowed to act, by worth as now, and the
+step taken when none does. That step is always the stage's own, never another intent's row.
+
+- **Every stage:** the reflexes (survive, dodge, leave trap, recover, academy, unlock, urgent
+  buffs, vitals) and housekeeping run as now.
+- **NEW** marks a cell that differs from today. The rest write down today's behaviour under the
+  approved rules (sections 9-11), now as one table instead of guards in other rows.
+
+### 12.1 The group: what it decides, and what it assigns
+
+| Group stage | Begins when | The escort is assigned | The squad is assigned | Ends when |
+|---|---|---|---|---|
+| Park | no job is due for every member | go to the nearest town lifestone, then hunt alone once all stand there sworn | stand at the stone | a job is due for every member, all sworn: Gather |
+| Gather | a job is due | go to where the squad stands | wait where it stands; **NEW:** hover, if within 100 m of an errand with something to clear | all within 20 m of him: Work |
+| Work, on the road | Gather done, or an errand done with more left | lead to the next errand (`errand_of`) | follow | he stands on the errand's landblock |
+| Work, clearing | something he would fight would notice the squad at the errand | clear it, flying back on if 40 m off | hover 80 m above it, within 100 m of it | nothing there would notice: at the errand |
+| Work, at the errand | on its landblock, nothing to clear | stand by it; fight only what the job seeks or what is after the squad | do their errands: loot, pick up, hand in | every member has handed in: next job due, else Park |
+| Fetch | a member dead or stuck | go back for it | follow him | it is alive and within 20 m: Work |
+| Halt | a member gone from the board, unreachable, or its errand unable to go on | stand at the nearest town lifestone | stand at it | a human changes something |
+
+**NEW: the group decides these once for everyone.** Today each member works them out for itself
+from the board.
+1. Where to gather: where the squad stands, at the parked stone only with all of them at it (cc057eca).
+2. Who founds the squad's fellowship: the member whose name sorts first (ce7e13c1).
+3. Whether the errand is dangerous. It then holds from Gather on, not only once Work reaches it.
+   This is the cell that would have kept B, F and C up high on 2026-11-23.
+4. Which errand comes next: `errand_of` (section 10).
+
+### 12.2 The escort, by stage
+
+| Stage | Rows allowed (plus the reflexes) | When none acts |
+|---|---|---|
+| Park, going to the stone | escort, team, buffs | walk to the stone |
+| Park, hunting alone | every row, as a hunter alone | grow |
+| Gather | escort, team (heals and protections, rules 4-5), buffs | go to the squad |
+| Work, on the road | escort, team, buffs; fight nothing (rule 1); **NEW:** no loot on the road ("ignores what he passes", section 10) | walk on along the route |
+| Work, clearing | escort, fight (only what would notice the squad, section 11), summon as fight, loot (bodies within 5 m), team, buffs | fly back to the errand and stand on it |
+| Work, at the errand | escort, fight (rule 1), summon as fight, loot (he opens bodies so the squad can loot, section 6), team, buffs | stand by the errand |
+| Fetch | escort, team, buffs; fight nothing | go to the member |
+| Halt | team, buffs | stand at the stone |
+
+**NEW: never during a job (Gather, Work, Fetch):** town run, mule, give, salvage, read scrolls,
+grow, explore, keep to the area, follow, catch up, resume the journey (the intent owns his
+journey). Today a town run can win a tick mid-job: `worth_town_run` asks nothing about a job.
+
+### 12.3 A squad member, by stage
+
+Its role already turns fight and the party restock off (sections 6, 10).
+
+| Stage | Rows allowed (plus the reflexes) | When none acts |
+|---|---|---|
+| Stand (Park, Halt) | team, buffs, read scrolls | stand at the stone |
+| Wait (Gather) | team, buffs | stand where it is; **NEW:** hover if the group says the errand is dangerous |
+| Follow (Work on the road, Fetch) | catch up, follow, team, buffs; holds while he fights (rule 6) | follow him |
+| Hover (Work, clearing) | team, buffs | hover 80 m above the errand |
+| Do the errand (Work, at the errand) | loot (bodies he opened), grow (its pursuit's errand), town run (only the giver's hand-in or take-up call), team, buffs | stand by the errand |
+
+**NEW: never during a job:** a town run to sell or restock, mule, give, salvage, explore, keep to
+the area. Its pack holds only quest items (rule 7), so nothing should call for one. One that
+somehow fills waits for Park.
+
+### 12.4 Interruptions
+
+| Need | The escort, on a job | The escort, parked | A squad member |
+|---|---|---|---|
+| Death | recover (a reflex), then go back to the squad; **NEW:** meanwhile the squad holds where it is, hovering if the errand is dangerous, until he is within 20 m | recover, hunt on | recover; the group goes to Fetch for it (section 10) |
+| Pack full | **NEW:** no town run till Park | town run, mule first | **NEW:** no town run till Park |
+
+**Open question.** A full pack stops him opening new bodies (`room.laden`), so at a hunt errand
+the squad could not loot its quest items. Should he still open bodies for the squad while full,
+taking nothing?
