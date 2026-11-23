@@ -276,6 +276,18 @@ impl Client {
                 .all(|m| m.name.as_str() > me)
     }
 
+    /// In an escort's squad, whose founder is the member sorting first (`is_squad_founder`): one
+    /// sorting before this character, in a fellowship of its own, that this one gives way to.
+    fn squad_rival(&self, members: &[u32]) -> Option<String> {
+        let escort = self.escort_leader()?.guid;
+        let me = self.world.stats.name.as_str();
+        (self.autoplay.team.mates.iter())
+            .filter(|m| m.following && m.guid != escort && m.role != Role::Escort)
+            .filter(|m| m.in_fellowship && !members.contains(&m.guid) && m.name.as_str() < me)
+            .min_by(|a, b| a.name.cmp(&b.name))
+            .map(|m| m.name.clone())
+    }
+
     /// The fellowship this character founded is given up when the team's
     /// rightful leader has one of its own (see [`rival_leader`]): the
     /// server refuses no founding (ACE `Player_Fellowship.cs`,
@@ -300,8 +312,8 @@ impl Client {
         }
         let fname = f.name.clone();
         let members: Vec<u32> = f.members.iter().map(|m| m.guid).collect();
-        let Some(rival) = rival_leader(&self.autoplay.team, &members).map(|m| m.name.clone())
-        else {
+        let rival = rival_leader(&self.autoplay.team, &members).map(|m| m.name.clone());
+        let Some(rival) = rival.or_else(|| self.squad_rival(&members)) else {
             self.autoplay.outled_since = None;
             return false;
         };

@@ -703,3 +703,46 @@ fn the_first_of_a_squad_founds_its_xp_sharing_fellowship_and_the_rest_only_accep
     let asked: Vec<u32> = a.autoplay.recruited.iter().map(|(g, _)| *g).collect();
     assert_eq!(asked, vec![0x5000_0010]);
 }
+
+#[test]
+fn a_squad_member_that_founded_a_second_fellowship_gives_it_up_to_the_first_by_name() {
+    // After a restart Squad G founded before it heard A following, and kept G and H apart from
+    // A's fellowship: the team's leader is the escort, in no fellowship, so nothing yielded.
+    let t0 = Instant::now();
+    let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 5);
+    crate::testkit::stand(&mut c, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    c.world.stats.name = "Blargerton Squad G".into();
+    let me = c.world.player_guid.unwrap();
+    let h = 0x5000_0008;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.fellowship = true;
+    team.follow = true;
+    team.lead = false;
+    let fellow = |guid| ac_world::Fellow {
+        guid,
+        ..Default::default()
+    };
+    c.world.fellowship = Some(ac_world::Fellowship {
+        name: "acreborn".into(),
+        leader: me,
+        members: vec![fellow(me), fellow(h)],
+        ..Default::default()
+    });
+    c.autoplay.founded = Some(t0);
+    let mut escort = crate::testkit::mate(0x5000_0001, "Blargerton");
+    escort.role = crate::autoplay::Role::Escort;
+    escort.leader = true;
+    escort.leads = true;
+    let mut a = crate::testkit::mate(0x5000_0002, "Blargerton Squad A");
+    a.following = true;
+    a.in_fellowship = true;
+    let mut hm = crate::testkit::mate(h, "Blargerton Squad H");
+    hm.following = true;
+    hm.in_fellowship = true;
+    c.autoplay.team = crate::testkit::view_of(vec![escort, a, hm]);
+    c.autoplay.team.settled = true;
+    assert!(!c.autoplay_fellowship(t0));
+    assert!(c.autoplay_fellowship(t0 + YIELD_AFTER), "kept apart");
+    assert!(c.autoplay.founded.is_none());
+}
