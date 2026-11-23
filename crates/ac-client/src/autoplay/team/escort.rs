@@ -126,6 +126,8 @@ pub struct SquadWord {
     pub hovering: bool,
     /// An escort dead on a job comes back to his squad: it holds where it is meanwhile.
     pub returning: bool,
+    /// The member an escort names to found the squad's fellowship: the first by name.
+    pub founder: Option<String>,
 }
 
 /// The timers of quest `id`'s rows.
@@ -312,7 +314,7 @@ impl Client {
             .collect()
     }
 
-    fn squad(&self) -> Vec<&Mate> {
+    pub(crate) fn squad(&self) -> Vec<&Mate> {
         let mut squad: Vec<&Mate> = (self.autoplay.team.mates.iter())
             .filter(|m| m.guid != 0 && m.following)
             .collect();

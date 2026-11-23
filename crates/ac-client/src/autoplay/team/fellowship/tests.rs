@@ -645,6 +645,12 @@ fn squad_member(name: &str, others: &[&str], on: bool, parked: bool) -> Client {
         world: here,
         ..Default::default()
     };
+    // He names the first by name to found the squad's fellowship (`SquadWord::founder`).
+    let first = std::iter::once(name)
+        .chain(others.iter().copied())
+        .min()
+        .unwrap();
+    escort.squad.founder = Some(first.into());
     if parked {
         escort.squad.job = Some(crate::autoplay::EscortJob {
             squad: std::iter::once(name)
@@ -734,6 +740,7 @@ fn a_squad_member_that_founded_a_second_fellowship_gives_it_up_to_the_first_by_n
     escort.role = crate::autoplay::Role::Escort;
     escort.leader = true;
     escort.leads = true;
+    escort.squad.founder = Some("Blargerton Squad A".into());
     let mut a = crate::testkit::mate(0x5000_0002, "Blargerton Squad A");
     a.following = true;
     a.in_fellowship = true;
@@ -745,4 +752,16 @@ fn a_squad_member_that_founded_a_second_fellowship_gives_it_up_to_the_first_by_n
     assert!(!c.autoplay_fellowship(t0));
     assert!(c.autoplay_fellowship(t0 + YIELD_AFTER), "kept apart");
     assert!(c.autoplay.founded.is_none());
+}
+
+#[test]
+fn the_squad_founder_is_the_one_its_escort_names_not_one_each_member_works_out() {
+    // Two fellowships formed when members heard different boards; the group names one founder.
+    let mut b = squad_member("Blargerton Squad B", &["Blargerton Squad C"], true, false);
+    assert!(b.is_squad_founder(), "named by the escort");
+    // Squad A is not yet on B's board, but the escort, who hears all, names A: B founds none.
+    b.autoplay.team.mates[0].squad.founder = Some("Blargerton Squad A".into());
+    assert!(!b.is_squad_founder(), "the escort names A");
+    b.autoplay.team.mates[0].squad.founder = None;
+    assert!(!b.is_squad_founder(), "none named yet: none founds");
 }

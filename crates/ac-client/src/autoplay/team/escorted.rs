@@ -25,6 +25,7 @@ impl Client {
                 job: self.autoplay.job.clone(),
                 clearing: self.errand_to_clear(),
                 returning: self.autoplay.escort_returning,
+                founder: self.squad().first().map(|m| m.name.clone()),
                 ..Default::default()
             };
         }
@@ -52,6 +53,7 @@ impl Client {
             clearing: None,
             hovering: self.autoplay.hover.is_some(),
             returning: false,
+            founder: None,
         }
     }
 

@@ -262,29 +262,27 @@ impl Client {
             .is_some_and(|o| self.option_enabled(o))
     }
 
-    /// Whether this character founds its squad's fellowship: following an escort, the first by name
-    /// of the squad following him on the board (Squad A of a chain). Its XP is shared (the founding
-    /// asks it, Player_Fellowship.cs:19-28); the escort, levels apart, stays out (Fellowship.cs:477-492).
+    /// Whether this character founds its squad's fellowship: the member its escort names
+    /// (`SquadWord::founder`, the first by name), one answer for the whole squad. Its XP is shared
+    /// (the founding asks it, Player_Fellowship.cs:19-28); the escort, levels apart, stays out
+    /// (Fellowship.cs:477-492).
     pub(crate) fn is_squad_founder(&self) -> bool {
-        let Some(escort) = self.escort_leader().map(|m| m.guid) else {
-            return false;
-        };
         let me = self.world.stats.name.as_str();
-        !me.is_empty()
-            && (self.autoplay.team.mates.iter())
-                .filter(|m| m.following && m.guid != escort && m.role != Role::Escort)
-                .all(|m| m.name.as_str() > me)
+        let founder = self
+            .escort_leader()
+            .and_then(|m| m.squad.founder.as_deref());
+        !me.is_empty() && founder == Some(me)
     }
 
-    /// In an escort's squad, whose founder is the member sorting first (`is_squad_founder`): one
-    /// sorting before this character, in a fellowship of its own, that this one gives way to.
+    /// In an escort's squad, the founder its escort names when it leads a fellowship of its own
+    /// that this character is not in: the one this character gives way to.
     fn squad_rival(&self, members: &[u32]) -> Option<String> {
-        let escort = self.escort_leader()?.guid;
-        let me = self.world.stats.name.as_str();
+        let founder = self.escort_leader()?.squad.founder.clone()?;
+        if founder == self.world.stats.name {
+            return None;
+        }
         (self.autoplay.team.mates.iter())
-            .filter(|m| m.following && m.guid != escort && m.role != Role::Escort)
-            .filter(|m| m.in_fellowship && !members.contains(&m.guid) && m.name.as_str() < me)
-            .min_by(|a, b| a.name.cmp(&b.name))
+            .find(|m| m.name == founder && m.in_fellowship && !members.contains(&m.guid))
             .map(|m| m.name.clone())
     }
 
