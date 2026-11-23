@@ -1,15 +1,16 @@
-//! Mules: characters on accounts of their own holding what a character of this process keeps.
-//! A character wanting a mule (`Client::is_mule_wanted`) gets the roster's roomiest, logged in,
-//! told it is a mule, its place handed over; a delivery (`deliver`) logs in every mule holding
-//! some of it, as many at once as it needs. A mule is logged off once nothing wants it. With none
-//! that has room a new account and character are made (ACE makes an account at its first login,
+//! Mules: characters on accounts of their own holding what a character of this process keeps, one
+//! pool kept apart by shelf (`Shelf`). A character wanting a mule (`Client::is_mule_wanted`) gets
+//! the roomiest of the shelf it loads, shelf by shelf, logged in, its place handed over; a
+//! delivery (`deliver`) logs in every mule holding some of it, as many at once as it needs. A
+//! mule is logged off once nothing wants it. With none that has room a new account and character
+//! are made (ACE makes an account at its first login,
 //! AuthenticationHandler.cs:63). The roster, passwords with it, is `mules.json` (owner-only),
 //! written the moment it changes: a host that never saves its settings must not lose an account.
 
 use std::hash::{BuildHasher, Hasher};
 use std::time::{Duration, Instant};
 
-use ac_client::autoplay::Meet;
+use ac_client::autoplay::{Meet, Shelf};
 use ac_client::creation::CreateSpec;
 use ac_client::{Client, Event};
 use serde::{Deserialize, Serialize};
@@ -47,6 +48,9 @@ pub struct Mule {
     /// Never came into the world (its name refused, its login failed): kept, its account being
     /// made, but never picked.
     pub failed: bool,
+    /// The shelf it holds (`Shelf`); `None` for one given none yet, which the first shelf wanting
+    /// room takes. What it held before keeps where it is.
+    pub shelf: Option<Shelf>,
 }
 
 /// The roster file: the mules, and what they delivered to whom (receiver account to guids),
@@ -65,6 +69,8 @@ struct Loading {
     mule: String,
     /// The account of the character loading it.
     hunter: String,
+    /// The shelf loaded onto it.
+    shelf: Shelf,
 }
 
 /// The mule host plugin.
@@ -239,8 +245,9 @@ impl Mules {
         }
     }
 
-    /// Where the mule on `account` can be met: in the world, out of the Academy, not shopping.
-    fn place_of(&self, cx: &Ctx, account: &str) -> Option<Meet> {
+    /// Where the mule on `account` can be met, for `shelf`: in the world, out of the Academy, not
+    /// shopping.
+    fn place_of(&self, cx: &Ctx, account: &str, shelf: Option<Shelf>) -> Option<Meet> {
         let m = self.roster.iter().find(|m| m.account == account)?;
         let c = &cx.clients[session_of(cx, &m.host, account)?];
         let pl = c.player.as_ref().filter(|_| c.is_mule_parked())?;
@@ -250,6 +257,7 @@ impl Mules {
                 at: pl.world_position(),
                 cell: pl.cell,
             },
+            shelf,
         })
     }
 
@@ -268,9 +276,21 @@ impl Mules {
             self.loading = None;
             return;
         };
-        let meet = self.place_of(cx, &l.mule);
+        let meet = self.place_of(cx, &l.mule, Some(l.shelf));
         let hunter = &mut cx.clients[h];
-        if !hunter.is_mule_wanted() {
+        // Its shelf loaded with another to go: let go for that shelf's mule, the loading going on.
+        let wanted = hunter.is_mule_wanted();
+        if wanted && hunter.mule_shelf_wanted().is_some_and(|s| s != l.shelf) {
+            hunter.next_mule_shelf();
+            tracing::info!(
+                "mules: {} loaded with {}",
+                self.roster[i].character,
+                l.shelf.label()
+            );
+            self.loading = None;
+            return;
+        }
+        if !wanted {
             if hunter.is_mule_full() {
                 self.roster[i].room = Some(0);
             }
@@ -308,22 +328,26 @@ impl Mules {
         }
     }
 
-    /// A character wanting a mule gets the roster's roomiest, or a new one.
+    /// A character wanting a mule gets the roomiest of the shelf it loads, else one with no
+    /// shelf yet, else a new one for that shelf.
     fn send_for(&mut self, cx: &mut Ctx) {
         let wanting = cx
             .clients
             .iter_mut()
             .filter(|c| !c.autoplay.config.mule)
             .find_map(|c| {
-                c.is_mule_wanted().then(|| {
-                    (
-                        c.config.host.clone(),
-                        c.config.account.clone(),
-                        c.world.stats.name.trim().to_string(),
-                    )
-                })
+                let shelf = c
+                    .is_mule_wanted()
+                    .then(|| c.mule_shelf_wanted())
+                    .flatten()?;
+                Some((
+                    c.config.host.clone(),
+                    c.config.account.clone(),
+                    c.world.stats.name.trim().to_string(),
+                    shelf,
+                ))
             });
-        let Some((host, hunter, hunter_name)) = wanting else {
+        let Some((host, hunter, hunter_name, shelf)) = wanting else {
             return;
         };
         // One out for a delivery may be loaded too; one being logged off may not be had.
@@ -333,7 +357,7 @@ impl Mules {
             .map(|c| c.config.account.clone())
             .filter(|a| !self.wanted().contains(a))
             .collect();
-        let i = match pick(&self.roster, &host, &busy) {
+        let i = match pick(&self.roster, &host, &busy, shelf) {
             Some(i) => i,
             None => {
                 // Numbered past every mule ever made here: a dropped one's name may be taken.
@@ -349,19 +373,23 @@ impl Mules {
                     account,
                     password,
                     character: character.clone(),
+                    shelf: Some(shelf),
                     ..Default::default()
                 });
                 tracing::info!("mules: making {character} for {hunter_name}");
                 self.roster.len() - 1
             }
         };
+        self.roster[i].shelf = Some(shelf);
         tracing::info!(
-            "mules: {} is for {hunter_name} to load",
-            self.roster[i].character
+            "mules: {} is for {hunter_name} to load with {}",
+            self.roster[i].character,
+            shelf.label()
         );
         self.loading = Some(Loading {
             mule: self.roster[i].account.clone(),
             hunter,
+            shelf,
         });
     }
 }
@@ -464,16 +492,22 @@ fn session_of(cx: &Ctx, host: &str, account: &str) -> Option<usize> {
         .position(|c| c.config.account == account && c.config.host == host)
 }
 
-/// The roster's mule on `host` with the most room, not logged in (`running`) and not full; one
-/// never in the world counts as roomy, a new one about to be made.
-fn pick(roster: &[Mule], host: &str, running: &[String]) -> Option<usize> {
-    roster
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| m.host == host && !m.failed && !running.contains(&m.account))
-        .filter(|(_, m)| m.room.is_none_or(|r| r >= ROOM_LEAST))
-        .max_by_key(|(_, m)| m.room.unwrap_or(u32::MAX))
-        .map(|(i, _)| i)
+/// The roster's mule on `host` for `shelf` with the most room, not logged in (`running`) and not
+/// full, else the roomiest with no shelf yet; one never in the world counts as roomy.
+fn pick(roster: &[Mule], host: &str, running: &[String], shelf: Shelf) -> Option<usize> {
+    let free = |m: &Mule| {
+        m.host == host
+            && !m.failed
+            && !running.contains(&m.account)
+            && m.room.is_none_or(|r| r >= ROOM_LEAST)
+    };
+    let roomiest = |of: Option<Shelf>| {
+        (roster.iter().enumerate())
+            .filter(|(_, m)| free(m) && m.shelf == of)
+            .max_by_key(|(_, m)| m.room.unwrap_or(u32::MAX))
+            .map(|(i, _)| i)
+    };
+    roomiest(Some(shelf)).or_else(|| roomiest(None))
 }
 
 /// The `n`th mule's account and character: the hunter's account and name with "mule" and a

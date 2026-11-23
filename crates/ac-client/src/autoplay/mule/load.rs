@@ -38,6 +38,8 @@ pub struct Meet {
     /// The mule's character name.
     pub name: String,
     pub place: ac_world::Place,
+    /// The shelf it is loaded with (`mule_shelf_wanted`); `None` for everything, or a delivery.
+    pub shelf: Option<super::Shelf>,
 }
 
 /// The loading of a mule, from the pack running low until all is given or the mule is full.
@@ -212,6 +214,32 @@ impl Client {
             .collect()
     }
 
+    /// The shelf a mule is wanted for now: the first with something to load the last mule did not
+    /// refuse. One mule is loaded a shelf at a time, each shelf on mules of its own.
+    pub fn mule_shelf_wanted(&self) -> Option<super::Shelf> {
+        let refused = &self.autoplay.muling.refused;
+        let objects = &self.world.objects;
+        (self.mule_load().into_iter())
+            .filter(|g| !refused.contains(g))
+            .filter_map(|g| objects.get(&g).map(|o| super::Shelf::of(o.item_type)))
+            .min()
+    }
+
+    /// Let the mule met go for the next shelf's (`mule_shelf_wanted`), still loading.
+    pub fn next_mule_shelf(&mut self) {
+        self.autoplay.muling.meet = None;
+    }
+
+    /// What goes to a mule of `shelf` (`mule_load`); with no shelf, all of it.
+    fn shelf_load(&self, shelf: Option<super::Shelf>) -> Vec<u32> {
+        let load = self.mule_load();
+        let Some(shelf) = shelf else {
+            return load;
+        };
+        let of = |g: &u32| (self.world.objects.get(g)).map(|o| super::Shelf::of(o.item_type));
+        load.into_iter().filter(|g| of(g) == Some(shelf)).collect()
+    }
+
     /// Whether `guid` is applied to something (a kit, a lockpick, a mana stone): ACE `Usable`'s
     /// target bits.
     fn is_tool(&self, guid: u32) -> bool {
@@ -257,7 +285,7 @@ impl Client {
         if let Some(g) = self.giving.as_ref() {
             return !g.by_hand;
         }
-        let load = self.mule_load();
+        let load = self.shelf_load(meet.shelf);
         let unknown: Vec<u32> = self.unappraised_load();
         if !unknown.is_empty() {
             self.appraise_many(unknown);
@@ -269,6 +297,11 @@ impl Client {
             let (held, load): (Vec<u32>, Vec<u32>) =
                 load.into_iter().partition(|g| self.is_give_refused(*g));
             let held_back = held.len();
+            // Its shelf given, with another still to load: its host sends that shelf's mule.
+            if load.is_empty() && held_back == 0 && self.mule_shelf_wanted().is_some() {
+                tracing::info!("muling: done with {}, another shelf to load", meet.name);
+                return false;
+            }
             if load.is_empty() {
                 // Given all it would take: what the server held back stayed for want of room.
                 self.autoplay.muling.mule_full = held_back > 0;

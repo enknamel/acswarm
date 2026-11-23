@@ -177,7 +177,7 @@ impl Mules {
         let next = mules
             .iter()
             .filter(|m| d.items.iter().any(|(a, _)| a == *m))
-            .find_map(|m| self.place_of(cx, m));
+            .find_map(|m| self.place_of(cx, m, None));
         cx.clients[r].set_mule_fetch(next);
         if d.items.is_empty() {
             tracing::info!("mules: the delivery for {receiver} has all come");

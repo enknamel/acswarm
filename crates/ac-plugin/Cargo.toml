@@ -24,3 +24,5 @@ tracing.workspace = true
 [dev-dependencies]
 # The data directory for tests that read the archives.
 ac-dat = { path = "../ac-dat" }
+# Offline clients and items for tests (`ac_client::testkit`).
+ac-client = { path = "../ac-client", features = ["testkit"] }

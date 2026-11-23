@@ -161,6 +161,7 @@ fn a_low_pack_wants_a_mule_goes_to_it_loads_it_and_lets_it_go() {
     c.set_mule_meet(Some(Meet {
         name: "Mule".into(),
         place,
+        shelf: None,
     }));
     assert!(c.autoplay_mule(now), "set off for the mule");
     assert!(c.giving.is_none(), "nothing given out of reach");
@@ -192,6 +193,7 @@ fn a_mule_that_took_no_more_is_let_go_before_another_is_wanted() {
     c.set_mule_meet(Some(Meet {
         name: "Mule".into(),
         place,
+        shelf: None,
     }));
     assert!(c.autoplay_mule(now), "loading the mule");
     c.tick_giving(now);
@@ -215,6 +217,7 @@ fn a_character_fetching_a_delivery_goes_to_the_mule_and_waits_by_it() {
     c.set_mule_fetch(Some(Meet {
         name: "Mule".into(),
         place,
+        shelf: None,
     }));
     assert!(c.autoplay_mule(now), "set off for the mule");
     assert!(c.autoplay.status.contains("for a delivery"));
@@ -268,6 +271,7 @@ fn a_trip_to_the_mule_is_not_taken_back_to_the_area() {
     c.autoplay.muling.meet = Some(Meet {
         name: "Mule".into(),
         place,
+        shelf: None,
     });
     assert!(
         !c.autoplay_keep_to_area(now),
@@ -343,4 +347,59 @@ fn a_heavy_pack_with_loot_to_sell_leaves_the_mule_to_the_run() {
     // Sold, and still heavy with what he keeps: the mule.
     c.world.objects.remove(&0x8000_0032);
     assert!(c.is_mule_wanted(), "sold down and still heavy, no mule");
+}
+
+#[test]
+fn each_kind_has_its_shelf_by_item_type() {
+    use crate::autoplay::Shelf;
+    assert_eq!(Shelf::of(kind::TINKERING_MATERIAL), Shelf::Salvage);
+    assert_eq!(Shelf::of(kind::KEY), Shelf::Keys);
+    assert_eq!(Shelf::of(kind::ARMOR), Shelf::Armor);
+    assert_eq!(Shelf::of(kind::CLOTHING), Shelf::Armor);
+    assert_eq!(Shelf::of(kind::MELEE_WEAPON), Shelf::Weapons);
+    assert_eq!(Shelf::of(kind::MISSILE_WEAPON), Shelf::Weapons);
+    assert_eq!(Shelf::of(kind::CASTER), Shelf::Weapons);
+    assert_eq!(Shelf::of(kind::JEWELRY), Shelf::Other);
+    assert_eq!(Shelf::of(kind::GEM), Shelf::Other);
+}
+
+#[test]
+fn a_bag_of_salvage_and_a_breastplate_go_to_two_mules_a_shelf_each() {
+    // The user (2026-11-23): mules are one pool, salvage, keys, armor and weapons kept apart.
+    use crate::autoplay::Shelf;
+    let now = Instant::now();
+    let mut c = hunter();
+    let (bag, plate) = (0x8000_0011, 0x8000_0012);
+    carried(
+        &mut c,
+        bag,
+        "Salvaged Steel",
+        kind::TINKERING_MATERIAL,
+        LootAction::Salvage,
+    );
+    let o = c.world.objects.get_mut(&bag).unwrap();
+    o.structure = 100;
+    o.usable = 0x0008_0008;
+    carried(&mut c, plate, "Breastplate", kind::ARMOR, LootAction::Keep);
+    let mut load = c.mule_load();
+    load.sort_unstable();
+    assert_eq!(load, vec![bag, plate]);
+    c.autoplay.muling.loading = true;
+    assert_eq!(c.mule_shelf_wanted(), Some(Shelf::Salvage));
+    let place = mule_at(&mut c, 2.0);
+    c.set_mule_meet(Some(Meet {
+        name: "Mule".into(),
+        place,
+        shelf: Some(Shelf::Salvage),
+    }));
+    assert!(c.autoplay_mule(now), "loading the salvage mule");
+    assert_eq!(c.giving.as_ref().map(|g| g.items.clone()), Some(vec![bag]));
+    c.giving = None;
+    c.world.objects.remove(&bag);
+    assert!(!c.autoplay_mule(now), "done with the salvage mule");
+    assert!(
+        c.autoplay.muling.loading,
+        "still loading: the breastplate's shelf"
+    );
+    assert_eq!(c.mule_shelf_wanted(), Some(Shelf::Armor));
 }

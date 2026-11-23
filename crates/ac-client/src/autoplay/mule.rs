@@ -11,10 +11,12 @@ use crate::Client;
 
 mod hold;
 mod load;
+mod shelf;
 
 pub(crate) use hold::MULE_REFLEXES;
 pub(crate) use load::Muling;
 pub use load::{Delivery, Meet};
+pub use shelf::Shelf;
 
 impl Client {
     /// Hand Give-tagged items to the player their rule names, when in view and in reach; true

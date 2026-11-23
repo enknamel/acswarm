@@ -93,7 +93,7 @@ use loot::owed::{corpse_within_reach, killed_by_us, whose_to_ask, Whose, KILL_SP
 pub(crate) use loot::room::Room;
 pub(crate) use loot::take::refused_item;
 pub(crate) use loot::walk::CorpseWalk;
-pub use mule::{Delivery, Meet};
+pub use mule::{Delivery, Meet, Shelf};
 pub use team::escort::{EscortJob, JobPlace, JobStage, SquadWord};
 pub(crate) use team::fellowship::FELLOWSHIP_FULL;
 #[cfg(doc)]

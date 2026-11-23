@@ -768,6 +768,7 @@ fn a_run_stands_aside_for_the_mule() {
             at: me - glam::Vec3::X * 60.0,
             cell: holtburg,
         },
+        shelf: None,
     });
     assert_eq!(
         worth_town_run(&c, now),
@@ -930,6 +931,7 @@ fn a_run_to_sell_loads_the_mule_first_then_sells() {
     c.set_mule_meet(Some(crate::autoplay::Meet {
         name: "Mule".into(),
         place,
+        shelf: None,
     }));
     assert!(c.autoplay_mule(now), "the mule not loaded");
     assert_eq!(c.giving.as_ref().map(|g| g.to), Some(MULE_GUID));
