@@ -596,9 +596,18 @@ impl Client {
             }
             return;
         }
+        // Under a duty the journey is its intent's: it walks on with no row acting, its own row
+        // standing aside included, and is held only while another acts (docs/movement-plan.md).
+        let intent = self.is_intent_journey(row);
+        let acting = self.autoplay.step.filter(|_| !aside || intent);
+        if acting.is_none() && intent {
+            if std::mem::take(&mut self.travel.held) {
+                tracing::info!("travel: {row}'s journey walks on for its intent");
+            }
+            return;
+        }
         // Put down, not refused: its row reads a journey broken off and walks it on when it acts.
         // A hop in the air is held instead, so its landing is seen as the step's.
-        let acting = self.autoplay.step.filter(|_| !aside);
         if acting.is_none() && !self.autoplay.is_hopping(self.frame_at) {
             tracing::info!("travel: {row} stood aside; its journey is put down");
             self.end_trip();

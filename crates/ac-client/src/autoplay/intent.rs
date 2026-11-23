@@ -120,18 +120,10 @@ fn job_stage(stage: &JobStage) -> String {
 }
 
 /// The goal rows an escort may run leading his squad: gathering, on the road, fetching, halted
-/// (docs/squad-design.md 12.2). `resume the journey` until the intent owns the journey (step 3).
-const ESCORT_LEADING: &[&str] = &["escort", "team", "buffs", "resume the journey"];
+/// (docs/squad-design.md 12.2); his journey is the intent's, never resumed by another row.
+const ESCORT_LEADING: &[&str] = &["escort", "team", "buffs"];
 /// The goal rows an escort may run on the errand's landblock, clearing it or standing by it.
-const ESCORT_AT_ERRAND: &[&str] = &[
-    "escort",
-    "fight",
-    "summon",
-    "loot",
-    "team",
-    "buffs",
-    "resume the journey",
-];
+const ESCORT_AT_ERRAND: &[&str] = &["escort", "fight", "summon", "loot", "team", "buffs"];
 /// The goal rows a squad member may run standing at the stone, parked or halted (12.3): the follow
 /// rows stand it there, and a town run between jobs when needed.
 const MEMBER_STANDING: &[&str] = &[
@@ -147,7 +139,7 @@ const MEMBER_FOLLOWING: &[&str] = &["catch up", "follow", "team", "buffs"];
 /// The goal rows a squad member may run at a hunt errand: it loots the bodies he opens.
 const MEMBER_AT_HUNT: &[&str] = &["catch up", "follow", "loot", "team", "buffs"];
 /// The goal rows a squad member may run let go to its own errand: its pursuit (`grow`) and the
-/// giver's call (`town run`) do it.
+/// giver's call (`town run`) do it; a visit to a giver, no row's, is resumed after a corpse.
 const MEMBER_ON_ERRAND: &[&str] = &[
     "catch up",
     "follow",
@@ -206,6 +198,13 @@ impl Client {
         let mut goals = crate::steps::weigh(self, now);
         goals.retain(|row| duty.allows(row));
         goals
+    }
+
+    /// Whether the journey `row` set off is its intent's: a row the character's duty allows, under
+    /// a duty; it walks on when no row acts (docs/movement-plan.md, a journey under a duty).
+    pub(crate) fn is_intent_journey(&self, row: &str) -> bool {
+        let rows = self.duty(self.frame_at).rows();
+        rows.is_some_and(|rows| rows.contains(&row))
     }
 
     /// This character's duty under its intent now (docs/squad-design.md section 12).

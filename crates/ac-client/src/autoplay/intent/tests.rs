@@ -179,3 +179,51 @@ fn a_squad_member_runs_its_pursuit_only_once_let_go_to_its_errand() {
     assert_eq!(c.duty(now), Duty::MemberStanding);
     assert!(!c.weigh_duties(now).has_row("grow"));
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escorts_journey_walks_on_when_no_row_acts_and_is_put_down_only_off_duty() {
+    // At the source the escort row stood aside for a fight it would not pick, nothing acted, and
+    // his journey to the errand was put down and planned again tick after tick.
+    let mut c = testkit::standing_at(HOLTBURG, Vec3::new(84.0, 7.1, 94.0));
+    c.world.stats.name = "Blargerton".into();
+    c.world.player_guid = Some(0x5000_0001);
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    let me = c.my_position().unwrap();
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.cell = HOLTBURG;
+    a.world = me + Vec3::new(3.0, 0.0, 0.0);
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(working());
+    let there = ac_world::Place::on_map(me.truncate() + glam::Vec2::new(250.0, 0.0));
+    c.autoplay.running = Some("escort");
+    assert!(
+        c.journey_to(there, crate::travel::ARRIVE),
+        "no way 250 m east"
+    );
+    c.autoplay.running = None;
+    let settle = |c: &mut Client, step: Option<&'static str>| {
+        c.autoplay.tick += 1;
+        c.journey_row_aside("escort");
+        c.autoplay.step = step;
+        c.settle_going();
+    };
+    settle(&mut c, Some("buffs"));
+    assert!(c.is_journey_held(), "held while a buff goes up");
+    settle(&mut c, None);
+    assert!(
+        c.traveling() && !c.is_journey_held(),
+        "walks on with no row acting"
+    );
+    // Off duty (no job), a row's journey goes as before: put down when its row stands aside.
+    c.autoplay.job = None;
+    settle(&mut c, None);
+    assert!(!c.traveling(), "put down off duty");
+}
