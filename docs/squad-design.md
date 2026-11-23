@@ -423,8 +423,8 @@ from the board.
 | Halt | team, buffs | stand at the stone |
 
 **NEW: never during a job (Gather, Work, Fetch):** town run, mule, give, salvage, read scrolls,
-grow, explore, keep to the area, follow, catch up. `resume the journey` stays allowed until the
-intent owns his journey (docs/intent-tree.md step 3). Today a town run can win a tick mid-job: `worth_town_run` asks nothing about a job.
+grow, explore, keep to the area, follow, catch up, resume the journey (his journey is the
+intent's: docs/movement-plan.md). Today a town run can win a tick mid-job: `worth_town_run` asks nothing about a job.
 
 ### 12.3 A squad member, by stage
 

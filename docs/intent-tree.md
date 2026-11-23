@@ -55,6 +55,9 @@ loop between any number of states fails it.
 
 ## Steps, each on main with a test that fails without it
 
+Built 2026-11-23: steps 1-3 (paths logged; docs/squad-design.md section 12's tables gate the rows
+and the group's decisions; a journey under a duty is the intent's).
+
 1. **Paths derived and logged, no behaviour change** (`Client::intent_path`, telemetry `intent`,
    `tools/telemetry.py --intent`). Derived per character from today's roles and stages.
 2. **The escort job group decides**: one gather spot, one fellowship founder, when the errand is
