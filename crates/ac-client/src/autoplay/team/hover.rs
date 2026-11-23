@@ -18,22 +18,59 @@ use crate::{Client, Goal};
 pub(crate) const HOVER_ABOVE: f32 = 80.0;
 /// Metres (flat) from the errand being cleared within which a member takes to the air.
 pub(crate) const HOVER_NEAR: f32 = 100.0;
-/// Metres (3D) from the errand a creature the escort would fight keeps it uncleared: twice ACE's
-/// default awareness (18 m, Monster_Awareness.cs:377), and some.
+/// Metres (3D) from the errand he clears past which he flies back to it before fighting on.
 pub(crate) const CLEAR_RADIUS: f32 = 40.0;
 
+/// Whether `o` stands where it would notice a member at the errand `at`: within its own visual
+/// awareness, in 3D (Monster_Awareness.cs:288); one that would not is left to stand.
+pub(crate) fn is_seeing_errand(o: &ac_world::WorldObject, at: Vec3) -> bool {
+    let sees = ac_world::awareness::sees_within(o.weenie_class_id);
+    o.world_pos().is_some_and(|p| p.distance(at) <= sees)
+}
+
 impl Client {
-    /// The errand this escort clears for his squad: a job's pickup or hand-in outdoors with a
-    /// creature he would fight within [`CLEAR_RADIUS`] of it; `None` once there is none.
+    /// The errand this escort clears for his squad: a job's pickup or hand-in outdoors that a
+    /// creature he would fight sees (`is_seeing_errand`); `None` once none does.
     pub(crate) fn errand_to_clear(&self) -> Option<JobPlace> {
         let e = (self.job_errand()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
         let cfg = &self.autoplay.config.fight;
-        let foe = self.world.objects.values().any(|o| {
-            o.world_pos()
-                .is_some_and(|at| at.distance(e.at) <= CLEAR_RADIUS)
-                && self.would_fight(o, cfg, false, self.frame_at)
-        });
+        let foe =
+            self.world.objects.values().any(|o| {
+                is_seeing_errand(o, e.at) && self.would_fight(o, cfg, false, self.frame_at)
+            });
         foe.then_some(e)
+    }
+
+    /// Whether he is off the errand he clears: more than [`CLEAR_RADIUS`] from it, or flying back to
+    /// it; he flies there before he fights on (a fall off its roof walked him round the hill).
+    pub(crate) fn is_off_errand_cleared(&self) -> bool {
+        let (Some(e), Some(me)) = (self.errand_to_clear(), self.my_position()) else {
+            return false;
+        };
+        me.distance(e.at) > CLEAR_RADIUS || self.noclip()
+    }
+
+    /// Fly straight to the errand he clears, `e`; on it, the flying ends and the fight row has him.
+    /// True while flying there; false on it, or with flying refused (then it is walked).
+    pub(crate) fn fly_to_errand(&mut self, e: &JobPlace, now: Instant) -> bool {
+        let Some(me) = self.my_position() else {
+            return false;
+        };
+        if reached(me, e.at, crate::travel::ARRIVE) {
+            self.set_noclip(false);
+            return false;
+        }
+        if !self.set_noclip(true) {
+            return false;
+        }
+        if self.traveling() {
+            self.cancel_travel();
+        }
+        let owner = self.step_owner();
+        let _ = self.go(owner, self.hover_goal(e.at), now);
+        self.autoplay
+            .say(Doing::Traveling, "flying to the errand he clears");
+        true
     }
 
     /// Near the errand its escort clears (`SquadWord::clearing`), fly straight up above it and

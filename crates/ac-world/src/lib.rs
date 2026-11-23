@@ -7,6 +7,7 @@ pub mod academy;
 pub mod allegiance;
 mod apply;
 pub mod arenas;
+pub mod awareness;
 pub mod buffs;
 pub mod elements;
 pub mod fletching;

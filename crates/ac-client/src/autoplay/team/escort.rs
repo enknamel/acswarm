@@ -628,6 +628,8 @@ impl Client {
                 .iter()
                 .all(|m| m.squad.sworn && m.world.distance(*at) <= ESCORT_PARKED),
             JobStage::Gather { .. } | JobStage::Fetch { .. } => true,
+            // Off an errand he clears, he flies back to it before fighting on (section 11).
+            JobStage::Work if self.is_off_errand_cleared() => true,
             // At the errand he stands by for the squad, his own hunting, town runs and grounds
             // left; at the source a fight in hand, or one the fight row will pick, is its (rule 1).
             JobStage::Work => {
@@ -716,6 +718,15 @@ impl Client {
                 (at, format!("going back for {who}"))
             }
             JobStage::Work => {
+                // A dangerous errand is flown to and fought from (docs/squad-design.md section 11).
+                let clearing = self
+                    .errand_to_clear()
+                    .filter(|_| self.is_off_errand_cleared());
+                if let Some(e) = clearing {
+                    if self.fly_to_errand(&e, now) {
+                        return true;
+                    }
+                }
                 let errand = self.job_errand().filter(|_| !self.is_at_errand());
                 let Some(e) = errand else {
                     self.autoplay.say(

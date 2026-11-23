@@ -320,22 +320,18 @@ impl Client {
         // An errand he clears while the squad hovers: whatever stands about it (`errand_to_clear`).
         let clearing = self.errand_to_clear().map(|e| e.at);
         let candidates: Vec<(u32, glam::Vec3)> = if escorting {
-            let about = |at: &glam::Vec3| {
-                clearing
-                    .is_some_and(|c| at.distance(c) <= crate::autoplay::team::hover::CLEAR_RADIUS)
+            let about = |o: &ac_world::WorldObject| {
+                clearing.is_some_and(|c| crate::autoplay::team::hover::is_seeing_errand(o, c))
             };
-            let kept = |g: &u32, at: &glam::Vec3| {
+            let kept = |g: &u32| {
                 self.world.objects.get(g).is_some_and(|o| {
                     source.contains(&o.weenie_class_id)
                         || on_mates.contains(g)
                         || self.hit_lately_by(&o.name)
-                        || about(at)
+                        || about(o)
                 })
             };
-            candidates
-                .into_iter()
-                .filter(|(g, at)| kept(g, at))
-                .collect()
+            candidates.into_iter().filter(|(g, _)| kept(g)).collect()
         } else {
             candidates
         };

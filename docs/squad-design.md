@@ -359,8 +359,11 @@ Warlocks and Champions of the Blood killed two members while Blargerton only dod
 The user's rule: the squad flies out of the monsters' range but close by, Blargerton clears the
 spot, then the squad flies in and loots.
 
-- He clears a job's pickup or hand-in outdoors of every creature he would fight within 40 m of it
-  (`CLEAR_RADIUS`), whether or not it has attacked anyone. While one stands there he says the errand
+- He clears a job's pickup or hand-in outdoors of every creature he would fight that would notice
+  a member standing on it: within the creature's own VisualAwarenessRange of it, in 3D (18 m by
+  default, a Champion of the Blood's 24 m; `ac_world::awareness`, Monster_Awareness.cs:288, 377),
+  whether or not it has attacked anyone. One that would not notice the squad is left standing
+  (the user's rule, 2026-11-22). While one stands there he says the errand
   he clears (`SquadWord::clearing`). There, as on every errand's landblock, rule 1 holds: his saved
   hunting area and his own pursuit do not narrow his fight.
 - A member within 100 m of it (flat, `HOVER_NEAR`) flies straight up, then hovers 80 m above it
@@ -369,4 +372,7 @@ spot, then the squad flies in and loots.
   (`SquadWord::hovering`).
 - Once none stands there, each flies down to it, never dropped from the height, and is let go to its
   errand. Should one come back, they go up again.
+- He flies to the errand he clears and fights from it. More than 40 m (3D, `CLEAR_RADIUS`) off it,
+  knocked or fallen off its roof, he flies straight back before fighting on, and lands on it (the
+  user's rule, 2026-11-22).
 - Not built yet: flying the job's road itself, out of reach.

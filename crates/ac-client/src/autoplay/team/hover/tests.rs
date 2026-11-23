@@ -102,3 +102,77 @@ fn a_member_hovers_out_of_reach_above_the_errand_being_cleared_and_flies_down_on
     );
     assert!(!c.squad_word().hovering);
 }
+
+/// Blargerton at work on [`working`] in the Holtburg field, Squad A hovering above its pickup at
+/// `off` metres east of him; a level-120 escort that may fly.
+fn escort_with_pickup(off: f32) -> (Client, JobPlace) {
+    let mut c = testkit::character_of_level(testkit::no_data(), 120);
+    testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 84.0, 94.0));
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    c.autoplay.config.enabled = true;
+    c.autoplay.config.team.enabled = true;
+    c.autoplay.config.team.role = Role::Escort;
+    let me = c.my_position().expect("on its feet");
+    let errand = pickup(me + Vec3::new(off, 0.0, 0.0));
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = errand.at + Vec3::Z * HOVER_ABOVE;
+    a.squad.hovering = true;
+    a.squad.errand = Some(errand.clone());
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.job = Some(working());
+    (c, errand)
+}
+
+#[test]
+fn an_escort_clears_only_what_would_see_the_squad_at_the_errand() {
+    // At the Tamian note he went after every creature within 40 m of it; a Warlock of the Blood
+    // notices a player 18 m off (VisualAwarenessRange), so one 25 m off never troubles the squad.
+    let (mut c, errand) = escort_with_pickup(5.0);
+    let warlock = testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 30.0).guid;
+    let cfg = c.autoplay.config.fight.clone();
+    assert_eq!(c.errand_to_clear(), None, "25 m off the errand");
+    assert_eq!(c.pick_target(&cfg, Instant::now()), None);
+    let near = errand.at + Vec3::new(15.0, 0.0, 0.0);
+    c.world.objects.get_mut(&warlock).unwrap().position = Some(
+        ac_world::object::Position::new_flat(HOLTBURG, near - ac_world::landblock_origin(HOLTBURG)),
+    );
+    assert!(c.errand_to_clear().is_some(), "15 m off the errand");
+    assert_eq!(c.pick_target(&cfg, Instant::now()), Some(warlock));
+}
+
+#[test]
+fn an_escort_off_the_errand_he_clears_flies_back_to_it_and_lands() {
+    // Off the note's roof he fought from below and walked the hill round; the user: fly back.
+    let (mut c, errand) = escort_with_pickup(60.0);
+    let warlock = testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 0.0).guid;
+    let beside = errand.at + Vec3::new(0.0, 15.0, 0.0) - ac_world::landblock_origin(HOLTBURG);
+    c.world.objects.get_mut(&warlock).unwrap().position =
+        Some(ac_world::object::Position::new_flat(HOLTBURG, beside));
+    // His spells reach it from there (Shock Arc VII reached 70 m at the note).
+    c.autoplay.config.fight.radius = 100.0;
+    let mut now = Instant::now();
+    c.a_fight_in_sight(now);
+    assert!(c.escort_due(now), "left to the fight from 60 m off");
+    let dt = Duration::from_millis(50);
+    let mut flew = false;
+    for _ in 0..60 * 20 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        flew |= c.noclip();
+        let me = c.my_position().unwrap();
+        if !c.noclip() && reached(me, errand.at, crate::travel::ARRIVE) {
+            break;
+        }
+    }
+    let me = c.my_position().unwrap();
+    assert!(flew, "walked back");
+    assert!(
+        reached(me, errand.at, crate::travel::ARRIVE),
+        "at {me}, not {}",
+        errand.at
+    );
+    assert!(!c.noclip(), "still flying on the errand");
+}
