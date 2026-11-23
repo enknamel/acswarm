@@ -471,8 +471,8 @@ impl Client {
             .is_some_and(|&(_, _, since)| now.duration_since(since) >= STUCK_FOR)
     }
 
-    /// With no job in hand: one due for the whole squad, all sworn, gathers it (from `parked`, or
-    /// where its first member stands); else it is parked at the town lifestone nearest.
+    /// With no job in hand: one due for the whole squad, all sworn, gathers it where it stands
+    /// (`parked` only with every member at it); else it is parked at the town lifestone nearest.
     fn park_or_gather(
         &self,
         squad: &[Mate],
@@ -485,7 +485,12 @@ impl Client {
         let ready = !squad.is_empty() && squad.iter().all(|m| m.squad.sworn);
         let jobs = self.jobs_open(squad);
         if let Some(quest) = choose_job(&jobs, &waits, unix).filter(|_| ready) {
-            let at = parked.or_else(|| {
+            // A stone the squad is not at is no place to gather it (it stood together beside him
+            // after a restart and was walked 2.6 km to the stone nearest).
+            let at_it = |p: &ac_world::Place| {
+                (squad.iter()).all(|m| m.world.distance(p.at) <= ESCORT_PARKED)
+            };
+            let at = parked.filter(at_it).or_else(|| {
                 let first = squad.first()?;
                 Some(ac_world::Place {
                     at: first.world,

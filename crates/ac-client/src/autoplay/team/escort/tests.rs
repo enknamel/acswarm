@@ -728,3 +728,29 @@ fn an_escort_at_its_source_hands_no_tick_to_a_fight_it_will_not_pick() {
     c.a_fight_in_sight(now);
     assert!(!c.escort_due(now), "the source's creature left to him");
 }
+
+#[test]
+fn a_job_due_gathers_the_squad_where_it_stands_not_at_a_stone_it_is_not_at() {
+    // After a restart he parked at the stone nearest and the squad, together beside him, was
+    // walked 2.6 km to it before the job.
+    let (first, _) = two_timed();
+    let now = Instant::now();
+    let mut c = escort_of(&["Squad A", "Squad B"]);
+    let me = c.my_position().unwrap();
+    let stone = me + Vec3::new(0.0, 2600.0, 0.0);
+    c.autoplay.job = Some(EscortJob {
+        quest: String::new(),
+        squad: vec!["Squad A".into(), "Squad B".into()],
+        stage: JobStage::Park {
+            cell: 0xA9B4_0019,
+            at: stone,
+        },
+    });
+    c.autoplay.config.team.jobs = vec![first];
+    c.autoplay_escort_job(now);
+    let stage = &c.autoplay.job.as_ref().unwrap().stage;
+    let JobStage::Gather { at, .. } = stage else {
+        panic!("{stage:?}");
+    };
+    assert!(at.distance(me) < 20.0, "gathered at the stone {stage:?}");
+}
