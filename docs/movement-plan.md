@@ -159,6 +159,8 @@ graph scope, and one meaning of "walkable".
   the aim: on the flat at its distance, and in flight on the height too. So a step never passes the
   route's corner it aims at, and never leaves the floor the aim stands on. A frame too long for the
   stride is cut into strides as now; the cap is shared out among them.
+- **Every flight goes at the one run rate**, a straight climb or descent too (`CLIMB_RATE` of it):
+  climbing at the walk, a squad hovering out of reach spent 20 s at the height of what it fled.
 - Objects not in the graph (server clutter, people) get the existing per-frame detour, kept
   inside the corridor.
 - **It replans when:**

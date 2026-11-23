@@ -82,7 +82,7 @@ fn a_member_hovers_out_of_reach_above_the_errand_being_cleared_and_flies_down_on
             c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), *now);
         }
     };
-    // Up at the flight's climb (`CLIMB_RATE` of the run speed): a test body's run is the slow one.
+    // Up at the flight's climb (`CLIMB_RATE` of the run speed).
     run(&mut c, &mut now, 90);
     let at = c.my_position().unwrap();
     let up = errand.at + Vec3::Z * HOVER_ABOVE;
@@ -92,9 +92,19 @@ fn a_member_hovers_out_of_reach_above_the_errand_being_cleared_and_flies_down_on
     c.autoplay.team.mates[0].squad.clearing = None;
     run(&mut c, &mut now, 1);
     assert!(c.flies_freely(), "let fall from {:?}", c.my_position());
-    run(&mut c, &mut now, 90);
+    // Down at the flight's run, climbing's share of it (`CLIMB_RATE`): no ground here to stand on
+    // afterwards, so it is read where the descent ends.
+    for _ in 0..10 * 20 {
+        if c.autoplay.hover.is_none() {
+            break;
+        }
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+    }
+    assert!(c.autoplay.hover.is_none(), "still coming down");
     let at = c.my_position().unwrap();
-    // Down, it follows him again, standing on the errand: its follow distance (4 m) off it.
+    // Down on the errand, beside him.
     assert!(
         at.distance(errand.at) < 6.0,
         "came down at {at}, not {}",

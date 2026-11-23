@@ -574,3 +574,37 @@ fn a_walk_asked_again_by_another_row_is_taken_over_not_planned_again() {
         "the walk's first row is not told it was taken"
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_flight_straight_up_climbs_at_the_run_not_the_walk() {
+    // The squad's hover climbed straight up at its walk, 1.3 m/s, and spent 20 s at the Tamian
+    // note's height among the Blood before three of them died.
+    let flown = |up: bool| {
+        let mut c = at_holtburg();
+        c.movement_rules = crate::player::MovementRules::Unrestricted;
+        let limits = c.movement_rules.limits();
+        c.player.as_mut().unwrap().set_limits(limits);
+        assert!(c.set_noclip(true), "flying refused");
+        let me = c.my_position().unwrap();
+        let to = me + if up { Vec3::Z * 60.0 } else { Vec3::X * 60.0 };
+        let goal = Goal::At {
+            place: c.place_at(to),
+            within: 1.0,
+        };
+        let mut now = Instant::now();
+        assert!(c.go(Owner::Hand, goal, now).acting());
+        let dt = Duration::from_millis(50);
+        for _ in 0..20 {
+            now += dt;
+            c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        }
+        c.my_position().unwrap().distance(me)
+    };
+    let (across, up) = (flown(false), flown(true));
+    // A climb is `CLIMB_RATE` (0.6) of the flight's pace across.
+    assert!(
+        up >= 0.6 * across * 0.9,
+        "{up:.1} m up in 1 s, {across:.1} m across"
+    );
+}

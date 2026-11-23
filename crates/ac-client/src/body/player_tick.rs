@@ -166,12 +166,13 @@ impl Client {
                     let flat = glam::Vec2::new(d.x, d.y);
                     if !manual && pl.noclip && !self.steering.flying {
                         // Flying: straight there, up or down as needed,
-                        // nothing in the way, and never past it.
+                        // nothing in the way, and never past it; at the run,
+                        // straight up too (a_flight_straight_up_climbs_at_the_run_not_the_walk).
+                        input.run = true;
                         if flat.length() > stop {
                             pl.heading = (-flat.x).atan2(flat.y);
                             pl.step_cap = Some(flat.length());
                             input.forward = 1.0;
-                            input.run = true;
                         }
                         pl.climb_cap = Some(d.z.abs());
                         input.climb = if d.z > 1.0 {
