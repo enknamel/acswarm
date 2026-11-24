@@ -61,8 +61,8 @@ Built 2026-11-23: steps 1-4.
 - Step 4, interruptions: escort and squad as section 12.4 (a death goes back and the squad holds;
   no town run on a job, one between jobs); a quest's town run only when it cannot go on (as
   before, `grow_town_run`); a hunt, anything.
-- Step 4, the mule pool by shelf (`Shelf`, `mule_shelf_wanted`, `ac_plugin::mules::pick`). Keys
-  have a shelf but no key is loaded yet: what goes to a mule (`mule_load`) never took keys.
+- Step 4, the mule pool by shelf (`Shelf`, `mule_shelf_wanted`, `ac_plugin::mules::pick`). The
+  keys shelf holds every legendary key, by wcid (`LEGENDARY_KEYS`); other keys stay with their carrier.
 
 1. **Paths derived and logged, no behaviour change** (`Client::intent_path`, telemetry `intent`,
    `tools/telemetry.py --intent`). Derived per character from today's roles and stages.
