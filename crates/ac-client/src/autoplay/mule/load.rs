@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use ac_world::item_type as kind;
 
+use super::shelf::is_legendary_key;
 use super::Doing;
 use crate::giving::GIVE_REACH;
 use crate::items::{NumKey, Op, Term};
@@ -15,7 +16,7 @@ use crate::Client;
 
 /// A full salvage bag: 100 units (ACE `Salvage.cs` caps a bag at 100).
 const FULL_BAG: u32 = 100;
-/// The kinds that go to a mule; tools, supplies, money, keys and scrolls stay.
+/// The kinds that go to a mule; tools, supplies, money, keys (bar legendary ones) and scrolls stay.
 const LOADED_KINDS: u32 = kind::MELEE_WEAPON
     | kind::ARMOR
     | kind::CLOTHING
@@ -31,6 +32,11 @@ const LOADED_KINDS: u32 = kind::MELEE_WEAPON
     | kind::CRAFT_ALCHEMY_INTERMEDIATE
     | kind::CRAFT_FLETCHING_INTERMEDIATE
     | kind::TINKERING_MATERIAL;
+
+/// A kind a mule holds (`LOADED_KINDS`), or a legendary key.
+fn is_loaded_kind(s: &crate::items::ItemStats) -> bool {
+    s.item_type & LOADED_KINDS != 0 || is_legendary_key(s.wcid)
+}
 
 /// The mule being loaded: met at `place` once its host says where it stands.
 #[derive(Clone, Debug, PartialEq)]
@@ -192,12 +198,17 @@ impl Client {
         .collect();
         stats
             .iter()
-            .filter(|s| !s.wielded && s.item_type & LOADED_KINDS != 0)
+            .filter(|s| !s.wielded && is_loaded_kind(s))
             .filter(|s| !ac_world::pack_slot::used_by(s.wcid, s.item_type & kind::CONTAINER != 0))
             .filter(|s| s.appraised && s.tinks == 0 && !s.inscribed && !s.attuned)
             // A kit, a lockpick, a stone: what is used on something is a tool kept. Salvage is
             // used on an item too (Usable 0x80008) but is the load.
-            .filter(|s| s.item_type & kind::TINKERING_MATERIAL != 0 || !self.is_tool(s.guid))
+            // A legendary key is a tool too, and the user's load (2026-11-23).
+            .filter(|s| {
+                s.item_type & kind::TINKERING_MATERIAL != 0
+                    || is_legendary_key(s.wcid)
+                    || !self.is_tool(s.guid)
+            })
             // An essence is a supply the summon row burns.
             .filter(|s| !crate::autoplay::summoning::is_essence(&s.name, s.max_structure))
             .filter(|s| !quest_items.contains(&s.wcid) && !in_use.contains(&s.guid))
@@ -221,7 +232,11 @@ impl Client {
         let objects = &self.world.objects;
         (self.mule_load().into_iter())
             .filter(|g| !refused.contains(g))
-            .filter_map(|g| objects.get(&g).map(|o| super::Shelf::of(o.item_type)))
+            .filter_map(|g| {
+                objects
+                    .get(&g)
+                    .map(|o| super::Shelf::of(o.item_type, o.weenie_class_id))
+            })
             .min()
     }
 
@@ -236,7 +251,9 @@ impl Client {
         let Some(shelf) = shelf else {
             return load;
         };
-        let of = |g: &u32| (self.world.objects.get(g)).map(|o| super::Shelf::of(o.item_type));
+        let of = |g: &u32| {
+            (self.world.objects.get(g)).map(|o| super::Shelf::of(o.item_type, o.weenie_class_id))
+        };
         load.into_iter().filter(|g| of(g) == Some(shelf)).collect()
     }
 
@@ -339,7 +356,7 @@ impl Client {
     fn unappraised_load(&self) -> Vec<u32> {
         self.item_stats()
             .iter()
-            .filter(|s| !s.wielded && !s.appraised && s.item_type & LOADED_KINDS != 0)
+            .filter(|s| !s.wielded && !s.appraised && is_loaded_kind(s))
             .filter(|s| self.autoplay.ledger.of(s) == Some(LootAction::Keep))
             .map(|s| s.guid)
             .collect()

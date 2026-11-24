@@ -352,15 +352,15 @@ fn a_heavy_pack_with_loot_to_sell_leaves_the_mule_to_the_run() {
 #[test]
 fn each_kind_has_its_shelf_by_item_type() {
     use crate::autoplay::Shelf;
-    assert_eq!(Shelf::of(kind::TINKERING_MATERIAL), Shelf::Salvage);
-    assert_eq!(Shelf::of(kind::KEY), Shelf::Keys);
-    assert_eq!(Shelf::of(kind::ARMOR), Shelf::Armor);
-    assert_eq!(Shelf::of(kind::CLOTHING), Shelf::Armor);
-    assert_eq!(Shelf::of(kind::MELEE_WEAPON), Shelf::Weapons);
-    assert_eq!(Shelf::of(kind::MISSILE_WEAPON), Shelf::Weapons);
-    assert_eq!(Shelf::of(kind::CASTER), Shelf::Weapons);
-    assert_eq!(Shelf::of(kind::JEWELRY), Shelf::Other);
-    assert_eq!(Shelf::of(kind::GEM), Shelf::Other);
+    assert_eq!(Shelf::of(kind::TINKERING_MATERIAL, 0), Shelf::Salvage);
+    assert_eq!(Shelf::of(kind::KEY, 0), Shelf::Keys);
+    assert_eq!(Shelf::of(kind::ARMOR, 0), Shelf::Armor);
+    assert_eq!(Shelf::of(kind::CLOTHING, 0), Shelf::Armor);
+    assert_eq!(Shelf::of(kind::MELEE_WEAPON, 0), Shelf::Weapons);
+    assert_eq!(Shelf::of(kind::MISSILE_WEAPON, 0), Shelf::Weapons);
+    assert_eq!(Shelf::of(kind::CASTER, 0), Shelf::Weapons);
+    assert_eq!(Shelf::of(kind::JEWELRY, 0), Shelf::Other);
+    assert_eq!(Shelf::of(kind::GEM, 0), Shelf::Other);
 }
 
 #[test]
@@ -402,4 +402,33 @@ fn a_bag_of_salvage_and_a_breastplate_go_to_two_mules_a_shelf_each() {
         "still loading: the breastplate's shelf"
     );
     assert_eq!(c.mule_shelf_wanted(), Some(Shelf::Armor));
+}
+
+#[test]
+fn every_legendary_key_goes_to_the_keys_mules_and_other_keys_stay() {
+    // The user (2026-11-23): all types of legendary keys go to key mules.
+    use crate::autoplay::Shelf;
+    let mut c = hunter();
+    let keys = [
+        (0x8000_0021, 48747, "Legendary Key", kind::KEY),
+        (0x8000_0022, 51954, "Durable Legendary Key", kind::KEY),
+        (0x8000_0023, 48908, "Shattered Legendary Key", kind::MISC),
+        (0x8000_0024, 6876, "Sturdy Iron Key", kind::KEY),
+    ];
+    for (guid, wcid, name, item_type) in keys {
+        carried(&mut c, guid, name, item_type, LootAction::Keep);
+        let o = c.world.objects.get_mut(&guid).unwrap();
+        o.weenie_class_id = wcid;
+        // Used on a chest: a tool.
+        o.usable = 0x0020_0008;
+        let stats = c.stats_of(guid).unwrap();
+        c.autoplay.ledger.remember(&stats, LootAction::Keep);
+    }
+    let mut load = c.mule_load();
+    load.sort_unstable();
+    assert_eq!(load, vec![0x8000_0021, 0x8000_0022, 0x8000_0023]);
+    c.autoplay.muling.loading = true;
+    assert_eq!(c.mule_shelf_wanted(), Some(Shelf::Keys));
+    let o = &c.world.objects[&0x8000_0023];
+    assert_eq!(Shelf::of(o.item_type, o.weenie_class_id), Shelf::Keys);
 }
