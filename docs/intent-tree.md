@@ -55,7 +55,7 @@ loop between any number of states fails it.
 
 ## Steps, each on main with a test that fails without it
 
-Built 2026-11-23: steps 1-4.
+Built 2026-11-23/24: steps 1-5.
 - Steps 1-3: paths logged; docs/squad-design.md section 12's tables gate the rows and the group's
   decisions; a journey under a duty is the intent's.
 - Step 4, interruptions: escort and squad as section 12.4 (a death goes back and the squad holds;
@@ -63,6 +63,10 @@ Built 2026-11-23: steps 1-4.
   before, `grow_town_run`); a hunt, anything.
 - Step 4, the mule pool by shelf (`Shelf`, `mule_shelf_wanted`, `ac_plugin::mules::pick`). The
   keys shelf holds every legendary key, by wcid (`LEGENDARY_KEYS`); other keys stay with their carrier.
+- Step 5, the hunt group deals corpses: the leader's plan deals each body to one hand its duty lets
+  loot (`Mate.kept_off_bodies`) and names the bodies it left undealt (`Plan.undealt`), which nobody
+  opens before its next deal; a shut body is opened again only for what was left for someone
+  (`Shut.left_for`, as before). With no fresh plan the turns still decide.
 
 1. **Paths derived and logged, no behaviour change** (`Client::intent_path`, telemetry `intent`,
    `tools/telemetry.py --intent`). Derived per character from today's roles and stages.
