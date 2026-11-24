@@ -128,6 +128,8 @@ pub struct SquadWord {
     pub returning: bool,
     /// The member an escort names to found the squad's fellowship: the first by name.
     pub founder: Option<String>,
+    /// An escort fights, his stage letting him (rule 6): a squad following him holds meanwhile.
+    pub fighting: bool,
 }
 
 /// The timers of quest `id`'s rows.

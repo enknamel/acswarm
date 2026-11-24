@@ -318,7 +318,7 @@ impl Client {
         }
         // A squad holds at the last cleared spot while its escort clears ahead (rule 6,
         // docs/squad-design.md section 9): it fights nothing, and is not led into the fight.
-        if leader.role == Role::Escort && leader.target.is_some() {
+        if leader.role == Role::Escort && leader.squad.fighting {
             self.stop_going(Some(self.step_owner()), "the escort clears ahead");
             let holding = format!("holding while {} clears ahead", leader.name);
             self.autoplay.say(Doing::Following, holding);

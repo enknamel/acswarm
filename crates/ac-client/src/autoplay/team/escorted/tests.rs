@@ -267,3 +267,60 @@ fn a_member_holds_where_it_is_while_its_escort_comes_back_from_a_death() {
         c.autoplay.status
     );
 }
+
+#[test]
+fn a_member_holds_only_while_its_escort_fights_not_for_a_target_kept_from_before_the_job() {
+    // Live 2026-11-24: a Champion he fought while parked stayed his target through the gather,
+    // where he fights nothing; two members 2.5 km off held for it and the gather never ended.
+    let mut c = member_on(working("give:32847"));
+    sworn(&mut c);
+    let me = c.my_position().unwrap();
+    c.autoplay.team.mates[0].world = me + Vec3::new(30.0, 0.0, 0.0);
+    c.autoplay.team.mates[0].target = Some(0x8000_0001);
+    c.autoplay_follow(Instant::now(), false);
+    assert!(
+        !c.autoplay.status.contains("clears ahead"),
+        "held for a target he is not fighting: {}",
+        c.autoplay.status
+    );
+    c.autoplay.team.mates[0].squad.fighting = true;
+    assert!(c.autoplay_follow(Instant::now(), false));
+    assert!(
+        c.autoplay.status.contains("clears ahead"),
+        "{}",
+        c.autoplay.status
+    );
+}
+
+#[test]
+fn an_escort_says_he_fights_only_where_his_stage_lets_him() {
+    let now = Instant::now();
+    let mut c = testkit::character_of_level(testkit::no_data(), 120);
+    testkit::stand(&mut c, 0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
+    c.world.stats.name = "Blargerton".into();
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    let me = c.my_position().unwrap();
+    let mut a = testkit::mate(0x5000_0003, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.cell = 0xA9B4_0019;
+    a.world = me + Vec3::new(3.0, 0.0, 0.0);
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.attack_target = Some(0x8000_0001);
+    c.autoplay.job = Some(EscortJob {
+        stage: JobStage::Gather {
+            cell: 0xA9B4_0019,
+            at: me,
+        },
+        ..working("give:32847")
+    });
+    assert!(!c.squad_word().fighting, "fighting at the gather");
+    c.autoplay.job = None;
+    assert_eq!(c.duty(now), crate::autoplay::Duty::Free);
+    assert!(c.squad_word().fighting, "parked and hunting, he fights");
+}

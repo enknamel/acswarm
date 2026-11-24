@@ -26,6 +26,7 @@ impl Client {
                 clearing: self.errand_to_clear(),
                 returning: self.autoplay.escort_returning,
                 founder: self.squad().first().map(|m| m.name.clone()),
+                fighting: self.is_escort_fighting(Instant::now()),
                 ..Default::default()
             };
         }
@@ -54,7 +55,15 @@ impl Client {
             hovering: self.autoplay.hover.is_some(),
             returning: false,
             founder: None,
+            fighting: false,
         }
+    }
+
+    /// An escort fights now: a target in hand and a stage that lets him fight (docs/squad-design.md
+    /// 12.2). A target kept from before the job, never fought on the road, holds no squad.
+    fn is_escort_fighting(&self, now: Instant) -> bool {
+        let target = self.attack_target.or(self.autoplay.casting_at());
+        target.is_some() && self.duty(now).allows("fight")
     }
 
     /// Sworn to a patron: by the process's fealty roster (`Autoplay::roster_sworn`), or by the
