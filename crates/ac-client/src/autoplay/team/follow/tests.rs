@@ -682,8 +682,8 @@ fn a_leader_played_here_is_seen_where_his_body_stands_not_where_he_was_said() {
 
 #[test]
 fn a_squad_holds_where_it_is_while_its_escort_clears_ahead() {
-    // Rule 6 (docs/squad-design.md section 9): the escort fighting (his word), its squad stands at the last
-    // spot cleared, catch up and follow both; with the fight over it follows again.
+    // Rule 6 (docs/squad-design.md section 9): the escort fighting (his word), its squad stands at
+    // the last spot cleared, catch up and follow both; with the fight over it follows again.
     let mut c = following(30.0);
     c.autoplay.team.mates[0].role = crate::autoplay::Role::Escort;
     c.autoplay.team.mates[0].target = Some(0x8000_0001);
