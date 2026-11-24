@@ -148,12 +148,19 @@ pub struct Plan {
     pub orders: BTreeMap<u32, Order>,
     /// Whom the leader is waiting for before it moves the party on.
     pub waiting_for: Vec<String>,
+    /// Bodies the leader saw unopened and dealt to nobody yet: left for its next deal.
+    pub undealt: Vec<u32>,
 }
 
 impl Plan {
     /// The orders for the character `guid`.
     pub fn order_for(&self, guid: u32) -> Option<Order> {
         self.orders.get(&guid).copied()
+    }
+
+    /// The leader saw the body `body` and left it for a later deal.
+    pub fn is_undealt(&self, body: u32) -> bool {
+        self.undealt.contains(&body)
     }
 
     /// Whom the body `body` is dealt to, if anyone.

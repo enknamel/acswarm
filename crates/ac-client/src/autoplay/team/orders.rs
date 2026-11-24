@@ -65,6 +65,11 @@ impl Autoplay {
             .map(|(body, to, _)| (*body, *to))
             .min()
     }
+
+    /// The leader's fresh plan saw the body `body` and dealt it to nobody yet.
+    pub fn is_body_undealt(&self, body: u32, now: Instant) -> bool {
+        self.current_plan(now).is_some_and(|p| p.is_undealt(body))
+    }
 }
 
 impl Client {
@@ -96,6 +101,7 @@ impl Client {
                 looting: self.autoplay.corpse_claim(now).map(|(g, _)| g),
                 opens: self.autoplay.config.enabled
                     && self.opens_bodies()
+                    && self.duty(now).allows("loot")
                     && !supplies.pack_full
                     && !supplies.laden,
                 following: false,
@@ -115,7 +121,7 @@ impl Client {
                 fights: m.autoplay && m.health > 0.0,
                 target: m.target,
                 looting: m.looting.filter(|_| m.looting_for < CLAIM_STALE),
-                opens: m.turn().is_some_and(|t| t.room),
+                opens: m.turn().is_some_and(|t| t.room) && !m.kept_off_bodies,
                 following: m.following,
                 turns: self.autoplay.planner.turns_of(m.guid, now, DEAL_WINDOW),
                 hit_by: m.hit_by.clone(),
@@ -232,6 +238,9 @@ impl Client {
         }
         self.autoplay.planner.dealt(&dealt, now, DEAL_WINDOW);
         let deals = dealt.deals;
+        let undealt = (bodies.iter().map(|b| b.guid))
+            .filter(|b| !deals.iter().any(|(body, _)| body == b))
+            .collect();
         self.autoplay.planner.n = self.autoplay.planner.n.wrapping_add(1);
         let mut orders: std::collections::BTreeMap<u32, crate::plan::Order> =
             std::collections::BTreeMap::new();
@@ -261,6 +270,7 @@ impl Client {
             n: self.autoplay.planner.n,
             orders,
             waiting_for,
+            undealt,
         };
         self.autoplay.take_orders(plan.clone(), now);
         plan

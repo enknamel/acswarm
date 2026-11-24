@@ -128,6 +128,8 @@ pub struct Mate {
     /// never dealt a body nor left anything on one: an Ust carrier with no
     /// loot profile never came, and the salvage left for it rotted.
     pub opens_bodies: bool,
+    /// Its duty keeps it off bodies for now (`Client::duty`): the leader's deal passes it by.
+    pub kept_off_bodies: bool,
     /// The names of what has attacked it lately (see
     /// `Autoplay::attacked_by`): what the leader's plan reads to give
     /// it the creature that is on it rather than the party's.

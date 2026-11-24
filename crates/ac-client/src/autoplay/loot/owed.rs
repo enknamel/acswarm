@@ -294,6 +294,10 @@ impl Autoplay {
         if let Some(to) = self.body_dealt_to(guid, now) {
             return to == me;
         }
+        // Seen by the leader and dealt to nobody yet: its next deal says (docs/intent-tree.md).
+        if self.is_body_undealt(guid, now) {
+            return false;
+        }
         // Newly fallen, so nobody's claim can have reached the board
         // yet: the turns say whose it is until it has.
         let seen = self.corpse_first_seen(guid, now);

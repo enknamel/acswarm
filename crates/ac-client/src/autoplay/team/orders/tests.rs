@@ -584,3 +584,70 @@ fn an_escort_waiting_for_its_squad_stands_still() {
         c.autoplay.status
     );
 }
+
+#[test]
+fn a_leader_deals_no_body_to_one_its_duty_keeps_off_bodies_and_says_what_it_left_undealt() {
+    // Live 2026-11-23: the escort dealt bodies to a squad walking the road, where its stage lets
+    // it loot nothing; every deal lapsed ("did not come for the body"), and six then raced one.
+    let now = Instant::now();
+    let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 20);
+    let cell = 0xA9B4_0019;
+    crate::testkit::stand(&mut c, cell, glam::Vec3::new(84.0, 84.0, 94.0));
+    c.world.stats.name = "Bryn01".into();
+    c.autoplay.config.team.enabled = true;
+    let me = c.my_position().expect("on its feet");
+    let (a, b, body) = (0x5000_0002, 0x5000_0003, 0x8000_0001);
+    let mut on_the_road = looter(a, me + glam::Vec3::X, None, Duration::ZERO);
+    on_the_road.kept_off_bodies = true;
+    let free = looter(b, me + glam::Vec3::Y * 2.0, None, Duration::ZERO);
+    c.autoplay.team = view_of(vec![on_the_road, free]);
+    c.autoplay.team.leader = true;
+    let mut dead = crate::testkit::corpse(body, "Corpse of Drudge Skulker");
+    dead.position = crate::testkit::placed(cell, me);
+    c.world.objects.insert(body, dead);
+    let plan = c.plan_for_team(now);
+    assert_eq!(
+        plan.body_dealt_to(body),
+        Some(b),
+        "dealt to the nearer mate its duty keeps off bodies"
+    );
+    assert!(!plan.is_undealt(body));
+    // Both kept off: dealt to nobody, and said so, so nobody takes it before the next deal.
+    c.autoplay.team.mates[1].kept_off_bodies = true;
+    let plan = c.plan_for_team(now + Duration::from_secs(1));
+    assert_eq!(plan.body_dealt_to(body), None);
+    assert!(plan.is_undealt(body));
+}
+
+#[test]
+fn a_body_the_leaders_fresh_plan_left_undealt_is_nobodys_until_it_is_dealt() {
+    use crate::plan::{Plan, ORDERS_LAST};
+    let t0 = Instant::now();
+    let (body, at, me) = (0x8000_0001, glam::Vec3::ZERO, 2);
+    let mut ap = Autoplay::default();
+    ap.config.enabled = true;
+    ap.config.team.enabled = true;
+    let mut leader = looter(1, at, None, Duration::ZERO);
+    leader.leader = true;
+    ap.team = view_of(vec![leader]);
+    ap.team.me = Some(looter(me, at, None, Duration::ZERO));
+    ap.corpse_seen.mark(body, t0);
+    let settled = t0 + CLAIM_SETTLE * 2;
+    assert!(
+        ap.ours_to_open(body, at, me, at, settled),
+        "free for all before"
+    );
+    let plan = Plan {
+        leader: "Bryn01".into(),
+        undealt: vec![body],
+        ..Default::default()
+    };
+    ap.take_orders(plan, settled);
+    assert!(
+        !ap.ours_to_open(body, at, me, at, settled),
+        "taken from under the leader's deal"
+    );
+    // The leader gone quiet: the turns say again.
+    let late = settled + ORDERS_LAST;
+    assert!(ap.ours_to_open(body, at, me, at, late));
+}
