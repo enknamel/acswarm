@@ -210,6 +210,9 @@ pub struct Dealt {
     /// Deals that stood last time and have lapsed: the body, and the one
     /// that did not come for it.
     pub lapsed: Vec<(u32, u32)>,
+    /// Bodies dealt to nobody yet that a hand busy now may still be dealt: left for a later deal.
+    /// One every hand has passed on is not, and the turns say whose it is.
+    pub waiting: Vec<u32>,
 }
 
 impl Planner {
@@ -478,17 +481,23 @@ pub fn deal_bodies(
     deals.sort_unstable();
     deals.dedup_by_key(|(body, _)| *body);
     let mut held: BTreeSet<u32> = deals.iter().map(|(_, to)| *to).collect();
+    let may_take = |b: &Body, h: &Hand| {
+        h.guid != 0
+            && h.opens
+            && !passed.contains(&(b.guid, h.guid))
+            && !lapsed.contains(&(b.guid, h.guid))
+            && reach(h.world, b.world)
+    };
     let mut bodies: Vec<&Body> = bodies
         .iter()
         .filter(|b| !deals.iter().any(|(body, _)| *body == b.guid))
         .collect();
     bodies.sort_by_key(|b| b.guid);
+    let mut waiting = Vec::new();
     for b in bodies {
         let pick = hands
             .iter()
-            .filter(|h| h.guid != 0 && h.opens && h.looting.is_none() && !held.contains(&h.guid))
-            .filter(|h| !passed.contains(&(b.guid, h.guid)) && !lapsed.contains(&(b.guid, h.guid)))
-            .filter(|h| reach(h.world, b.world))
+            .filter(|h| may_take(b, h) && h.looting.is_none() && !held.contains(&h.guid))
             .min_by(|x, y| {
                 x.target
                     .is_some()
@@ -504,10 +513,16 @@ pub fn deal_bodies(
         if let Some(h) = pick {
             held.insert(h.guid);
             deals.push((b.guid, h.guid));
+        } else if hands.iter().any(|h| may_take(b, h)) {
+            waiting.push(b.guid);
         }
     }
     deals.sort_unstable();
-    Dealt { deals, lapsed }
+    Dealt {
+        deals,
+        lapsed,
+        waiting,
+    }
 }
 
 /// Why a follower is being waited for.
@@ -745,6 +760,25 @@ mod tests {
     }
 
     #[test]
+    fn a_body_waits_for_a_busy_hand_but_not_for_one_that_passed_on_it() {
+        // Live 2026-11-24: the escort, the only hand free to loot, let each body lapse while he
+        // cleared the errand; held for a deal that could never come, no body was opened in 7 min.
+        let none = BTreeSet::new();
+        let mut busy = hand(1, 0.0);
+        busy.looting = Some(0x8002);
+        let dealt = deal_bodies(&[busy.clone()], &[body(0x8001, 1.0)], &[], &none, near);
+        assert!(dealt.deals.is_empty());
+        assert_eq!(dealt.waiting, vec![0x8001], "a busy hand is waited for");
+        let passed = BTreeSet::from([(0x8001, 1)]);
+        let dealt = deal_bodies(&[busy], &[body(0x8001, 1.0)], &[], &passed, near);
+        assert!(dealt.waiting.is_empty(), "held for one that passed on it");
+        let mut kept_off = hand(1, 0.0);
+        kept_off.opens = false;
+        let dealt = deal_bodies(&[kept_off], &[body(0x8001, 1.0)], &[], &none, near);
+        assert!(dealt.waiting.is_empty(), "held for one that opens nothing");
+    }
+
+    #[test]
     fn two_bodies_go_to_two_hands_the_fewest_turns_first() {
         let mut hands: Vec<Hand> = (1..=3).map(|g| hand(g, g as f32)).collect();
         hands[0].turns = 2;
@@ -845,6 +879,7 @@ mod tests {
             &Dealt {
                 deals: vec![(0x8001, 2)],
                 lapsed: vec![(0x8001, 1)],
+                ..Default::default()
             },
             t0,
             window,
@@ -861,7 +896,7 @@ mod tests {
         let mut p = Planner::default();
         let dealt = |deals: Vec<(u32, u32)>| Dealt {
             deals,
-            lapsed: Vec::new(),
+            ..Default::default()
         };
         p.dealt(&dealt(vec![(0x8001, 2)]), t0, window);
         assert_eq!(p.turns_of(2, t0, window), 1);

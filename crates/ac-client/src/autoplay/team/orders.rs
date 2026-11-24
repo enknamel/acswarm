@@ -237,10 +237,8 @@ impl Client {
             );
         }
         self.autoplay.planner.dealt(&dealt, now, DEAL_WINDOW);
+        let undealt = dealt.waiting;
         let deals = dealt.deals;
-        let undealt = (bodies.iter().map(|b| b.guid))
-            .filter(|b| !deals.iter().any(|(body, _)| body == b))
-            .collect();
         self.autoplay.planner.n = self.autoplay.planner.n.wrapping_add(1);
         let mut orders: std::collections::BTreeMap<u32, crate::plan::Order> =
             std::collections::BTreeMap::new();

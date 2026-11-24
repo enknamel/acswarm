@@ -103,7 +103,7 @@ fn a_leader_holds_the_next_fight_for_a_body_it_dealt_to_another_while_it_lies_th
     ap.planner.dealt(
         &crate::plan::Dealt {
             deals: vec![(body, other), (gone, me)],
-            lapsed: Vec::new(),
+            ..Default::default()
         },
         t0,
         DEAL_WINDOW,
@@ -612,11 +612,20 @@ fn a_leader_deals_no_body_to_one_its_duty_keeps_off_bodies_and_says_what_it_left
         "dealt to the nearer mate its duty keeps off bodies"
     );
     assert!(!plan.is_undealt(body));
-    // Both kept off: dealt to nobody, and said so, so nobody takes it before the next deal.
-    c.autoplay.team.mates[1].kept_off_bodies = true;
+    // A second body while the free one has the first: dealt to nobody, and said so, so nobody
+    // takes it before the next deal.
+    let second = 0x8000_0002;
+    let mut dead = crate::testkit::corpse(second, "Corpse of Drudge Skulker");
+    dead.position = crate::testkit::placed(cell, me);
+    c.world.objects.insert(second, dead);
     let plan = c.plan_for_team(now + Duration::from_secs(1));
-    assert_eq!(plan.body_dealt_to(body), None);
-    assert!(plan.is_undealt(body));
+    assert_eq!(plan.body_dealt_to(body), Some(b));
+    assert_eq!(plan.body_dealt_to(second), None);
+    assert!(plan.is_undealt(second));
+    // Both kept off: nobody to wait for, and the turns say whose it is.
+    c.autoplay.team.mates[1].kept_off_bodies = true;
+    let plan = c.plan_for_team(now + Duration::from_secs(2));
+    assert!(!plan.is_undealt(second));
 }
 
 #[test]
