@@ -790,3 +790,83 @@ fn an_escort_names_the_first_of_his_squad_by_name_to_found_its_fellowship() {
     let c = escort_of(&["Squad B", "Squad A"]);
     assert_eq!(c.squad_word().founder.as_deref(), Some("Squad A"));
 }
+
+#[test]
+fn a_squad_gathers_where_most_stand() {
+    // Live, a job gathered at Squad A's spot: 2.5 km from him and the six above the errand beside
+    // him, who walked there through Champions of the Blood.
+    let me = Vec3::new(1000.0, 1000.0, 20.0);
+    let mine = ac_world::Place {
+        at: me,
+        cell: 0xA953_001D,
+    };
+    let far = me + Vec3::new(-800.0, 2400.0, 0.0);
+    let mate = |guid: u32, name: &str, at: Vec3| {
+        let mut m = testkit::mate(guid, name);
+        m.world = at;
+        m.cell = 0xA260_002B;
+        m
+    };
+    let mut squad = vec![
+        mate(0x5000_0002, "Squad A", far),
+        mate(0x5000_0003, "Squad B", far + Vec3::new(2.0, 0.0, 0.0)),
+        mate(0x5000_0004, "Squad C", me + Vec3::new(5.0, 0.0, 0.0)),
+        mate(
+            0x5000_0005,
+            "Squad D",
+            me + Vec3::new(0.0, 5.0, crate::autoplay::team::hover::HOVER_ABOVE),
+        ),
+    ];
+    squad[3].squad.hovering = true;
+    assert_eq!(gather_spot(mine, &squad, None).at, me, "him, C and D above");
+    // Most elsewhere, without him: there, on the ground.
+    squad[3].world = far + Vec3::new(0.0, 3.0, 0.0);
+    squad[3].squad.hovering = false;
+    assert_eq!(gather_spot(mine, &squad, None).at, far);
+    // A tie: his own spot.
+    squad[3].world = me;
+    squad[0].world = far + Vec3::new(0.0, 50.0, 0.0);
+    assert_eq!(gather_spot(mine, &squad, None).at, me);
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_gathered_squad_sets_off_only_with_his_protections_up() {
+    // Live, he set off with the squad buff naked and cast on them on the road, stopping each time.
+    let now = Instant::now();
+    let (mut c, known) = testkit::a_caster_knowing(now, &["Armor Other I"]);
+    for v in c.world.stats.vitals.iter_mut() {
+        v.base = 200;
+        v.current = 200;
+    }
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    let me = c.my_position().unwrap();
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.squad.sworn = true;
+    a.world = me + Vec3::new(3.0, 0.0, 0.0);
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    let cell = c.player.as_ref().unwrap().cell;
+    c.autoplay.job = Some(EscortJob {
+        quest: "sword".into(),
+        squad: vec!["Squad A".into()],
+        stage: JobStage::Gather { cell, at: me },
+    });
+    let category = (c.assets.spell_table().unwrap().get(known[0]).unwrap()).category;
+    c.autoplay_escort_job(now);
+    let stage = &c.autoplay.job.as_ref().unwrap().stage;
+    assert!(
+        matches!(stage, JobStage::Gather { .. }),
+        "set off: {stage:?}"
+    );
+    let lead = c.autoplay.config.buffs.top_up_within;
+    c.autoplay.team.mates[0].squad.buffs = vec![(category, lead + 60.0)];
+    c.autoplay_escort_job(now);
+    let stage = &c.autoplay.job.as_ref().unwrap().stage;
+    assert_eq!(*stage, JobStage::Work, "protected, still gathering");
+}

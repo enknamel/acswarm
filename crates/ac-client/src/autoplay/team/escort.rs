@@ -296,6 +296,40 @@ pub(crate) fn town_lifestone(from: glam::Vec2) -> Option<ac_world::Place> {
     })
 }
 
+/// Where the squad gathers for a job: the stone it stands parked at, every member there; else
+/// where most of it stands, him counted, his own spot on a tie (a_squad_gathers_where_most_stand).
+pub(crate) fn gather_spot(
+    mine: ac_world::Place,
+    squad: &[Mate],
+    parked: Option<ac_world::Place>,
+) -> ac_world::Place {
+    let flat = |a: Vec3, b: Vec3| a.truncate().distance(b.truncate());
+    let at_it = |p: &ac_world::Place| (squad.iter()).all(|m| flat(m.world, p.at) <= ESCORT_PARKED);
+    if let Some(stone) = parked.filter(at_it) {
+        return stone;
+    }
+    // Counted flat: one hovering above a spot stands at it. Gathered on the ground, never in the air.
+    let count = |p: &ac_world::Place| {
+        let them = squad
+            .iter()
+            .filter(|m| flat(m.world, p.at) <= ESCORT_PARKED);
+        them.count() + usize::from(flat(mine.at, p.at) <= ESCORT_PARKED)
+    };
+    let grounded = (squad.iter()).filter(|m| !m.flying && !m.squad.hovering);
+    let spots = grounded.map(|m| ac_world::Place {
+        at: m.world,
+        cell: m.cell,
+    });
+    let mut best = (count(&mine), mine);
+    for p in spots {
+        let n = count(&p);
+        if n > best.0 {
+            best = (n, p);
+        }
+    }
+    best.1
+}
+
 impl Client {
     /// The escort's job while its squad travels with it (`JobStage::is_together`).
     pub(crate) fn escort_job(&self) -> Option<&EscortJob> {
@@ -539,18 +573,11 @@ impl Client {
         let ready = ready && self.has_room_for_job();
         let jobs = self.jobs_open(squad);
         if let Some(quest) = choose_job(&jobs, &waits, unix).filter(|_| ready) {
-            // A stone the squad is not at is no place to gather it (it stood together beside him
-            // after a restart and was walked 2.6 km to the stone nearest).
-            let at_it = |p: &ac_world::Place| {
-                (squad.iter()).all(|m| m.world.distance(p.at) <= ESCORT_PARKED)
+            let mine = ac_world::Place {
+                at: self.my_position()?,
+                cell: self.player.as_ref()?.cell,
             };
-            let at = parked.filter(at_it).or_else(|| {
-                let first = squad.first()?;
-                Some(ac_world::Place {
-                    at: first.world,
-                    cell: first.cell,
-                })
-            })?;
+            let at = gather_spot(mine, squad, parked);
             return Some(EscortJob {
                 quest: quest.to_string(),
                 squad: names,
@@ -611,9 +638,10 @@ impl Client {
                 fetched.then(|| with(JobStage::Work)).flatten()
             }
             // One hovering above the errand he clears is with the job: it waits there, not here.
+            // Beside him, it sets off with his protections up (rule 4), cast before the road.
             JobStage::Gather { .. } => squad
                 .iter()
-                .all(|m| near(m) || m.squad.hovering)
+                .all(|m| (near(m) && self.protections_short(m).is_empty()) || m.squad.hovering)
                 .then(|| with(JobStage::Work))
                 .flatten(),
             _ => {
@@ -872,11 +900,13 @@ impl Client {
         if self.escort_job().is_none() || self.autoplay.cast_in_flight(now) {
             return false;
         }
+        // Not on his way: a cast stands him still, and the squad behind bunches and straggles.
+        if self.traveling() {
+            return false;
+        }
         let Some(me) = self.my_position() else {
             return false;
         };
-        let lead = self.autoplay.config.buffs.top_up_within;
-        let table = self.assets.spell_table().ok();
         let grace = crate::plan::ORDERS_LAST;
         self.autoplay
             .squad_buffed
@@ -887,26 +917,10 @@ impl Client {
             if !at_hand || !self.world.objects.contains_key(&m.guid) {
                 continue;
             }
-            for name in PROTECTIONS {
-                let Some(spell) = self.spell_by_name(name) else {
-                    continue;
-                };
-                if !matches!(self.can_cast_well(spell), crate::magic::CastCheck::Ok) {
-                    continue;
-                }
-                let Some(category) = table
-                    .as_ref()
-                    .and_then(|t| t.get(spell))
-                    .map(|s| s.category)
-                else {
-                    continue;
-                };
+            for (left, spell, category) in self.protections_short(m) {
                 let sent = (self.autoplay.squad_buffed.iter())
                     .any(|(g, c, _)| *g == m.guid && *c == category);
-                let left = (m.squad.buffs.iter())
-                    .find(|(c, _)| *c == category)
-                    .map_or(0.0, |(_, l)| *l);
-                if sent || left > lead || due.as_ref().is_some_and(|d| d.0 <= left) {
+                if sent || due.as_ref().is_some_and(|d| d.0 <= left) {
                     continue;
                 }
                 due = Some((left, spell, category, m.guid, m.name.clone()));
@@ -923,6 +937,38 @@ impl Client {
         self.autoplay
             .say(Doing::Buffing, format!("protecting {name}"));
         true
+    }
+}
+
+impl Client {
+    /// Rule 4's protections `m` is short of, by its own word: each he casts well with under
+    /// `top_up_within` left on it, as (seconds left, spell, category).
+    pub(crate) fn protections_short(&self, m: &Mate) -> Vec<(f32, u32, u32)> {
+        let lead = self.autoplay.config.buffs.top_up_within;
+        let table = self.assets.spell_table().ok();
+        let mut short = Vec::new();
+        for name in PROTECTIONS {
+            let Some(spell) = self.spell_by_name(name) else {
+                continue;
+            };
+            if !matches!(self.can_cast_well(spell), crate::magic::CastCheck::Ok) {
+                continue;
+            }
+            let category = table
+                .as_ref()
+                .and_then(|t| t.get(spell))
+                .map(|s| s.category);
+            let Some(category) = category else {
+                continue;
+            };
+            let left = (m.squad.buffs.iter())
+                .find(|(c, _)| *c == category)
+                .map_or(0.0, |(_, l)| *l);
+            if left <= lead {
+                short.push((left, spell, category));
+            }
+        }
+        short
     }
 }
 
