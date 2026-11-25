@@ -645,7 +645,9 @@ impl Client {
                 .then(|| with(JobStage::Work))
                 .flatten(),
             _ => {
-                let stuck = |m: &&Mate| m.health <= 0.0 || self.is_stuck(&m.name, now);
+                // A dead one comes back to the job by itself, flying (`Client::is_corpse_run_held`):
+                // he is not walked back to its lifestone for it.
+                let stuck = |m: &&Mate| m.health > 0.0 && self.is_stuck(&m.name, now);
                 if let Some(m) = squad.iter().find(stuck) {
                     return with(JobStage::Fetch {
                         who: m.name.clone(),

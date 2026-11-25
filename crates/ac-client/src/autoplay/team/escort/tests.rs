@@ -164,8 +164,9 @@ fn a_sworn_squad_is_gathered_for_a_job_due_and_parked_with_none() {
 }
 
 #[test]
-fn a_member_dead_is_gone_back_for_and_one_gone_from_the_board_halts_the_job() {
-    // The group recovers its own, or returns and waits for a human (squad-design.md section 10).
+fn a_member_dead_comes_back_by_itself_and_one_gone_from_the_board_halts_the_job() {
+    // Live, he waited for Squad E at its lifestone, then walked back for it: a dead member flies
+    // back to the job itself. One gone returns the group to wait for a human (section 10).
     let (first, _) = two_timed();
     let now = Instant::now();
     let mut c = escort_of(&["Squad A", "Squad B"]);
@@ -178,16 +179,8 @@ fn a_member_dead_is_gone_back_for_and_one_gone_from_the_board_halts_the_job() {
     c.autoplay_escort_job(now);
     assert_eq!(
         c.autoplay.job.as_ref().unwrap().stage,
-        JobStage::Fetch {
-            who: "Squad B".into()
-        }
-    );
-    c.autoplay.team.mates[1].health = 1.0;
-    c.autoplay_escort_job(now);
-    assert_eq!(
-        c.autoplay.job.as_ref().unwrap().stage,
         JobStage::Work,
-        "fetched"
+        "went back for the dead"
     );
     c.autoplay.team.mates.pop();
     c.autoplay_escort_job(now);

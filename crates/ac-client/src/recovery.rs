@@ -713,7 +713,7 @@ impl Client {
             wielded,
             trip,
             fighting,
-            recover: cfg.recover_corpse,
+            recover: cfg.recover_corpse && !self.is_corpse_run_held(),
             limit: Duration::from_secs_f32(cfg.corpse_minutes.max(0.0) * 60.0),
             wall: bodies::unix_now(),
             rot_secs: bodies::rot_secs(self.world.stats.level),

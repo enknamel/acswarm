@@ -378,3 +378,16 @@ fn a_member_flies_straight_to_its_errand_and_waits_above_it_for_its_escort() {
         c.autoplay.status
     );
 }
+
+#[test]
+fn a_member_dead_on_a_job_goes_for_no_corpse_till_the_job_is_done() {
+    // Live, Squad E back at the Holtburg lifestone put its buffs back for two minutes, then ran
+    // overland to a corpse with nothing on it while he waited.
+    let mut c = member_on(working("give:32847"));
+    assert!(c.is_corpse_run_held(), "on the job");
+    c.autoplay.team.mates[0].squad.job = None;
+    assert!(
+        !c.is_corpse_run_held(),
+        "no job: its bodies are gone back for"
+    );
+}

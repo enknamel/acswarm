@@ -140,6 +140,12 @@ impl Client {
         self.escort_leader()?.squad.job.as_ref()
     }
 
+    /// Whether its corpse runs wait: on its escort's job, back at its lifestone it neither
+    /// rebuffs nor goes for a body, it flies back to the job (he protects it); after it, it does.
+    pub(crate) fn is_corpse_run_held(&self) -> bool {
+        self.escorted_job().is_some_and(|j| j.stage.is_together())
+    }
+
     /// Whether the escort stands at this member's own errand, not a hunt: it is let go to do it
     /// (pick up, open, ask, take up, hand in), as its pursuit says, while he waits.
     pub(crate) fn is_released(&self) -> bool {
