@@ -147,6 +147,11 @@ graph scope, and one meaning of "walkable".
   corridor point where it leaves the area, then planned on again.
 - This replaces legs (`leg_end`), `steering_block`, `leg_height`, `step_z`, `step_cell`,
   `floor_in_cell`, the waypoint skip and the ring of points around a target.
+- **On an escort job a walk outdoors is flown high** (the user, 2026-11-25: "always use the route
+  planner ... fly above ground for safety when following a route"). The trip is the planner's,
+  portals and all; each walk step between outdoor places is flown as one route (`Route::flown_at`):
+  up to its cruise, `HOVER_ABOVE` (80 m) over the highest ground under the line, across, and down
+  only at the step's end, level into a portal's mouth. Never a straight flight in place of the trip.
 
 ### The follower (ac-nav steering, rewritten)
 
