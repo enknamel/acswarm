@@ -203,7 +203,7 @@ Fleet roles (crates/ac-plugin/src/lib.rs) gain **Escort** and **Squad**. The tea
 **Back at 50.** Leader or Follower brings back what the two roles turned off: the team role
 Fighter, the escort's fellowship, and the follower's fighting.
 
-**Making the squad.** `squad::Template` holds the count (at most 8), template, heritage, sex and
+**Making the squad.** `squad::Template` holds the count (8 by default, any number), template, heritage, sex and
 town. The fleet panel's Make squad button makes it for the session being played:
 - each member gets an account of its own, remembered in the login store with a generated password;
 - each gets a fleet entry with role Squad that creates its character on first Start;
