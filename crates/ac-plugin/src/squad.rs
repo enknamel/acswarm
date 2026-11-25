@@ -13,14 +13,14 @@ use crate::{CreateSpec, Role};
 
 /// The settings key the squad's [`Template`] is kept under.
 pub const TEMPLATE_KEY: &str = "squad.template";
-/// Members a squad may have: with its escort, the 9 a fellowship holds (Fellowship.cs:26).
-pub const MAX_MEMBERS: u32 = 8;
+/// Members a squad is made with unless its template says otherwise; any number may be made.
+const DEFAULT_MEMBERS: u32 = 8;
 
 /// What each member of a squad is made as.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Template {
-    /// Members, at most [`MAX_MEMBERS`].
+    /// Members.
     pub count: u32,
     /// The creation template, heritage, sex (`m`/`f`) and town, by the names the Add form offers.
     pub template: String,
@@ -32,7 +32,7 @@ pub struct Template {
 impl Default for Template {
     fn default() -> Self {
         Template {
-            count: MAX_MEMBERS,
+            count: DEFAULT_MEMBERS,
             template: "All-School Mage".into(),
             heritage: "Aluvian".into(),
             sex: "m".into(),
@@ -57,7 +57,7 @@ impl Template {
 }
 
 /// The `n`th member's account and character, from the escort's account and name: "squad" and a
-/// count; a character name takes letters and spaces only (A, B, .. H).
+/// count; a character name takes letters and spaces only (A, B, .. Z, AA, ..).
 pub fn names(escort_account: &str, escort_name: &str, n: u32) -> (String, String) {
     let account: String = escort_account
         .chars()
@@ -90,7 +90,7 @@ pub fn shelve_profile(shelf: &ac_client::profile::Library) {
 /// The squad of `t` in the order its chain is sworn: A to the escort, B to A, and so on
 /// (docs/squad-design.md section 5).
 pub fn chain(t: &Template, escort_account: &str, escort_name: &str) -> Vec<crate::fealty::Link> {
-    (1..=t.count.min(MAX_MEMBERS))
+    (1..=t.count)
         .map(|n| {
             let (account, character) = names(escort_account, escort_name, n);
             crate::fealty::Link { account, character }
@@ -110,7 +110,7 @@ pub(crate) fn make(
     entries: &mut Vec<Entry>,
 ) -> Vec<String> {
     let mut made = Vec::new();
-    for n in 1..=t.count.min(MAX_MEMBERS) {
+    for n in 1..=t.count {
         let (account, character) = names(escort_account, escort_name, n);
         let known = servers
             .accounts_for(host)

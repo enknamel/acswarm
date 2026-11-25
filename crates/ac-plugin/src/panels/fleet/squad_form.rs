@@ -19,8 +19,8 @@ pub(super) fn squad_form(
     };
     ui.horizontal(|ui| {
         caption(ui, "Squad");
-        ui.add(egui::DragValue::new(&mut t.count).range(1..=crate::squad::MAX_MEMBERS))
-            .on_hover_text("Members; with the escort, the 9 a fellowship holds");
+        ui.add(egui::DragValue::new(&mut t.count).range(1..=u32::MAX))
+            .on_hover_text("Members; a fellowship holds 9, the rest stay outside it");
         pick(ui, "fleet.squad.template", &mut t.template, &TEMPLATES);
         pick(ui, "fleet.squad.heritage", &mut t.heritage, &HERITAGES);
         let sexes: Vec<&str> = SEXES.iter().map(|s| s.0).collect();

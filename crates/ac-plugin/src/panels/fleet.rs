@@ -1979,7 +1979,7 @@ impl Fleet {
         crate::fealty::ask_chain(cx.board, &name, &crate::squad::chain(&t, &account, &name));
         cx.log(format!(
             "{name} escorts a squad of {} {}: {} account(s) new, created on first Start",
-            t.count.min(crate::squad::MAX_MEMBERS),
+            t.count,
             t.template,
             made.len()
         ));

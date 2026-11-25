@@ -58,17 +58,18 @@ fn making_a_squad_gives_each_member_an_account_and_the_escort_its_role() {
 }
 
 #[test]
-fn a_squad_never_outgrows_a_fellowship_with_its_escort() {
+fn a_squad_of_eight_grows_by_the_ninth_alone() {
     let mut servers = Servers::default();
     let mut entries = Vec::new();
-    let t = Template {
-        count: 20,
-        ..Template::default()
-    };
-    assert_eq!(
-        make(&t, HOST, "rawr", "Blargerton", &mut servers, &mut entries).len(),
-        8
-    );
+    let mut t = Template::default();
+    make(&t, HOST, "rawr", "Blargerton", &mut servers, &mut entries);
+    t.count = 9;
+    let made = make(&t, HOST, "rawr", "Blargerton", &mut servers, &mut entries);
+    assert_eq!(made, ["rawrsquad9"]);
+    let ninth = entry_of(&entries, HOST, "rawrsquad9").expect("an entry for the ninth");
+    let name = ninth.create.as_ref().map(|c| c.name.as_str());
+    assert_eq!(name, Some("Blargerton Squad I"));
+    assert_eq!(chain(&t, "rawr", "Blargerton").len(), 9);
 }
 
 #[test]
