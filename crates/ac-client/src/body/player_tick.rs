@@ -61,6 +61,8 @@ impl Client {
         let walk_source = self.going.as_ref().map_or("hand", |g| g.owner.label());
         // A journey's stretch flown, there being no other way (`Travel.fly`).
         let fly_gaps = self.going.as_ref().is_some_and(|g| g.journey) && self.is_journey_flown();
+        // Held up in the air: it hovers where it is, its route kept, nothing steered.
+        let aloft = self.is_held_aloft();
         // Player movement, camera, and reporting.
         if let Some(pl) = self.player.as_mut() {
             let mut input = input;
@@ -78,7 +80,11 @@ impl Client {
             }
             // Off a flown leg (landed, or the walk put down): the flying it turned on ends, but
             // over a trap plate it flies on to the crossing's landing first, nothing else steered.
-            let crossing = end_flight(&mut self.steering, pl);
+            let crossing = if aloft {
+                None
+            } else {
+                end_flight(&mut self.steering, pl)
+            };
             // Each mover below caps this frame's step at its aim; keys and nothing steering, none.
             pl.step_cap = None;
             pl.climb_cap = None;
@@ -128,7 +134,7 @@ impl Client {
                         Some(ac_world::object::MoveTarget::Position { cell, local }) => {
                             Some((ac_world::landblock_origin(cell) + local, 0.3, cell))
                         }
-                        None => going,
+                        None => going.filter(|_| !aloft),
                     }
                 };
                 tracing::trace!(

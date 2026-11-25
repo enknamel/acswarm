@@ -228,3 +228,55 @@ fn an_escorts_journey_walks_on_when_no_row_acts_and_is_put_down_only_off_duty() 
     settle(&mut c, None);
     assert!(!c.traveling(), "put down off duty");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_journey_held_aloft_hovers() {
+    // Live, flying a leg of his road he cast a buff, and the hold let his walk go: the flight
+    // ended and he dropped to the ground among what he was flying over.
+    let mut c = testkit::standing_at(HOLTBURG, Vec3::new(84.0, 7.1, 94.0));
+    c.world.stats.name = "Blargerton".into();
+    c.world.player_guid = Some(0x5000_0001);
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    let me = c.my_position().unwrap();
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.cell = HOLTBURG;
+    a.world = me + Vec3::new(3.0, 0.0, 0.0);
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(working());
+    let there = ac_world::Place::on_map(me.truncate() + glam::Vec2::new(250.0, 0.0));
+    c.autoplay.running = Some("escort");
+    assert!(
+        c.journey_to(there, crate::travel::ARRIVE),
+        "no way 250 m east"
+    );
+    c.autoplay.running = None;
+    // Up on a flown leg, 30 m over the field.
+    testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 7.1, 124.0));
+    let limits = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    assert!(c.set_noclip(true), "may fly");
+    c.steering.flying = true;
+    let up = c.my_position().unwrap();
+    c.autoplay.tick += 1;
+    c.journey_row_aside("escort");
+    c.autoplay.step = Some("buffs");
+    c.settle_going();
+    assert!(c.is_journey_held(), "held while a buff goes up");
+    let mut now = std::time::Instant::now();
+    for _ in 0..40 {
+        now += std::time::Duration::from_millis(50);
+        c.tick_player(crate::player::Input::default(), 0.05, now);
+    }
+    let at = c.my_position().unwrap();
+    assert!(c.noclip(), "landed to cast, at {at}");
+    assert!(at.distance(up) < 0.5, "moved from {up} to {at} while held");
+    assert!(c.traveling(), "the journey was put down");
+}

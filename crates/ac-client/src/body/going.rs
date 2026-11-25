@@ -495,7 +495,9 @@ impl Client {
     /// nothing to walk the stretch ends.
     pub(crate) fn walk_journey(&mut self, now: Instant) -> Option<Did> {
         if self.is_journey_held() {
-            self.stop_stretch("held");
+            if !self.is_held_aloft() {
+                self.stop_stretch("held");
+            }
             return None;
         }
         if std::mem::take(&mut self.travel.replan_due) {
@@ -524,6 +526,12 @@ impl Client {
             }
         }
         answered
+    }
+
+    /// Whether the journey is held up in the air, on a flown leg: it hovers there, its stretch
+    /// kept, and flies on once let go, never landed for a cast (a_journey_held_aloft_hovers).
+    pub(crate) fn is_held_aloft(&self) -> bool {
+        self.is_journey_held() && self.steering.flying && self.noclip()
     }
 
     /// End `owner`'s own walk, if the slot holds it (any walk with `None`), saying `why`; a

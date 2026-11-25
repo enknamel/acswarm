@@ -623,7 +623,9 @@ impl Client {
         self.travel.held = true;
         // Standing at a mouth while held is not the portal refusing us.
         self.travel.state.portal_since = None;
-        self.stop_stretch("held");
+        if !self.is_held_aloft() {
+            self.stop_stretch("held");
+        }
     }
 
     /// Whether the journey under way is held while a row other than its own acts.
