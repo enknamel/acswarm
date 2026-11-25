@@ -421,6 +421,7 @@ from the board.
 | Work, at the errand | escort, fight (rule 1), summon as fight, loot (he opens bodies so the squad can loot, section 6), team, buffs | stand by the errand |
 | Fetch | escort, team, buffs; fight nothing | go to the member |
 | Halt | team, buffs | stand at the stone |
+| Standing at his stage's place (the gather spot, the stone before the squad stands there sworn, the Halt stone) | escort, fight (only what attacks him: approved 2026-11-24, `is_escort_standing`), team, buffs; the squad holds not for this fight | stand there |
 
 **NEW: never during a job (Gather, Work, Fetch):** town run, mule, give, salvage, read scrolls,
 grow, explore, keep to the area, follow, catch up, resume the journey (his journey is the
