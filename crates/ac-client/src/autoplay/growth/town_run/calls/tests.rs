@@ -139,7 +139,9 @@ fn a_give_turned_away_mid_emote_is_given_again_once_it_is_over() {
     let mut now = t0;
     assert_eq!(c.grow_run_step(now, &cfg), Turn::Acted, "the first give");
     let gives = c.session.actions_sent();
-    for _ in 0..5 {
+    // Nine of a squad handing in at once kept Astara Duskshield emoting past ten refusals, and
+    // five gave up with "would not take it": given again till taken (the user, 2026-11-25).
+    for _ in 0..30 {
         c.hear_refusal("AI refuse item during emote", now);
         now += std::time::Duration::from_secs(4);
         assert_eq!(c.grow_run_step(now, &cfg), Turn::Acted, "not given again");
