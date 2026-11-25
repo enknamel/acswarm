@@ -366,9 +366,18 @@ fn a_member_flies_straight_to_its_errand_and_waits_above_it_for_its_escort() {
     let up = book + Vec3::Z * super::super::hover::HOVER_ABOVE;
     assert!(c.squad_word().hovering, "{}", c.autoplay.status);
     assert!(at.distance(up) < 3.0, "at {at}, not above the book at {up}");
-    // He stands at it with nothing about: it comes down to it.
+    // He stands at it with nothing about, letting another down first: it waits above.
+    c.world.stats.name = "Squad B".into();
     c.autoplay.team.mates[0].world = book;
     c.autoplay.team.mates[0].on_its_way = false;
+    c.autoplay.team.mates[0].squad.let_down = Some("Squad A".into());
+    assert!(!c.is_released(), "Squad A goes down first");
+    run(&mut c, 2);
+    assert!(c.squad_word().hovering, "{}", c.autoplay.status);
+    let at = c.my_position().unwrap();
+    assert!(at.distance(up) < 3.0, "left {up} for {at}");
+    // Its turn: it comes down to it.
+    c.autoplay.team.mates[0].squad.let_down = Some("Squad B".into());
     assert!(c.is_released());
     run(&mut c, 1);
     assert!(c.flies_freely(), "dropped from {:?}", c.my_position());

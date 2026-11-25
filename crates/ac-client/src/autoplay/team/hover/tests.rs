@@ -37,7 +37,7 @@ fn an_escort_clears_a_pickup_of_what_stands_about_it_attacking_nobody() {
     c.autoplay.config.team.enabled = true;
     c.autoplay.config.team.role = Role::Escort;
     let me = c.my_position().expect("on its feet");
-    let warlock = testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 20.0).guid;
+    let warlock = warlock(&mut c, 0x8000_0002, 20.0);
     let mut a = testkit::mate(0x5000_0002, "Squad A");
     a.following = true;
     a.health = 1.0;
@@ -113,6 +113,13 @@ fn a_member_hovers_out_of_reach_above_the_errand_being_cleared_and_flies_down_on
     assert!(!c.squad_word().hovering);
 }
 
+/// A Warlock of the Blood (sees a player 18 m off, scans for one) `metres` east of `c`.
+fn warlock(c: &mut Client, guid: u32, metres: f32) -> u32 {
+    testkit::standing_by(c, guid, "Warlock of the Blood", metres);
+    c.world.objects.get_mut(&guid).unwrap().weenie_class_id = 20633;
+    guid
+}
+
 /// Blargerton at work on [`working`] in the Holtburg field, Squad A hovering above its pickup at
 /// `off` metres east of him; a level-120 escort that may fly.
 fn escort_with_pickup(off: f32) -> (Client, JobPlace) {
@@ -140,7 +147,7 @@ fn an_escort_clears_only_what_would_see_the_squad_at_the_errand() {
     // At the Tamian note he went after every creature within 40 m of it; a Warlock of the Blood
     // notices a player 18 m off (VisualAwarenessRange), so one 25 m off never troubles the squad.
     let (mut c, errand) = escort_with_pickup(5.0);
-    let warlock = testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 30.0).guid;
+    let warlock = warlock(&mut c, 0x8000_0002, 30.0);
     let cfg = c.autoplay.config.fight.clone();
     assert_eq!(c.errand_to_clear(), None, "25 m off the errand");
     assert_eq!(c.pick_target(&cfg, Instant::now()), None);
@@ -156,7 +163,7 @@ fn an_escort_clears_only_what_would_see_the_squad_at_the_errand() {
 fn an_escort_off_the_errand_he_clears_flies_back_to_it_and_lands() {
     // Off the note's roof he fought from below and walked the hill round; the user: fly back.
     let (mut c, errand) = escort_with_pickup(60.0);
-    let warlock = testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 0.0).guid;
+    let warlock = warlock(&mut c, 0x8000_0002, 0.0);
     let beside = errand.at + Vec3::new(0.0, 15.0, 0.0) - ac_world::landblock_origin(HOLTBURG);
     c.world.objects.get_mut(&warlock).unwrap().position =
         Some(ac_world::object::Position::new_flat(HOLTBURG, beside));
@@ -198,7 +205,7 @@ fn a_dangerous_errand_is_judged_from_the_gathering_and_a_squad_hovering_over_it_
         cell: HOLTBURG,
         at: me,
     };
-    let warlock = testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 0.0).guid;
+    let warlock = warlock(&mut c, 0x8000_0002, 0.0);
     let beside = errand.at + Vec3::new(15.0, 0.0, 0.0) - ac_world::landblock_origin(HOLTBURG);
     c.world.objects.get_mut(&warlock).unwrap().position =
         Some(ac_world::object::Position::new_flat(HOLTBURG, beside));
@@ -305,4 +312,35 @@ fn an_escort_flies_high_to_an_errand_outdoors_and_down_onto_it() {
     assert!(at.z > me.z + 40.0, "low over the way at {at}");
     assert!(!c.traveling(), "a journey planned");
     assert!(at.x > me.x || at.z > me.z + 70.0, "not on its way: {at}");
+}
+
+#[test]
+fn a_clear_errand_takes_its_squad_down_one_at_a_time_and_clear_is_nothing_to_aggro_the_way_down() {
+    // At the Tamian note the squad hovered while he stood on it; the user: clear is nothing that
+    // would aggro them on the way in, and they fly in to pick it up one at a time.
+    let (mut c, errand) = escort_with_pickup(5.0);
+    let mut b = c.autoplay.team.mates[0].clone();
+    b.guid = 0x5000_0003;
+    b.name = "Squad B".into();
+    c.autoplay.team.mates.push(b);
+    assert_eq!(c.errand_to_clear(), None, "nothing about it");
+    assert_eq!(c.squad_word().let_down.as_deref(), Some("Squad A"));
+    // A has it: B next.
+    let hand_in = JobPlace {
+        hand_in: true,
+        ..pickup(errand.at + Vec3::new(500.0, 0.0, 0.0))
+    };
+    c.autoplay.team.mates[0].squad.errand = Some(hand_in);
+    assert_eq!(c.squad_word().let_down.as_deref(), Some("Squad B"));
+    // A Warlock on the ridge 15 m off and 30 m up: 33 m from the note, past its 18 m, but 15 m
+    // from the way down; nobody comes down.
+    let w = warlock(&mut c, 0x8000_0002, 0.0);
+    let ridge = errand.at + Vec3::new(15.0, 0.0, 30.0) - ac_world::landblock_origin(HOLTBURG);
+    c.world.objects.get_mut(&w).unwrap().position =
+        Some(ac_world::object::Position::new_flat(HOLTBURG, ridge));
+    assert!(c.errand_to_clear().is_some(), "aggroed on the way down");
+    assert_eq!(c.squad_word().let_down, None);
+    // One that only fights back aggroes nobody (a Revenant, Retaliate).
+    c.world.objects.get_mut(&w).unwrap().weenie_class_id = 8592;
+    assert_eq!(c.errand_to_clear(), None, "a Revenant scans for nobody");
 }

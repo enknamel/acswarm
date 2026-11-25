@@ -23,24 +23,52 @@ const FLY_LEG: f32 = 100.0;
 /// Metres (3D) from the errand he clears past which he flies back to it before fighting on.
 pub(crate) const CLEAR_RADIUS: f32 = 40.0;
 
-/// Whether `o` stands where it would notice a member at the errand `at`: within its own visual
-/// awareness, in 3D (Monster_Awareness.cs:288); one that would not is left to stand.
-pub(crate) fn is_seeing_errand(o: &ac_world::WorldObject, at: Vec3) -> bool {
+/// Whether `o` would aggro a member flying down onto the errand `at` from [`HOVER_ABOVE`]: a
+/// creature that scans for players (no `passive` tolerance, Monster_Awareness.cs:330-337) within
+/// its visual awareness, in 3D (:288), of the way down. The errand is clear once none would.
+pub(crate) fn is_aggro_on_descent(o: &ac_world::WorldObject, at: Vec3) -> bool {
+    use ac_world::object_desc_flags as flag;
+    let monster = o.item_type & ac_world::item_type::CREATURE != 0
+        && o.object_desc_flags & flag::ATTACKABLE != 0
+        && o.object_desc_flags & flag::PLAYER == 0
+        && !o.is_player
+        && o.pet_owner == 0
+        && o.alive_or_unknown();
+    let starts = ac_world::elements::creature_by_id(o.weenie_class_id).is_none_or(|k| !k.passive());
     let sees = ac_world::awareness::sees_within(o.weenie_class_id);
-    o.world_pos().is_some_and(|p| p.distance(at) <= sees)
+    let way = |p: Vec3| Vec3::new(at.x, at.y, p.z.clamp(at.z, at.z + HOVER_ABOVE));
+    monster && starts && o.world_pos().is_some_and(|p| p.distance(way(p)) <= sees)
 }
 
 impl Client {
-    /// The errand this escort clears for his squad: a job's pickup or hand-in outdoors that a
-    /// creature he would fight sees (`is_seeing_errand`); `None` once none does.
+    /// The errand this escort clears for his squad: a job's pickup or hand-in outdoors that
+    /// something would aggro a member coming down onto (`is_aggro_on_descent`); `None` once clear.
     pub(crate) fn errand_to_clear(&self) -> Option<JobPlace> {
         let e = (self.errand_ahead()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
-        let cfg = &self.autoplay.config.fight;
-        let foe =
-            self.world.objects.values().any(|o| {
-                is_seeing_errand(o, e.at) && self.would_fight(o, cfg, false, self.frame_at)
-            });
+        let foe = (self.world.objects.values()).any(|o| is_aggro_on_descent(o, e.at));
         foe.then_some(e)
+    }
+
+    /// The one member he lets down to the errand he stands on, clear: the first by name within
+    /// [`HOVER_NEAR`] whose errand it still is; the rest wait above it meanwhile (the user's rule).
+    pub(crate) fn member_let_down(&self) -> Option<String> {
+        let e = (self.job_errand()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
+        let me = self.my_position()?;
+        if self.errand_to_clear().is_some() || me.distance(e.at) > CLEAR_RADIUS || self.noclip() {
+            return None;
+        }
+        let same = |x: &JobPlace| x.cell == e.cell && reached(x.at, e.at, crate::travel::ARRIVE);
+        let near = |m: &Mate| m.world.truncate().distance(e.at.truncate()) <= HOVER_NEAR;
+        (self.squad().into_iter())
+            .find(|m| m.health > 0.0 && near(m) && m.squad.errand.as_ref().is_some_and(same))
+            .map(|m| m.name.clone())
+    }
+
+    /// Whether this member may go down to its errand: the one its escort `leader` lets down, or
+    /// any while he names none.
+    pub(crate) fn is_let_down(&self, leader: &Mate) -> bool {
+        let named = leader.squad.let_down.as_deref();
+        named.is_none_or(|n| n == self.world.stats.name)
     }
 
     /// Whether he is off the errand he clears: more than [`CLEAR_RADIUS`] from it, or flying back to
@@ -82,7 +110,7 @@ impl Client {
 
     /// The errand this member waits above, out of reach: the one its escort clears
     /// (`SquadWord::clearing`) once near it, else on Work its own outdoors till he stands at it
-    /// with nothing about (the user: he clears it, the squad swoops in), flown to straight.
+    /// clear and lets this one down (`is_let_down`), flown to straight.
     fn errand_to_wait_above(&self, leader: &Mate, me: Vec3) -> Option<JobPlace> {
         if let Some(e) = leader.squad.clearing.clone() {
             let near = me.truncate().distance(e.at.truncate()) <= HOVER_NEAR;
@@ -93,7 +121,7 @@ impl Client {
             .errand()
             .filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
         let his = reached(leader.world, e.at, crate::plan::ESCORT_BEHIND);
-        (working && !his).then_some(e)
+        (working && !(his && self.is_let_down(leader))).then_some(e)
     }
 
     /// Fly straight to above the errand it waits for (`errand_to_wait_above`) and hover; once he

@@ -332,7 +332,7 @@ impl Client {
                 .collect()
         } else if escorting {
             let about = |o: &ac_world::WorldObject| {
-                clearing.is_some_and(|c| crate::autoplay::team::hover::is_seeing_errand(o, c))
+                clearing.is_some_and(|c| crate::autoplay::team::hover::is_aggro_on_descent(o, c))
             };
             let kept = |g: &u32| {
                 self.world.objects.get(g).is_some_and(|o| {

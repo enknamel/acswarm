@@ -732,6 +732,8 @@ fn an_escort_at_a_floor_pickup_kills_what_is_after_its_squad() {
     let me = c.my_position().expect("on its feet");
     let cell = c.player.as_ref().unwrap().cell;
     let skulker = testkit::standing_by(&mut c, 0x8000_0001, "Drudge Skulker", 3.0).guid;
+    // A Drudge Skulker that scans for players (the helper's wcid is a Revenant's, which does not).
+    c.world.objects.get_mut(&skulker).unwrap().weenie_class_id = 7;
     let biter = testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 12.0).guid;
     let mut a = testkit::mate(0x5000_0002, "Squad A");
     a.following = true;

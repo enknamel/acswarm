@@ -130,6 +130,8 @@ pub struct SquadWord {
     pub founder: Option<String>,
     /// An escort fights, his stage letting him (rule 6): a squad following him holds meanwhile.
     pub fighting: bool,
+    /// An escort on his errand, clear: the one member he lets down to it now, the rest above.
+    pub let_down: Option<String>,
 }
 
 /// The timers of quest `id`'s rows.

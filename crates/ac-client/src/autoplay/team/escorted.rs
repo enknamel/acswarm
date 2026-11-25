@@ -28,6 +28,7 @@ impl Client {
                 returning: self.autoplay.escort_returning,
                 founder: self.squad().first().map(|m| m.name.clone()),
                 fighting: self.is_escort_fighting(Instant::now()),
+                let_down: self.member_let_down(),
                 ..Default::default()
             };
         }
@@ -57,6 +58,7 @@ impl Client {
             returning: false,
             founder: None,
             fighting: false,
+            let_down: None,
         }
     }
 
@@ -160,8 +162,9 @@ impl Client {
         let Some(e) = self.errand().filter(|e| e.hunt.is_empty() && working) else {
             return false;
         };
-        // Not while he clears it: the squad hovers out of reach (`hover_for_escort`).
-        leader.squad.clearing.is_none() && reached(leader.world, e.at, crate::plan::ESCORT_BEHIND)
+        // Not while he clears it, nor while he lets another down: it hovers (`hover_for_escort`).
+        let clear = leader.squad.clearing.is_none() && self.is_let_down(leader);
+        clear && reached(leader.world, e.at, crate::plan::ESCORT_BEHIND)
     }
 
     /// Whether a giver may be called on: by anyone but a squad member, only once released at it.
