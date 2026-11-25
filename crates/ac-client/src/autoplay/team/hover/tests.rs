@@ -283,3 +283,26 @@ fn a_squad_flies_out_of_reach_after_its_escort_overland_and_lands_once_he_stands
         "landed at {at}, not by him at {his}"
     );
 }
+
+#[test]
+fn an_escort_flies_high_to_an_errand_outdoors_and_down_onto_it() {
+    // The user (2026-11-24): he flies too; he walked the road to the Tamian note through what
+    // stood on it.
+    let (mut c, _) = escort_with_pickup(500.0);
+    c.world.player_guid = Some(0x5000_0001);
+    c.autoplay.team.leader = true;
+    c.autoplay.config.team.lead = true;
+    let me = c.my_position().unwrap();
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    for _ in 0..10 * 20 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+    }
+    let at = c.my_position().unwrap();
+    assert!(c.flies_freely(), "walking at {at}: {}", c.autoplay.status);
+    assert!(at.z > me.z + 40.0, "low over the way at {at}");
+    assert!(!c.traveling(), "a journey planned");
+    assert!(at.x > me.x || at.z > me.z + 70.0, "not on its way: {at}");
+}

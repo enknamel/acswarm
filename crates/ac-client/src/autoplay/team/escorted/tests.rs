@@ -391,3 +391,62 @@ fn a_member_dead_on_a_job_goes_for_no_corpse_till_the_job_is_done() {
         "no job: its bodies are gone back for"
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_member_flies_straight_to_an_errand_past_its_region_never_by_a_portal() {
+    // Live, the flight 2.5 km to the Tamian note was handed to the journey planner, which went by
+    // the South Uzis Villas portal: six hovered over its mouth at 228 m, going nowhere.
+    let mut c = testkit::standing_at(0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
+    c.world.player_guid = Some(0x5000_0001);
+    c.world.stats.name = "Squad A".into();
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.follow = true;
+    let me = c.my_position().unwrap();
+    let mut escort = testkit::mate(0x5000_0002, "Blargerton");
+    escort.leader = true;
+    escort.leads = true;
+    escort.health = 1.0;
+    escort.role = Role::Escort;
+    escort.world = me + Vec3::new(3.0, 0.0, 0.0);
+    escort.cell = 0xA9B4_0019;
+    escort.on_its_way = true;
+    escort.squad.job = Some(working("give:32847"));
+    c.autoplay.team = testkit::view_of(vec![escort]);
+    sworn(&mut c);
+    c.autoplay.config.team.restock.together = false;
+    let note = me + Vec3::new(0.0, -2000.0, 0.0);
+    let cell = crate::player::block_of(note);
+    let cell = ac_world::outdoor_cell(cell, note - ac_world::landblock_origin(cell));
+    c.pursuit = vec![crate::autoplay::PursuitLine {
+        id: "give:32847".into(),
+        title: "A Note".into(),
+        step: crate::autoplay::PursuitStep::PickUp {
+            wcid: 32847,
+            name: "A Note".into(),
+            at: ac_world::Place { at: note, cell },
+        },
+        working: true,
+        via: None,
+    }];
+    let mut now = Instant::now();
+    let dt = std::time::Duration::from_millis(50);
+    for _ in 0..30 * 20 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(std::time::Duration::from_secs(5));
+        assert!(!c.traveling(), "a journey planned: {}", c.autoplay.status);
+    }
+    let at = c.my_position().unwrap();
+    assert!(
+        c.flies_freely(),
+        "on the ground at {at}: {} {:?}",
+        c.autoplay.status,
+        c.errand()
+    );
+    assert!(at.y < me.y - 100.0, "not on its way south: {at}");
+    assert!(at.z > me.z + 50.0, "low over the way: {at}");
+}

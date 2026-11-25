@@ -841,12 +841,12 @@ fn a_squad_walks_its_escorts_route_through_his_portal_at_the_one_pace() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
-fn a_squad_flies_after_its_escort_overland_and_takes_his_portal() {
+fn a_squad_and_its_escort_fly_to_an_errand_past_his_portal() {
     through_his_portal(true);
 }
 
-/// The squad after its escort through his portal to an errand past it; flying, or on foot at
-/// his pace, never waited for (`may_fly` false: a server's rules refuse flying).
+/// The squad after its escort through his portal to an errand past it, on foot at his pace and
+/// never waited for (`may_fly` false: a server's rules refuse flying); flying, all fly to it.
 fn through_his_portal(may_fly: bool) {
     // Live, the road east of 0xA360 to the South Uzis Villas portal at the one run rate (30 m/s):
     // chasing his position, a board round old, the squad fell 17-23 m back every few seconds and
@@ -937,7 +937,8 @@ fn through_his_portal(may_fly: bool) {
     let mut was_waiting = false;
     let mut portal: Option<Step> = None;
     let mut now = t0;
-    while now < t0 + Duration::from_secs(60) {
+    let secs = if may_fly { 150 } else { 60 };
+    while now < t0 + Duration::from_secs(secs) {
         now += dt;
         for (i, c) in squad.iter().enumerate() {
             if now >= board[i].0 + Duration::from_millis(500) {
@@ -1014,15 +1015,22 @@ fn through_his_portal(may_fly: bool) {
         errand.at,
         squad[0].autoplay.status
     );
+    assert!(!fetched, "he went back for one");
+    if may_fly {
+        // No pursuit of their own here: each comes to him at it, flying.
+        for c in &squad[1..] {
+            let at = c.my_position().unwrap();
+            let off = at.truncate().distance(errand.at.truncate());
+            let name = &c.world.stats.name;
+            assert!(off < 30.0, "{name} at {at}: {}", c.autoplay.status);
+        }
+        return;
+    }
     assert_eq!(
         sides,
         vec![1; squad.len()],
         "not all went through his portal"
     );
-    assert!(!fetched, "he went back for one");
-    if may_fly {
-        return;
-    }
     assert_eq!(waits, 0, "he waited {waits} times; worst {worst_gap:?}");
     let margin = 2.0;
     assert!(worst_gap.0 <= keep + margin, "{worst_gap:?} behind him");

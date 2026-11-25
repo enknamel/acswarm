@@ -18,6 +18,8 @@ use crate::{Client, Goal};
 pub(crate) const HOVER_ABOVE: f32 = 80.0;
 /// Metres (flat) from the errand being cleared within which a member takes to the air.
 pub(crate) const HOVER_NEAR: f32 = 100.0;
+/// Metres (flat) of one leg of a straight flight: well inside the region held round the body.
+const FLY_LEG: f32 = 100.0;
 /// Metres (3D) from the errand he clears past which he flies back to it before fighting on.
 pub(crate) const CLEAR_RADIUS: f32 = 40.0;
 
@@ -63,13 +65,18 @@ impl Client {
         if !self.set_noclip(true) {
             return false;
         }
-        if self.traveling() {
-            self.cancel_travel();
-        }
-        let owner = self.step_owner();
-        let _ = self.go(owner, self.hover_goal(e.at), now);
-        self.autoplay
-            .say(Doing::Traveling, "flying to the errand he clears");
+        // High over the way, out of every creature's awareness, then straight down onto it.
+        let up = e.at + Vec3::Z * HOVER_ABOVE;
+        let flat = me.truncate().distance(e.at.truncate());
+        let to = if flat <= crate::plan::ESCORT_BEHIND {
+            e.at
+        } else if me.z < up.z - 1.0 {
+            Vec3::new(me.x, me.y, up.z)
+        } else {
+            up
+        };
+        self.fly_leg(to, now);
+        self.autoplay.say(Doing::Traveling, "flying to the errand");
         true
     }
 
@@ -95,7 +102,6 @@ impl Client {
         let Some(me) = self.my_position() else {
             return false;
         };
-        let owner = self.step_owner();
         let Some(e) = self.errand_to_wait_above(leader, me) else {
             // Cleared: down to the errand flying, never dropped from the height. Cleared only by
             // him there: gone from it, he sees nothing about it (flown to him, `fly_over_to_escort`).
@@ -107,7 +113,7 @@ impl Client {
                 self.autoplay.hover = None;
                 return false;
             }
-            let _ = self.go(owner, self.hover_goal(e.at), now);
+            self.fly_leg(e.at, now);
             self.autoplay
                 .say(Doing::Following, "coming down to the errand");
             return true;
@@ -123,7 +129,7 @@ impl Client {
         } else {
             up
         };
-        let _ = self.go(owner, self.hover_goal(to), now);
+        self.fly_leg(to, now);
         let line = format!(
             "hovering out of reach till {} clears the errand",
             leader.name
@@ -157,7 +163,6 @@ impl Client {
         };
         let flat = me.truncate().distance(goal.truncate());
         let flying = self.flies_freely();
-        let owner = self.step_owner();
         if lands && flat <= crate::plan::ESCORT_BEHIND {
             // Beside him or the hop: on its feet, following as ever; still up, down there flying.
             if !flying {
@@ -167,7 +172,7 @@ impl Client {
                 self.set_noclip(false);
                 return false;
             }
-            let _ = self.go(owner, self.hover_goal(goal), now);
+            self.fly_leg(goal, now);
             let line = format!("coming down after {}", leader.name);
             self.autoplay.say(Doing::Following, line);
             return true;
@@ -185,10 +190,28 @@ impl Client {
         } else {
             up
         };
-        let _ = self.go(owner, self.hover_goal(to), now);
+        self.fly_leg(to, now);
         let line = format!("flying out of reach after {}", leader.name);
         self.autoplay.say(Doing::Following, line);
         true
+    }
+
+    /// Fly straight at `to`, a leg of at most [`FLY_LEG`] at a time: a goal past the region was
+    /// handed to the journey planner, which went by a portal no flyer takes from the sky.
+    fn fly_leg(&mut self, to: Vec3, now: Instant) {
+        let Some(me) = self.my_position() else {
+            return;
+        };
+        if self.traveling() {
+            self.cancel_travel();
+        }
+        let d = (to - me).truncate();
+        let aim = match d.length() {
+            far if far > FLY_LEG => (me.truncate() + d / far * FLY_LEG).extend(to.z),
+            _ => to,
+        };
+        let owner = self.step_owner();
+        let _ = self.go(owner, self.hover_goal(aim), now);
     }
 
     /// A flight's goal at `at` (world), in the cell under it.

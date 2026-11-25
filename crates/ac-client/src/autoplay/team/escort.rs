@@ -834,12 +834,15 @@ impl Client {
                 (at, format!("going back for {who}"))
             }
             JobStage::Work => {
-                // A dangerous errand is flown to and fought from (docs/squad-design.md section 11).
-                let clearing = self
-                    .errand_to_clear()
-                    .filter(|_| self.is_off_errand_cleared());
-                if let Some(e) = clearing {
-                    if self.fly_to_errand(&e, now) {
+                // An errand outdoors is flown to, high over the way, and cleared standing on it (the
+                // user, 2026-11-24; docs/squad-design.md section 11); a hunt's source is walked.
+                let me = self.my_position().unwrap_or_default();
+                let flown =
+                    (self.job_errand()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100);
+                if let Some(e) = flown {
+                    let far = me.truncate().distance(e.at.truncate()) > super::hover::CLEAR_RADIUS;
+                    let off = self.errand_to_clear().is_some() && self.is_off_errand_cleared();
+                    if (far || off || self.flies_freely()) && self.fly_to_errand(&e, now) {
                         return true;
                     }
                 }
