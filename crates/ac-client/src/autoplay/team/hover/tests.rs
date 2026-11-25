@@ -215,3 +215,71 @@ fn a_dangerous_errand_is_judged_from_the_gathering_and_a_squad_hovering_over_it_
         "Squad A hovers over the errand: gathered"
     );
 }
+
+#[test]
+fn a_squad_flies_out_of_reach_after_its_escort_overland_and_lands_once_he_stands() {
+    // Live, hovering above the Tamian note the squad came down once he walked off out of sight of
+    // it, and walked after him through Champions of the Blood: four died.
+    let mut c = testkit::character_of_level(testkit::no_data(), 5);
+    testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 84.0, 94.0));
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.follow = true;
+    team.lead = false;
+    let me = c.my_position().expect("on its feet");
+    let errand = pickup(me);
+    let up = errand.at + Vec3::Z * HOVER_ABOVE;
+    testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 84.0, 94.0 + HOVER_ABOVE));
+    c.autoplay.hover = Some(errand.clone());
+    let mut him = testkit::mate(0x5000_0001, "Escort");
+    him.leader = true;
+    him.leads = true;
+    him.health = 1.0;
+    him.role = Role::Escort;
+    him.world = me + Vec3::new(60.0, 0.0, 0.0);
+    him.cell = HOLTBURG;
+    him.on_its_way = true;
+    him.squad.job = Some(working());
+    c.autoplay.team = testkit::view_of(vec![him]);
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    let run = |c: &mut Client, now: &mut Instant, secs: u32| {
+        for _ in 0..secs * 20 {
+            *now += dt;
+            c.tick_autoplay(*now);
+            c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), *now);
+        }
+    };
+    assert!(
+        c.my_position().unwrap().distance(up) < 1.0,
+        "starts above it"
+    );
+    run(&mut c, &mut now, 5);
+    let at = c.my_position().unwrap();
+    assert!(
+        c.autoplay.hover.is_none(),
+        "still hovering over the errand he left"
+    );
+    assert!(c.flies_freely(), "came down at {at}");
+    assert!(at.z > up.z - 5.0, "down to {at}, under his road");
+    assert!(at.x > me.x + 5.0, "not after him: {at}");
+    // He stands: down beside him, on its feet. No ground here: read where the descent ends.
+    c.autoplay.team.mates[0].on_its_way = false;
+    for _ in 0..60 * 20 {
+        if !c.flies_freely() {
+            break;
+        }
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+    }
+    let at = c.my_position().unwrap();
+    let his = c.autoplay.team.mates[0].world;
+    assert!(!c.flies_freely(), "still flying at {at}");
+    assert!(
+        at.distance(his) < 6.0,
+        "landed at {at}, not by him at {his}"
+    );
+}

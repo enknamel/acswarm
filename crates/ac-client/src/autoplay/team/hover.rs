@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use glam::Vec3;
 
-use super::escort::JobPlace;
+use super::escort::{JobPlace, JobStage};
 use super::view::Mate;
 use crate::autoplay::Doing;
 use crate::body::server_walk::reached;
@@ -73,19 +73,37 @@ impl Client {
         true
     }
 
-    /// Near the errand its escort clears (`SquadWord::clearing`), fly straight up above it and
-    /// hover; once clear, fly down to it. True while it does either.
+    /// The errand this member waits above, out of reach: the one its escort clears
+    /// (`SquadWord::clearing`) once near it, else on Work its own outdoors till he stands at it
+    /// with nothing about (the user: he clears it, the squad swoops in), flown to straight.
+    fn errand_to_wait_above(&self, leader: &Mate, me: Vec3) -> Option<JobPlace> {
+        if let Some(e) = leader.squad.clearing.clone() {
+            let near = me.truncate().distance(e.at.truncate()) <= HOVER_NEAR;
+            return (near || self.autoplay.hover.is_some()).then_some(e);
+        }
+        let working = (leader.squad.job.as_ref()).is_some_and(|j| j.stage == JobStage::Work);
+        let e = self
+            .errand()
+            .filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
+        let his = reached(leader.world, e.at, crate::plan::ESCORT_BEHIND);
+        (working && !his).then_some(e)
+    }
+
+    /// Fly straight to above the errand it waits for (`errand_to_wait_above`) and hover; once he
+    /// has it clear, fly down to it. True while it does either.
     pub(crate) fn hover_for_escort(&mut self, leader: &Mate, now: Instant) -> bool {
         let Some(me) = self.my_position() else {
             return false;
         };
         let owner = self.step_owner();
-        let Some(e) = leader.squad.clearing.clone() else {
-            // Cleared: down to the errand flying, never dropped from the height.
+        let Some(e) = self.errand_to_wait_above(leader, me) else {
+            // Cleared: down to the errand flying, never dropped from the height. Cleared only by
+            // him there: gone from it, he sees nothing about it (flown to him, `fly_over_to_escort`).
             let Some(e) = self.autoplay.hover.clone() else {
                 return false;
             };
-            if reached(me, e.at, crate::travel::ARRIVE) || !self.flies_freely() {
+            let left = leader.world.truncate().distance(e.at.truncate()) > CLEAR_RADIUS;
+            if left || reached(me, e.at, crate::travel::ARRIVE) || !self.flies_freely() {
                 self.autoplay.hover = None;
                 return false;
             }
@@ -94,10 +112,6 @@ impl Client {
                 .say(Doing::Following, "coming down to the errand");
             return true;
         };
-        let near = me.truncate().distance(e.at.truncate()) <= HOVER_NEAR;
-        if !near && self.autoplay.hover.is_none() {
-            return false;
-        }
         if !self.set_noclip(true) {
             return false;
         }
@@ -110,7 +124,69 @@ impl Client {
             up
         };
         let _ = self.go(owner, self.hover_goal(to), now);
-        let line = format!("hovering out of reach while {} clears the way", leader.name);
+        let line = format!(
+            "hovering out of reach till {} clears the errand",
+            leader.name
+        );
+        self.autoplay.say(Doing::Following, line);
+        true
+    }
+
+    /// Overland on a job, fly after the escort `leader` past every creature's awareness
+    /// ([`HOVER_ABOVE`]), landing beside him once he stands and fights nothing, or at the `mouth`
+    /// of a hop he took, to take it after him. True while flying.
+    pub(crate) fn fly_over_to_escort(
+        &mut self,
+        leader: &Mate,
+        mouth: Option<Vec3>,
+        now: Instant,
+    ) -> bool {
+        let Some(me) = self.my_position() else {
+            return false;
+        };
+        let mine = self.player.as_ref().map_or(0, |p| p.cell);
+        let outdoors = |cell: u32| cell != 0 && cell & 0xFFFF < 0x100;
+        let hopping = leader.live.as_ref().is_some_and(|l| l.hopping);
+        let overland = leader.squad.job.is_some() && outdoors(mine) && outdoors(leader.cell);
+        if !overland || hopping {
+            return false;
+        }
+        let (goal, lands) = match mouth {
+            Some(m) => (m, true),
+            None => (leader.world, !leader.on_its_way && leader.target.is_none()),
+        };
+        let flat = me.truncate().distance(goal.truncate());
+        let flying = self.flies_freely();
+        let owner = self.step_owner();
+        if lands && flat <= crate::plan::ESCORT_BEHIND {
+            // Beside him or the hop: on its feet, following as ever; still up, down there flying.
+            if !flying {
+                return false;
+            }
+            if reached(me, goal, crate::travel::ARRIVE) {
+                self.set_noclip(false);
+                return false;
+            }
+            let _ = self.go(owner, self.hover_goal(goal), now);
+            let line = format!("coming down after {}", leader.name);
+            self.autoplay.say(Doing::Following, line);
+            return true;
+        }
+        if !self.set_noclip(true) {
+            return false;
+        }
+        if let Some(t) = self.autoplay.lead_track.as_mut() {
+            t.gap = None;
+        }
+        let up = goal + Vec3::Z * HOVER_ABOVE;
+        // Straight up first: across at his height it would pass what stands about the way.
+        let to = if me.z < up.z - 1.0 && flat > crate::plan::ESCORT_BEHIND {
+            Vec3::new(me.x, me.y, up.z)
+        } else {
+            up
+        };
+        let _ = self.go(owner, self.hover_goal(to), now);
+        let line = format!("flying out of reach after {}", leader.name);
         self.autoplay.say(Doing::Following, line);
         true
     }

@@ -836,6 +836,18 @@ fn off_trail(p: Vec2, trail: &[Vec2]) -> f32 {
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
 fn a_squad_walks_its_escorts_route_through_his_portal_at_the_one_pace() {
+    through_his_portal(false);
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_squad_flies_after_its_escort_overland_and_takes_his_portal() {
+    through_his_portal(true);
+}
+
+/// The squad after its escort through his portal to an errand past it; flying, or on foot at
+/// his pace, never waited for (`may_fly` false: a server's rules refuse flying).
+fn through_his_portal(may_fly: bool) {
     // Live, the road east of 0xA360 to the South Uzis Villas portal at the one run rate (30 m/s):
     // chasing his position, a board round old, the squad fell 17-23 m back every few seconds and
     // he waited each time. On his own route, read off his body each tick, it keeps its distance.
@@ -849,6 +861,9 @@ fn a_squad_walks_its_escorts_route_through_his_portal_at_the_one_pace() {
         let block = crate::player::block_of(at);
         let cell = ac_world::outdoor_cell(block, at - ac_world::landblock_origin(block));
         let mut c = testkit::character_of_level(assets.clone(), if i == 0 { 120 } else { 40 });
+        if !may_fly {
+            c.movement_rules = crate::player::MovementRules::ServerSafe;
+        }
         testkit::stand(&mut c, cell, at - ac_world::landblock_origin(cell));
         let (at, cell) = crate::walk_trial::on_floor(&mut c, at);
         testkit::stand(&mut c, cell, at - ac_world::landblock_origin(cell));
@@ -1004,8 +1019,11 @@ fn a_squad_walks_its_escorts_route_through_his_portal_at_the_one_pace() {
         vec![1; squad.len()],
         "not all went through his portal"
     );
-    assert_eq!(waits, 0, "he waited {waits} times; worst {worst_gap:?}");
     assert!(!fetched, "he went back for one");
+    if may_fly {
+        return;
+    }
+    assert_eq!(waits, 0, "he waited {waits} times; worst {worst_gap:?}");
     let margin = 2.0;
     assert!(worst_gap.0 <= keep + margin, "{worst_gap:?} behind him");
     assert!(worst_off.0 <= margin, "{worst_off:?} off his route");

@@ -199,6 +199,15 @@ impl LeadTrack {
         last.points.push(point(at, kind));
     }
 
+    /// Where he took the first hop still ahead of the follower: its stretch's end.
+    pub(crate) fn hop_mouth(&self) -> Option<glam::Vec3> {
+        let first = self
+            .stretches
+            .front()
+            .filter(|_| self.stretches.len() > 1)?;
+        first.points.last().map(|p| p.place.at)
+    }
+
     /// How far (metres, along his route) the follower at `me`, walking at point `mine` of the
     /// first stretch, is behind the leader at `him`: a portal he took on the way counts nothing.
     pub(crate) fn behind(&self, me: glam::Vec3, him: glam::Vec3) -> f32 {
@@ -331,6 +340,18 @@ impl Client {
                     .say(Doing::Following, format!("following {}", leader.name));
             }
             return on;
+        }
+        // Overland on a job the squad flies after its escort, out of every creature's reach: to the
+        // mouth of a hop he took, landing there to take it after him.
+        if leader.role == Role::Escort {
+            if let Some(live) = &leader.live {
+                self.see_lead(&leader, live);
+            }
+            let track = (self.autoplay.lead_track.as_ref()).filter(|t| t.guid == leader.guid);
+            let mouth = track.and_then(|t| t.hop_mouth());
+            if self.fly_over_to_escort(&leader, mouth, now) {
+                return true;
+            }
         }
         // Fly when the leader flies, land when it lands.
         if leader.flying != self.flies_freely() {

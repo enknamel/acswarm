@@ -327,3 +327,54 @@ fn an_escort_says_he_fights_only_where_his_stage_lets_him() {
     assert_eq!(c.duty(now), crate::autoplay::Duty::Free);
     assert!(c.squad_word().fighting, "parked and hunting, he fights");
 }
+
+#[test]
+fn a_member_flies_straight_to_its_errand_and_waits_above_it_for_its_escort() {
+    // The user (2026-11-24): the squad and the escort go to the one errand each their own way; he
+    // clears it and the squad swoops in. Following him overland it was hammered on the ground.
+    let mut c = member_on(working("give:32847"));
+    sworn(&mut c);
+    c.autoplay.config.team.restock.together = false;
+    let me = c.my_position().unwrap();
+    let book = me + Vec3::new(0.0, 150.0, 0.0);
+    c.autoplay.team.mates[0].on_its_way = true;
+    c.pursuit = vec![crate::autoplay::PursuitLine {
+        id: "give:32847".into(),
+        title: "Lord Marsan's Log Book".into(),
+        step: crate::autoplay::PursuitStep::PickUp {
+            wcid: 32847,
+            name: "Lord Marsan's Log Book".into(),
+            at: ac_world::Place {
+                at: book,
+                cell: 0xA9B4_0019,
+            },
+        },
+        working: true,
+        via: None,
+    }];
+    let mut now = Instant::now();
+    let dt = std::time::Duration::from_millis(50);
+    let mut run = |c: &mut Client, secs: u32| {
+        for _ in 0..secs * 20 {
+            now += dt;
+            c.tick_autoplay(now);
+            c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        }
+    };
+    run(&mut c, 60);
+    let at = c.my_position().unwrap();
+    let up = book + Vec3::Z * super::super::hover::HOVER_ABOVE;
+    assert!(c.squad_word().hovering, "{}", c.autoplay.status);
+    assert!(at.distance(up) < 3.0, "at {at}, not above the book at {up}");
+    // He stands at it with nothing about: it comes down to it.
+    c.autoplay.team.mates[0].world = book;
+    c.autoplay.team.mates[0].on_its_way = false;
+    assert!(c.is_released());
+    run(&mut c, 1);
+    assert!(c.flies_freely(), "dropped from {:?}", c.my_position());
+    assert!(
+        c.autoplay.status.contains("coming down"),
+        "{}",
+        c.autoplay.status
+    );
+}
