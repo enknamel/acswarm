@@ -1204,7 +1204,7 @@ impl Client {
         }
         // Flown, the mouth is reached on its height, not a storey under it: let go there, the body fell.
         let level =
-            !self.is_journey_flown() || (me3.z - end.at.z).abs() <= ac_nav::steering::FLY_ARRIVE.1;
+            !self.is_journey_flying() || (me3.z - end.at.z).abs() <= ac_nav::steering::FLY_ARRIVE.1;
         if portal && reached(me3, end.at, ARRIVE) && level && !self.wait_at_mouth(now) {
             return None;
         }
@@ -1226,7 +1226,7 @@ impl Client {
     /// Toward `place` past the region: straight there on a flown journey, else the terrain
     /// corridor's stretch (none into the Hizk Ri Pillar's crater: an NPC step flown, refused).
     pub(super) fn far_goal(&mut self, place: Place, within: f32) -> Option<Goal> {
-        if self.is_journey_flown() {
+        if self.is_journey_flying() {
             return Some(Goal::At { place, within });
         }
         self.overland_goal(place.at.truncate())

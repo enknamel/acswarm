@@ -6,6 +6,8 @@
 
 use std::time::Instant;
 
+use glam::Vec3;
+
 use ac_world::trip::Step;
 
 use crate::did::Did;
@@ -48,6 +50,44 @@ impl Client {
     pub(crate) fn is_flight_goal(&mut self, goal: Goal) -> bool {
         let far = goal.place().is_some_and(|p| !self.is_in_region(p));
         far || self.is_in_this_dungeon(goal)
+    }
+
+    /// Whether the journey's walk under way is flown high out of every creature's reach: the body
+    /// may fly, its intent wants it (`is_job_flown_high`), and it stands outdoors, as the walk's
+    /// end does (a portal's mouth, an NPC, the goal). The trip stays the planner's (the user's rule).
+    pub(crate) fn is_walk_flown_high(&self) -> bool {
+        let outdoors = |cell: u32| cell != 0 && cell & 0xFFFF < 0x100;
+        let mine = self.player.as_ref().map_or(0, |p| p.cell);
+        let end = (self.travel_step()).and_then(Step::walk_end);
+        self.movement_rules.limits().noclip
+            && self.is_job_flown_high()
+            && outdoors(mine)
+            && end.is_some_and(|e| outdoors(e.cell))
+    }
+
+    /// Whether the journey under way flies its stretch: flown with no way on foot, or high.
+    pub(crate) fn is_journey_flying(&self) -> bool {
+        self.is_journey_flown() || self.is_walk_flown_high()
+    }
+
+    /// The height (world z) a walk from `from` to `to` is flown high at: [`HOVER_ABOVE`] over the
+    /// highest ground under the straight line, sampled at the world grid's spacing.
+    ///
+    /// [`HOVER_ABOVE`]: crate::autoplay::HOVER_ABOVE
+    pub(crate) fn cruise_height(&mut self, from: Vec3, to: Vec3) -> f32 {
+        let above = crate::autoplay::HOVER_ABOVE;
+        let ends = from.z.max(to.z);
+        let Some((grid, _)) = self.travel_terrain() else {
+            return ends + above;
+        };
+        let (a, b) = (from.truncate(), to.truncate());
+        let n = (a.distance(b) / ac_scene::worldgrid::SPACING)
+            .ceil()
+            .max(1.0) as usize;
+        let ground = (0..=n)
+            .map(|i| grid.height_at(a.lerp(b, i as f32 / n as f32)))
+            .fold(f32::MIN, f32::max);
+        ground.max(to.z) + above
     }
 
     /// Whether the step under way is a portal whose mouth stands in the dungeon the body stands in.

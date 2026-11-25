@@ -138,7 +138,7 @@ impl Client {
     }
 
     /// The followed escort's job.
-    fn escorted_job(&self) -> Option<&EscortJob> {
+    pub(crate) fn escorted_job(&self) -> Option<&EscortJob> {
         self.escort_leader()?.squad.job.as_ref()
     }
 

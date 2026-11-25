@@ -792,6 +792,10 @@ impl Client {
                 self.cancel_travel();
             }
             self.stop_going(None, "the squad is behind");
+            // Up on a leg flown high, it hovers where it is: its flying kept, never ended to fall.
+            if self.noclip() {
+                self.steering.flying = false;
+            }
             self.autoplay
                 .say(Doing::Idle, crate::plan::waiting_line(&behind));
             return true;
@@ -836,15 +840,13 @@ impl Client {
                 (at, format!("going back for {who}"))
             }
             JobStage::Work => {
-                // An errand outdoors is flown to, high over the way, and cleared standing on it (the
-                // user, 2026-11-24; docs/squad-design.md section 11); a hunt's source is walked.
+                // The errand is gone to by the planner's route, its walks flown high
+                // (`is_walk_flown_high`); off the one he clears, near it, he flies back onto it.
                 let me = self.my_position().unwrap_or_default();
-                let flown =
-                    (self.job_errand()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100);
-                if let Some(e) = flown {
-                    let far = me.truncate().distance(e.at.truncate()) > super::hover::CLEAR_RADIUS;
-                    let off = self.errand_to_clear().is_some() && self.is_off_errand_cleared();
-                    if (far || off || self.flies_freely()) && self.fly_to_errand(&e, now) {
+                let cleared = self.errand_to_clear();
+                if let Some(e) = cleared.filter(|_| self.is_off_errand_cleared()) {
+                    let near = me.truncate().distance(e.at.truncate()) <= super::hover::HOVER_NEAR;
+                    if near && self.fly_to_errand(&e, now) {
                         return true;
                     }
                 }

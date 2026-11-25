@@ -329,14 +329,14 @@ fn an_escort_says_he_fights_only_where_his_stage_lets_him() {
 }
 
 #[test]
-fn a_member_flies_straight_to_its_errand_and_waits_above_it_for_its_escort() {
+fn a_member_near_its_errand_waits_above_it_for_its_escort() {
     // The user (2026-11-24): the squad and the escort go to the one errand each their own way; he
     // clears it and the squad swoops in. Following him overland it was hammered on the ground.
     let mut c = member_on(working("give:32847"));
     sworn(&mut c);
     c.autoplay.config.team.restock.together = false;
     let me = c.my_position().unwrap();
-    let book = me + Vec3::new(0.0, 150.0, 0.0);
+    let book = me + Vec3::new(0.0, 80.0, 0.0);
     c.autoplay.team.mates[0].on_its_way = true;
     c.pursuit = vec![crate::autoplay::PursuitLine {
         id: "give:32847".into(),
@@ -403,9 +403,9 @@ fn a_member_dead_on_a_job_goes_for_no_corpse_till_the_job_is_done() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
-fn a_member_flies_straight_to_an_errand_past_its_region_never_by_a_portal() {
-    // Live, the flight 2.5 km to the Tamian note was handed to the journey planner, which went by
-    // the South Uzis Villas portal: six hovered over its mouth at 228 m, going nowhere.
+fn a_member_goes_to_an_errand_past_its_region_by_the_planners_route_flown_high() {
+    // The user (2026-11-25): always the planner's route, flown above the ground for safety; flown
+    // straight 12 km from the Tamian note to Astara, they took three times its 400 s.
     let mut c = testkit::standing_at(0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
     c.world.player_guid = Some(0x5000_0001);
     c.world.stats.name = "Squad A".into();
@@ -442,20 +442,21 @@ fn a_member_flies_straight_to_an_errand_past_its_region_never_by_a_portal() {
     }];
     let mut now = Instant::now();
     let dt = std::time::Duration::from_millis(50);
+    let (mut journey, mut high) = (false, f32::MIN);
     for _ in 0..30 * 20 {
         now += dt;
         c.tick_autoplay(now);
         c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
         c.pathfinder.settle(std::time::Duration::from_secs(5));
-        assert!(!c.traveling(), "a journey planned: {}", c.autoplay.status);
+        journey |= c.travel_trip().is_some();
+        let at = c.my_position().unwrap();
+        let ground = c.travel_terrain().unwrap().0.height_at(at.truncate());
+        high = high.max(at.z - ground);
     }
     let at = c.my_position().unwrap();
-    assert!(
-        c.flies_freely(),
-        "on the ground at {at}: {} {:?}",
-        c.autoplay.status,
-        c.errand()
-    );
-    assert!(at.y < me.y - 100.0, "not on its way south: {at}");
-    assert!(at.z > me.z + 50.0, "low over the way: {at}");
+    assert!(journey, "no journey planned: {}", c.autoplay.status);
+    assert!(high > 70.0, "flew {high:.0} m over the ground, at {at}");
+    // On its way by the route's first walk, wherever that leads: not hovering where it stood.
+    let gone = at.truncate().distance(me.truncate());
+    assert!(gone > 50.0, "{gone:.0} m from where it stood, at {at}");
 }

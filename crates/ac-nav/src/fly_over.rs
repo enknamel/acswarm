@@ -231,6 +231,12 @@ impl Route {
     /// it; one that short flown straight at it. A replan in the air rises no further
     /// (a_flight_replanned_in_the_air_climbs_no_higher).
     pub fn flown_across(from: Place, goal: Place) -> Route {
+        Route::flown_at(from, goal, from.at.z.max(goal.at.z + GAP_CLEARANCE))
+    }
+
+    /// [`Route::flown_across`] at the height `high` (world z): up to it, across, down [`LEVEL_IN`]
+    /// short of the goal and level into it. A walk flown out of every creature's reach flies high.
+    pub fn flown_at(from: Place, goal: Place, high: f32) -> Route {
         let flown = |at: Vec3, cell: u32| Waypoint {
             place: Place { at, cell },
             kind: EdgeKind::Fly,
@@ -242,7 +248,6 @@ impl Route {
                 waypoints: vec![flown(goal.at, goal.cell)],
             };
         }
-        let high = from.at.z.max(goal.at.z + GAP_CLEARANCE);
         let short = goal.at.truncate() - flat.normalize() * LEVEL_IN;
         Route {
             waypoints: vec![

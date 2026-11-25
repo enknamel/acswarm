@@ -153,7 +153,7 @@ impl Client {
             .truncate()
             .normalize_or(-forward.normalize_or(Vec2::Y));
         let spot = mouth.truncate() + away * PORTAL_STEP_BACK;
-        let z = if self.is_journey_flown() {
+        let z = if self.is_journey_flying() {
             mouth.z
         } else {
             let assets = self.assets.clone();

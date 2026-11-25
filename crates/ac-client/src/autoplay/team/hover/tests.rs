@@ -292,26 +292,58 @@ fn a_squad_flies_out_of_reach_after_its_escort_overland_and_lands_once_he_stands
 }
 
 #[test]
-fn an_escort_flies_high_to_an_errand_outdoors_and_down_onto_it() {
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_goes_to_an_errand_by_the_planners_route_flown_high_and_lands_on_it() {
     // The user (2026-11-24): he flies too; he walked the road to the Tamian note through what
-    // stood on it.
-    let (mut c, _) = escort_with_pickup(500.0);
+    // stood on it. And (2026-11-25): always the planner's route, flown above the ground.
+    let mut c = testkit::character_of_level(testkit::game_data(), 120);
+    let (me, cell) = {
+        let at = Vec3::new(84.0, 84.0, 500.0) + ac_world::landblock_origin(HOLTBURG);
+        testkit::stand(&mut c, HOLTBURG, at - ac_world::landblock_origin(HOLTBURG));
+        crate::walk_trial::on_floor(&mut c, at)
+    };
+    testkit::stand(&mut c, cell, me - ac_world::landblock_origin(cell));
     c.world.player_guid = Some(0x5000_0001);
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    let (at, cell) = crate::walk_trial::on_floor(&mut c, me + Vec3::new(400.0, 0.0, 500.0));
+    let errand = JobPlace { cell, ..pickup(at) };
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = errand.at + Vec3::Z * HOVER_ABOVE;
+    a.squad.hovering = true;
+    a.squad.errand = Some(errand.clone());
+    c.autoplay.team = testkit::view_of(vec![a]);
     c.autoplay.team.leader = true;
-    c.autoplay.config.team.lead = true;
-    let me = c.my_position().unwrap();
+    c.autoplay.job = Some(working());
+    let (mut journey, mut high) = (false, f32::MIN);
     let mut now = Instant::now();
     let dt = Duration::from_millis(50);
-    for _ in 0..10 * 20 {
+    for _ in 0..40 * 20 {
         now += dt;
         c.tick_autoplay(now);
         c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(Duration::from_secs(5));
+        journey |= c.travel_trip().is_some();
+        let p = c.my_position().unwrap();
+        let ground = c.travel_terrain().unwrap().0.height_at(p.truncate());
+        high = high.max(p.z - ground);
     }
-    let at = c.my_position().unwrap();
-    assert!(c.flies_freely(), "walking at {at}: {}", c.autoplay.status);
-    assert!(at.z > me.z + 40.0, "low over the way at {at}");
-    assert!(!c.traveling(), "a journey planned");
-    assert!(at.x > me.x || at.z > me.z + 70.0, "not on its way: {at}");
+    let p = c.my_position().unwrap();
+    assert!(journey, "no journey planned: {}", c.autoplay.status);
+    assert!(high > 70.0, "flew {high:.0} m over the ground");
+    let off = p.truncate().distance(errand.at.truncate());
+    assert!(
+        off < 5.0,
+        "at {p}, {off:.0} m off {}: {}",
+        errand.at,
+        c.autoplay.status
+    );
+    assert!(!c.noclip(), "still flying at {p}");
 }
 
 #[test]

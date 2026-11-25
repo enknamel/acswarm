@@ -311,6 +311,9 @@ pub struct Steering {
     /// The walk is a journey's stretch with no way left but flying: where the graph has none on
     /// foot it is flown across (`Route::flown_across`).
     pub fly_gaps: bool,
+    /// The journey's stretch is flown at this height (world z), out of every creature's reach:
+    /// a replan flies there too (`Route::flown_at`).
+    pub fly_high: Option<f32>,
     /// When the route left last fell by `PROGRESS` (see [`last_progress`](Self::last_progress)).
     progressed: Option<Instant>,
     /// The route is a leader's, walked as he planned it: never asked of the planner again, off its
@@ -345,6 +348,14 @@ impl Steering {
         self.route.as_ref().and_then(Course::pace)
     }
 
+    /// The walk from `from` to `goal` flown: at [`Self::fly_high`] when set, else across.
+    fn flown(&self, from: Place, goal: Place) -> Route {
+        match self.fly_high {
+            Some(high) => Route::flown_at(from, goal, high),
+            None => Route::flown_across(from, goal),
+        }
+    }
+
     /// Forget the route, the plan asked, the stalls and the refusal: the goal went away or the user
     /// took over. The next steer asks at once.
     pub fn reset(&mut self) {
@@ -355,6 +366,7 @@ impl Steering {
             flying,
             landing: self.landing,
             fly_gaps,
+            fly_high: self.fly_high,
             ..Steering::default()
         };
     }
@@ -389,7 +401,7 @@ impl Steering {
                     at: me,
                     cell: goal.cell,
                 };
-                Some((from, Planned::Route(Route::flown_across(from, goal))))
+                Some((from, Planned::Route(self.flown(from, goal))))
             } else {
                 ground.ask(goal, within, now);
                 ground.answer(goal, within)
@@ -479,7 +491,7 @@ impl Steering {
             // A journey's stretch with no way left but flying: flown across.
             Planned::NoWay(_) if self.fly_gaps && !self.grounded => {
                 tracing::debug!("route: no way on foot to {:?}; flown across", goal.at);
-                let r = Route::flown_across(from, goal);
+                let r = self.flown(from, goal);
                 self.answered(why, me, from, goal, within, Planned::Route(r), now)
             }
             Planned::NoWay(no) => self.refuse(goal, Unreachable::Planner(no)),

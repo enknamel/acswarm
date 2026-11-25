@@ -60,7 +60,10 @@ impl Client {
         let going = self.going_to();
         let walk_source = self.going.as_ref().map_or("hand", |g| g.owner.label());
         // A journey's stretch flown, there being no other way (`Travel.fly`).
-        let fly_gaps = self.going.as_ref().is_some_and(|g| g.journey) && self.is_journey_flown();
+        let fly_gaps = self.going.as_ref().is_some_and(|g| g.journey) && self.is_journey_flying();
+        if !(fly_gaps && self.is_walk_flown_high()) {
+            self.steering.fly_high = None;
+        }
         // Held up in the air: it hovers where it is, its route kept, nothing steered.
         let aloft = self.is_held_aloft();
         // Player movement, camera, and reporting.
@@ -403,10 +406,11 @@ fn fly_at(pl: &mut player::Player, input: &mut player::Input, at: glam::Vec3) {
     // Eased over the last 0.3 m: a long frame at full climb overshoots the height.
     input.climb = (d.z / 0.3).clamp(-1.0, 1.0);
     input.forward = 0.0;
+    // Up or down at the one run rate too (docs/movement-plan.md): at the walk's, 1.5 m/s.
+    input.run = true;
     if flat.length() > 0.05 && d.z.abs() < ac_nav::steering::FLY_ARRIVE.1 {
         pl.heading = (-flat.x).atan2(flat.y);
         input.forward = flat.length().clamp(0.2, 1.0);
-        input.run = true;
     }
 }
 

@@ -184,6 +184,30 @@ fn a_walk_with_no_way_on_foot_rises_crosses_above_both_ends_and_comes_in_level()
 }
 
 #[test]
+fn a_walk_flown_high_crosses_at_its_height_and_comes_in_level() {
+    let from = Place {
+        at: Vec3::new(10.0, 10.0, 60.0),
+        cell: 0xF618_000C,
+    };
+    let goal = Place {
+        at: Vec3::new(-370.0, 0.0, 40.0),
+        cell: 0xF418_000C,
+    };
+    let r = Route::flown_at(from, goal, 210.0);
+    let short = goal.at.truncate() - (goal.at - from.at).truncate().normalize() * LEVEL_IN;
+    assert_eq!(
+        r.points(),
+        [
+            Vec3::new(10.0, 10.0, 210.0),
+            short.extend(210.0),
+            short.extend(40.0),
+            goal.at,
+        ]
+    );
+    assert!(r.is_flown());
+}
+
+#[test]
 fn a_flight_replanned_in_the_air_climbs_no_higher() {
     // Each replan of a dungeon flight rose 5 m over where the body was, and Blargerton climbed
     // to 5.7 km in 0x01A60325 over an hour, never crossing.

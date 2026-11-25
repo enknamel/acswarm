@@ -841,12 +841,15 @@ fn a_squad_walks_its_escorts_route_through_his_portal_at_the_one_pace() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
-fn a_squad_and_its_escort_fly_to_an_errand_past_his_portal() {
+fn a_squad_and_its_escort_take_his_portal_to_an_errand_flying_high_over_its_walks() {
+    // The user (2026-11-25): always the planner's route, flown above the ground for safety; flown
+    // straight 12 km from the Tamian note to Astara, they took three times its 400 s.
     through_his_portal(true);
 }
 
 /// The squad after its escort through his portal to an errand past it, on foot at his pace and
-/// never waited for (`may_fly` false: a server's rules refuse flying); flying, all fly to it.
+/// never waited for (`may_fly` false: a server's rules refuse flying); flying, the same route
+/// flown high over its walks.
 fn through_his_portal(may_fly: bool) {
     // Live, the road east of 0xA360 to the South Uzis Villas portal at the one run rate (30 m/s):
     // chasing his position, a board round old, the squad fell 17-23 m back every few seconds and
@@ -936,6 +939,8 @@ fn through_his_portal(may_fly: bool) {
         (0, false, (0.0f32, String::new()), (0.0f32, String::new()));
     let mut was_waiting = false;
     let mut portal: Option<Step> = None;
+    // His highest on the way to his portal.
+    let mut high = f32::MIN;
     let mut now = t0;
     let secs = if may_fly { 150 } else { 60 };
     while now < t0 + Duration::from_secs(secs) {
@@ -978,6 +983,9 @@ fn through_his_portal(may_fly: bool) {
             c.pathfinder.settle(Duration::from_secs(5));
         }
         let secs = (now - t0).as_secs_f32();
+        if sides[0] == 0 {
+            high = high.max(squad[0].my_position().unwrap().z);
+        }
         let waiting = squad[0].autoplay.status.starts_with("waiting for");
         if waiting && !was_waiting {
             waits += 1;
@@ -1017,6 +1025,15 @@ fn through_his_portal(may_fly: bool) {
     );
     assert!(!fetched, "he went back for one");
     if may_fly {
+        // The planner's route, his portal taken, its walk flown out of every creature's reach.
+        assert_eq!(sides[0], 1, "he did not take his portal");
+        let ground = squad[0]
+            .travel_terrain()
+            .unwrap()
+            .0
+            .height_at(start.truncate());
+        let over = high - ground;
+        assert!(over > 70.0, "flew {over:.0} m over the ground");
         // No pursuit of their own here: each comes to him at it, flying.
         for c in &squad[1..] {
             let at = c.my_position().unwrap();
