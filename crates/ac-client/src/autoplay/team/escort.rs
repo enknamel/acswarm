@@ -676,28 +676,53 @@ impl Client {
         if self.autoplay.config.team.role != Role::Escort || !self.autoplay.config.team.enabled {
             return false;
         }
+        // A fight in hand, or one the fight row will pick, is its: at the source (rule 1), or of
+        // what attacks him standing idle at his stage's place (`is_escort_standing`).
+        let fight = || {
+            self.attack_target.is_some()
+                || self.autoplay.casting_at().is_some()
+                || self.autoplay.fight_to_pick
+        };
+        if self.is_escort_standing() && fight() {
+            return false;
+        }
         match &job.stage {
             JobStage::Halt { .. } => true,
             // He stays at the stone until the squad stands there sworn (rule 9: an oath is sent
             // from beside the patron), then hunts alone.
-            JobStage::Park { at, .. } => !self
-                .squad()
-                .iter()
-                .all(|m| m.squad.sworn && m.world.distance(*at) <= ESCORT_PARKED),
+            JobStage::Park { at, .. } => !self.is_squad_parked(*at),
             JobStage::Gather { .. } | JobStage::Fetch { .. } => true,
             // Off an errand he clears, he flies back to it before fighting on (section 11).
             JobStage::Work if self.is_off_errand_cleared() => true,
             // At the errand he stands by for the squad, his own hunting, town runs and grounds
             // left; at the source a fight in hand, or one the fight row will pick, is its (rule 1).
             JobStage::Work => {
-                let fight = || {
-                    self.attack_target.is_some()
-                        || self.autoplay.casting_at().is_some()
-                        || self.autoplay.fight_to_pick
-                };
                 !self.squad_behind(now).is_empty() || !(self.is_at_source() && fight())
             }
         }
+    }
+
+    /// Whether the whole squad stands sworn at the stone `at`, parked: he is free to hunt alone.
+    fn is_squad_parked(&self, at: Vec3) -> bool {
+        (self.squad().iter()).all(|m| m.squad.sworn && m.world.distance(at) <= ESCORT_PARKED)
+    }
+
+    /// Whether he stands idle at his stage's place for the squad: gathering, parking it or halted.
+    /// What attacks him there he fights, nothing else (an_escort_standing_idle_fights_back).
+    pub(crate) fn is_escort_standing(&self) -> bool {
+        let team = &self.autoplay.config.team;
+        let (Some(job), Some(me)) = (self.autoplay.job.as_ref(), self.my_position()) else {
+            return false;
+        };
+        if !team.enabled || team.role != Role::Escort {
+            return false;
+        }
+        let at = match &job.stage {
+            JobStage::Gather { at, .. } | JobStage::Halt { at, .. } => *at,
+            JobStage::Park { at, .. } if !self.is_squad_parked(*at) => *at,
+            _ => return false,
+        };
+        reached(me, at, crate::travel::ARRIVE)
     }
 
     /// Whether he is taking the squad to the job's errand, short of its landblock (the source he

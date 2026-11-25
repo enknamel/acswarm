@@ -56,10 +56,12 @@ impl Client {
         // it itself (see [`Self::nearest_fight`]).
         let nearest = self.nearest_fight(now);
         self.autoplay.nearest_fight = nearest;
-        // What an escort at its source hands the tick to the fight row for: never a creature in
-        // sight that its pick refuses (an_escort_at_its_source_hands_no_tick_to_a_fight_it_will_not_pick).
+        // What an escort at its source, or standing idle, hands the tick to the fight row for:
+        // never a creature in sight its pick refuses
+        // (an_escort_at_its_source_hands_no_tick_to_a_fight_it_will_not_pick).
+        let at_source = self.escort_job().is_some() && self.is_at_source();
         self.autoplay.fight_to_pick =
-            nearest.is_some() && self.escort_job().is_some() && self.is_at_source() && {
+            nearest.is_some() && (at_source || self.is_escort_standing()) && {
                 let (cfg, underground) = (self.autoplay.config.fight.clone(), self.underground());
                 self.fight_choices(&cfg, underground, now)
                     .is_some_and(|c| !c.candidates.is_empty())
@@ -288,7 +290,9 @@ impl Client {
         // An escort on a job fights nothing on the road, healing instead (squad-design.md rule 1);
         // at its source only the sought creatures and what is after the party.
         let escorting = self.escort_job().is_some();
-        if escorting && !self.is_at_source() {
+        // Standing idle for the squad, he fights back: what attacks him, nothing else.
+        let standing = self.is_escort_standing() && !self.is_at_source();
+        if escorting && !self.is_at_source() && !standing {
             return None;
         }
         let source: Vec<u32> = self.job_errand().map(|e| e.hunt).unwrap_or_default();
@@ -319,7 +323,14 @@ impl Client {
         let on_mates = self.after_squad(&candidates);
         // An errand he clears while the squad hovers: whatever stands about it (`errand_to_clear`).
         let clearing = self.errand_to_clear().map(|e| e.at);
-        let candidates: Vec<(u32, glam::Vec3)> = if escorting {
+        let candidates: Vec<(u32, glam::Vec3)> = if standing {
+            let attacking =
+                |g: &u32| (self.world.objects.get(g)).is_some_and(|o| self.hit_lately_by(&o.name));
+            candidates
+                .into_iter()
+                .filter(|(g, _)| attacking(g))
+                .collect()
+        } else if escorting {
             let about = |o: &ac_world::WorldObject| {
                 clearing.is_some_and(|c| crate::autoplay::team::hover::is_seeing_errand(o, c))
             };

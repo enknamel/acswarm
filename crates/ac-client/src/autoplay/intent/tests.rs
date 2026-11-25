@@ -100,6 +100,7 @@ fn a_character_alone_is_its_own_whole_path() {
 fn every_row_a_duty_names_is_a_goal_row() {
     let duties = [
         Duty::EscortLeading,
+        Duty::EscortStanding,
         Duty::EscortAtErrand,
         Duty::MemberStanding,
         Duty::MemberFollowing,

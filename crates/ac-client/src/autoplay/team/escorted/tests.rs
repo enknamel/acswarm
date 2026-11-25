@@ -320,6 +320,9 @@ fn an_escort_says_he_fights_only_where_his_stage_lets_him() {
         ..working("give:32847")
     });
     assert!(!c.squad_word().fighting, "fighting at the gather");
+    // Standing there he fights back, and the squad on its way to him holds not for it.
+    assert_eq!(c.duty(now), crate::autoplay::Duty::EscortStanding);
+    assert!(!c.squad_word().fighting, "fighting back at the gather spot");
     c.autoplay.job = None;
     assert_eq!(c.duty(now), crate::autoplay::Duty::Free);
     assert!(c.squad_word().fighting, "parked and hunting, he fights");

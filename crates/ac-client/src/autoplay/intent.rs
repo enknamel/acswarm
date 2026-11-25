@@ -122,6 +122,9 @@ fn job_stage(stage: &JobStage) -> String {
 /// The goal rows an escort may run leading his squad: gathering, on the road, fetching, halted
 /// (docs/squad-design.md 12.2); his journey is the intent's, never resumed by another row.
 const ESCORT_LEADING: &[&str] = &["escort", "team", "buffs"];
+/// The goal rows an escort may run standing idle at his stage's place: the fight row, of what
+/// attacks him only (`is_escort_standing`).
+const ESCORT_STANDING: &[&str] = &["escort", "fight", "team", "buffs"];
 /// The goal rows an escort may run on the errand's landblock, clearing it or standing by it.
 const ESCORT_AT_ERRAND: &[&str] = &["escort", "fight", "summon", "loot", "team", "buffs"];
 /// The goal rows a squad member may run standing at the stone, parked or halted (12.3): the follow
@@ -159,6 +162,8 @@ pub enum Duty {
     Free,
     /// An escort with his squad: going to the stone, gathering, on the road, fetching, halted.
     EscortLeading,
+    /// An escort standing idle at his stage's place for the squad: gathering, parking, halted.
+    EscortStanding,
     /// An escort on the errand's landblock, clearing it or standing by it.
     EscortAtErrand,
     /// A squad member standing at the stone, parked or halted.
@@ -177,6 +182,7 @@ impl Duty {
         match self {
             Duty::Free => None,
             Duty::EscortLeading => Some(ESCORT_LEADING),
+            Duty::EscortStanding => Some(ESCORT_STANDING),
             Duty::EscortAtErrand => Some(ESCORT_AT_ERRAND),
             Duty::MemberStanding => Some(MEMBER_STANDING),
             Duty::MemberFollowing => Some(MEMBER_FOLLOWING),
@@ -216,8 +222,8 @@ impl Client {
         self.member_duty()
     }
 
-    /// An escort's duty: free with no job and hunting alone while parked, else leading his squad
-    /// or, on the errand's landblock, fighting there.
+    /// An escort's duty: free with no job and hunting alone while parked, else leading his squad,
+    /// standing for it or, on the errand's landblock, fighting there.
     fn escort_duty(&self, now: Instant) -> Duty {
         let Some(job) = &self.autoplay.job else {
             return Duty::Free;
@@ -227,6 +233,7 @@ impl Client {
             JobStage::Work if self.is_at_source() || self.errand_to_clear().is_some() => {
                 Duty::EscortAtErrand
             }
+            _ if self.is_escort_standing() => Duty::EscortStanding,
             _ => Duty::EscortLeading,
         }
     }

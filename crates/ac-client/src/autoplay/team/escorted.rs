@@ -7,6 +7,7 @@ use std::time::Instant;
 use super::escort::{EscortJob, JobPlace, JobStage, SquadWord};
 use super::view::Mate;
 use crate::autoplay::growth::pursuit::PursuitStep;
+use crate::autoplay::Duty;
 use crate::autoplay::{Doing, Role};
 use crate::body::server_walk::reached;
 use crate::Client;
@@ -59,11 +60,12 @@ impl Client {
         }
     }
 
-    /// An escort fights now: a target in hand and a stage that lets him fight (docs/squad-design.md
-    /// 12.2). A target kept from before the job, never fought on the road, holds no squad.
+    /// An escort fights ahead now: a target in hand and a stage that lets him (docs/squad-design.md
+    /// 12.2). A target kept from before the job, or one fought standing for the squad, holds none.
     fn is_escort_fighting(&self, now: Instant) -> bool {
         let target = self.attack_target.or(self.autoplay.casting_at());
-        target.is_some() && self.duty(now).allows("fight")
+        let duty = self.duty(now);
+        target.is_some() && duty.allows("fight") && duty != Duty::EscortStanding
     }
 
     /// Sworn to a patron: by the process's fealty roster (`Autoplay::roster_sworn`), or by the

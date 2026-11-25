@@ -759,3 +759,51 @@ fn an_escort_at_a_floor_pickup_kills_what_is_after_its_squad() {
         "what stands about it"
     );
 }
+
+#[test]
+fn an_escort_standing_idle_fights_back() {
+    // Live, at the gather spot a Lich Lord and warlocks shot him for a minute while he only
+    // dodged and healed. Standing for the squad he fights what attacks him; on the road, nothing.
+    let now = Instant::now();
+    let cfg = Fight::default();
+    let mut c = in_the_field();
+    c.autoplay.config.enabled = true;
+    c.autoplay.config.team.enabled = true;
+    c.autoplay.config.team.role = crate::autoplay::Role::Escort;
+    c.autoplay.config.team.lead = true;
+    let me = c.my_position().expect("on its feet");
+    let cell = c.player.as_ref().unwrap().cell;
+    testkit::standing_by(&mut c, 0x8000_0001, "Drudge Skulker", 3.0);
+    let lich = testkit::standing_by(&mut c, 0x8000_0002, "Lich Lord", 20.0).guid;
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = me + glam::vec3(2500.0, 0.0, 0.0);
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(crate::autoplay::EscortJob {
+        quest: "gottamiannote4award".into(),
+        squad: vec!["Squad A".into()],
+        stage: crate::autoplay::JobStage::Gather { cell, at: me },
+    });
+    assert_eq!(c.pick_target(&cfg, now), None, "nothing attacks him");
+    c.autoplay.attacked_by("Lich Lord", now);
+    assert_eq!(c.duty(now), crate::autoplay::Duty::EscortStanding);
+    assert!(
+        c.weigh_duties(now).has_row("fight"),
+        "the fight row may act"
+    );
+    assert_eq!(
+        c.pick_target(&cfg, now),
+        Some(lich),
+        "the Lich Lord, not the nearer"
+    );
+    c.attack_target = Some(lich);
+    assert!(!c.escort_due(now), "the fight row has the tick");
+    // Walking to the gather spot, he heals rather than fights (squad-design.md rule 1).
+    c.attack_target = None;
+    let far = me + glam::vec3(300.0, 0.0, 0.0);
+    c.autoplay.job.as_mut().unwrap().stage = crate::autoplay::JobStage::Gather { cell, at: far };
+    assert_eq!(c.duty(now), crate::autoplay::Duty::EscortLeading);
+    assert_eq!(c.pick_target(&cfg, now), None, "it fought on the road");
+}
