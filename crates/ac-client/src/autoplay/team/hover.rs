@@ -201,20 +201,14 @@ impl Client {
                 cell: *cell,
                 at: *at,
             };
-            let far = me.truncate().distance(at.truncate()) > crate::plan::ESCORT_BEHIND;
-            if far && self.journey_to(spot, crate::travel::ARRIVE) {
+            if self.go_to_spot(spot, now) {
                 let line = format!("going to the gathering with {}", leader.name);
                 self.autoplay.say(Doing::Following, line);
                 return true;
             }
             // There, it waits for him to come: after him it would take his road (a dungeon's portal).
-            if !far {
-                if self.flies_freely() && !reached(me, *at, crate::travel::ARRIVE) {
-                    self.fly_leg(*at, now);
-                } else {
-                    self.set_noclip(false);
-                    self.stop_going(Some(self.step_owner()), "at the gathering");
-                }
+            if reached(me, *at, crate::travel::ARRIVE) {
+                self.stop_going(Some(self.step_owner()), "at the gathering");
                 let line = format!("waiting at the gathering for {}", leader.name);
                 self.autoplay.say(Doing::Following, line);
                 return true;
@@ -263,6 +257,26 @@ impl Client {
         self.fly_leg(to, now);
         let line = format!("flying out of reach after {}", leader.name);
         self.autoplay.say(Doing::Following, line);
+        true
+    }
+
+    /// To `spot` exactly, at whatever height its stage put it: the planner's route, then from above
+    /// or below it flown straight on (a walk ends level with it, `reached` asks the height too).
+    /// False there, or with no way.
+    pub(crate) fn go_to_spot(&mut self, spot: ac_world::Place, now: Instant) -> bool {
+        let Some(me) = self.my_position() else {
+            return false;
+        };
+        if reached(me, spot.at, crate::travel::ARRIVE) {
+            return false;
+        }
+        if me.truncate().distance(spot.at.truncate()) > crate::travel::ARRIVE {
+            return self.journey_to(spot, crate::travel::ARRIVE);
+        }
+        if !self.set_noclip(true) {
+            return false;
+        }
+        self.fly_leg(spot.at, now);
         true
     }
 

@@ -867,7 +867,7 @@ impl Client {
         let here = self
             .my_position()
             .is_some_and(|me| reached(me, goal.at, crate::travel::ARRIVE));
-        if !here && !self.journey_to(goal, crate::travel::ARRIVE) {
+        if !here && !self.go_to_spot(goal, now) {
             self.autoplay.note(format!("no way: {said}"), now);
             // One that cannot be gone back for is a human's to see to.
             if let JobStage::Fetch { who } = &job.stage {

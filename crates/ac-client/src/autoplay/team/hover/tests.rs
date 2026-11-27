@@ -421,3 +421,53 @@ fn a_clear_errand_takes_its_squad_down_one_at_a_time_and_clear_is_nothing_to_agg
     c.world.objects.get_mut(&w).unwrap().weenie_class_id = 8592;
     assert_eq!(c.errand_to_clear(), None, "a Revenant scans for nobody");
 }
+
+#[test]
+fn every_member_goes_to_the_gathering_spot_at_its_height_flying_or_not() {
+    // Live 2026-11-27: a spot 110 m up; the seven on foot stopped below it, the two flying went
+    // up to it, and the escort counted those two 110 m away for ever.
+    for (stands_at, spot_above) in [(94.0, 110.0), (94.0 + 110.0, -110.0)] {
+        let mut c = testkit::character_of_level(testkit::no_data(), 5);
+        testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 84.0, stands_at));
+        c.movement_rules = crate::player::MovementRules::Unrestricted;
+        c.autoplay.config.enabled = true;
+        let team = &mut c.autoplay.config.team;
+        team.enabled = true;
+        team.follow = true;
+        team.lead = false;
+        let me = c.my_position().expect("in the world");
+        let spot = me + Vec3::new(1.0, 0.0, spot_above);
+        let mut him = testkit::mate(0x5000_0001, "Escort");
+        him.leader = true;
+        him.leads = true;
+        him.health = 1.0;
+        him.role = Role::Escort;
+        him.world = me + Vec3::new(60.0, 0.0, 0.0);
+        him.cell = HOLTBURG;
+        him.on_its_way = true;
+        let mut job = working();
+        job.stage = JobStage::Gather {
+            cell: HOLTBURG,
+            at: spot,
+        };
+        him.squad.job = Some(job);
+        c.autoplay.team = testkit::view_of(vec![him]);
+        let mut now = Instant::now();
+        let dt = Duration::from_millis(50);
+        for _ in 0..30 * 20 {
+            now += dt;
+            c.tick_autoplay(now);
+            c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        }
+        let at = c.my_position().unwrap();
+        assert!(
+            reached(at, spot, crate::travel::ARRIVE),
+            "from {me} to {at}, not the spot {spot}"
+        );
+        assert!(
+            c.autoplay.status.contains("waiting at the gathering"),
+            "{}",
+            c.autoplay.status
+        );
+    }
+}

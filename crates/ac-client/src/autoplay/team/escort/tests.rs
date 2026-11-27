@@ -888,3 +888,47 @@ fn a_gathered_squad_sets_off_only_with_his_protections_up() {
     let stage = &c.autoplay.job.as_ref().unwrap().stage;
     assert_eq!(*stage, JobStage::Work, "protected, still gathering");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn the_escort_goes_up_to_a_gathering_spot_in_the_air_and_the_squad_is_gathered() {
+    // Live 2026-11-27: he walked to the ground under a spot 110 m up, where two of the squad
+    // waited, and planned the walk there again every tick, "arrived" each time, never at it.
+    let (first, _) = two_timed();
+    let mut c = testkit::standing_in_the_field(120, 0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    team.jobs = Vec::new();
+    let me = c.my_position().unwrap();
+    let spot = me + Vec3::new(1.0, 0.0, 110.0);
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = spot;
+    a.cell = 0xA9B4_0019;
+    a.squad.sworn = true;
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(EscortJob {
+        quest: first,
+        squad: vec!["Squad A".to_string()],
+        stage: JobStage::Gather {
+            cell: 0xA9B4_0019,
+            at: spot,
+        },
+    });
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    for _ in 0..30 * 20 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+    }
+    let at = c.my_position().unwrap();
+    let stage = &c.autoplay.job.as_ref().unwrap().stage;
+    assert_eq!(*stage, JobStage::Work, "from {me} to {at}, the spot {spot}");
+}
