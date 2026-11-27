@@ -1079,10 +1079,11 @@ impl Autoplay {
                 // Unticking "pick fights" is the rules' own stop: the
                 // config alone leaves the fight held (`Client::let_go`).
                 let stopped = was.fight.enabled && !edited.fight.enabled;
-                // Being a mule is the mule host's, never the rules every session is given.
+                // Only what was changed goes into the saved rules: the rest of a session's own
+                // (a squad member's role, a mule's) is never the rules every session is given.
                 self.saved = Config {
                     mule: false,
-                    ..edited.clone()
+                    ..merge_edit(&self.saved, was, &edited)
                 };
                 if let Some(c) = cx.try_client() {
                     c.autoplay.config = edited;
@@ -1090,6 +1091,42 @@ impl Autoplay {
                         c.let_go(ac_client::autoplay::Release::Stop);
                     }
                 }
+            }
+        }
+    }
+}
+
+/// `saved` with each setting `edited` changed from `was` taken over, and nothing else.
+fn merge_edit(saved: &Config, was: &Config, edited: &Config) -> Config {
+    let json = |c: &Config| serde_json::to_value(c).unwrap_or_default();
+    let mut into = json(saved);
+    merge_changed(&mut into, &json(was), &json(edited));
+    serde_json::from_value(into).unwrap_or_else(|_| edited.clone())
+}
+
+/// Into `into`, the leaves `edited` has unlike `was`; an object is gone into key by key.
+fn merge_changed(
+    into: &mut serde_json::Value,
+    was: &serde_json::Value,
+    edited: &serde_json::Value,
+) {
+    use serde_json::Value;
+    if was == edited {
+        return;
+    }
+    let (Value::Object(w), Value::Object(e), Value::Object(i)) = (was, edited, &mut *into) else {
+        *into = edited.clone();
+        return;
+    };
+    for (k, ev) in e {
+        let wv = w.get(k).unwrap_or(&Value::Null);
+        if wv == ev {
+            continue;
+        }
+        match i.get_mut(k) {
+            Some(iv) => merge_changed(iv, wv, ev),
+            None => {
+                i.insert(k.clone(), ev.clone());
             }
         }
     }
@@ -1602,6 +1639,46 @@ mod tests {
         in_a_frame(&mut p, &mut board);
         assert!(p.show_quests, "the autoplay window's button opens it");
         assert!(p.show, "and the autoplay window stays open");
+    }
+
+    #[test]
+    fn an_edit_on_a_squad_members_session_saves_only_what_was_changed() {
+        // Live 2026-11-27: autoplay ticked on with a squad member's session in the window saved
+        // its rules whole, and Blargerton came back with no jobs, no fights and the Squad profile.
+        let mut p = Autoplay::default();
+        p.saved.team.jobs = vec!["gottamiannote4award".into()];
+        p.saved.fight.enabled = true;
+        let mut member = p.saved.clone();
+        member.team.jobs.clear();
+        member.fight.enabled = false;
+        member.loot.profile = ac_client::profile::SQUAD.into();
+        member.enabled = false;
+        let mut edited = member.clone();
+        edited.enabled = true;
+        let mut board = crate::Blackboard::default();
+        let mut settings = Settings::new();
+        let mut icons = crate::IconCache::default();
+        let mut cx = Ctx {
+            clients: Vec::new(),
+            index: 0,
+            board: &mut board,
+            settings: &mut settings,
+            icons: &mut icons,
+            dt: 0.05,
+            now: std::time::Instant::now(),
+            chat: Vec::new(),
+            activate: None,
+            quit: false,
+            pick_data_dir: false,
+            start_sessions: Vec::new(),
+            stop_sessions: Vec::new(),
+        };
+        let profile = p.saved.loot.profile.clone();
+        p.apply_edit(&mut cx, &member, edited);
+        assert!(p.saved.enabled, "the change itself");
+        assert_eq!(p.saved.team.jobs, ["gottamiannote4award"]);
+        assert!(p.saved.fight.enabled, "the member's fights off");
+        assert_eq!(p.saved.loot.profile, profile, "the member's profile");
     }
 
     #[test]
