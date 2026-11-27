@@ -300,8 +300,9 @@ found no way to him. He says his job (`EscortJob`: quest, squad by name, stage).
 | Fetch | goes back to the member that died (it rises at its lifestone) or is stuck: lost or waited for, it gained no metre on him in 5 s (`is_stuck`) | follows |
 | Halt | goes to the town lifestone nearest and stands; status and a warning name the member and why | stands at it |
 
-- A job is the first of `Team.jobs` whose timers run for no member, every member sworn, and whose
-  source every member may reach (`can_reach`, section 3). Gather turns to Work once all are within
+- A job is the first of `Team.jobs` some members have done and others not (the rest finish it
+  before anything new, user 2026-11-27), else the first whose timers run for no member; every
+  member sworn, and its source one every member may reach (`can_reach`, section 3). Gather turns to Work once all are within
   20 m.
 - Work ends when every member's timer for the quest runs and none has an errand left (each has
   handed in). A pickup stamp starts the timer before the hand-in; the member carrying the item is
@@ -393,7 +394,7 @@ step taken when none does. That step is always the stage's own, never another in
 
 | Group stage | Begins when | The escort is assigned | The squad is assigned | Ends when |
 |---|---|---|---|---|
-| Park | no job is due for every member | go to the nearest town lifestone, then hunt alone once all stand there sworn | stand at the stone | a job is due for every member, all sworn: Gather |
+| Park | no job is part done, nor due for every member | go to the nearest town lifestone, then hunt alone once all stand there sworn | stand at the stone | a job is part done or due for every member, all sworn: Gather |
 | Gather | a job is due | go to where the squad stands | follow him, meeting him on the way; **NEW:** hover, if within 100 m of an errand with something to clear | all within 20 m of him, or hovering over the errand: Work |
 | Work, on the road | Gather done, or an errand done with more left | lead to the next errand (`errand_of`) | follow | he stands on the errand's landblock |
 | Work, clearing | something he would fight would notice the squad at the errand | clear it, flying back on if 40 m off | hover 80 m above it, within 100 m of it | nothing there would notice: at the errand |
