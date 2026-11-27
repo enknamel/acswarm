@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use glam::Vec3;
 
@@ -332,4 +332,45 @@ fn a_want_played_by_hand_ends_once_the_gifts_arrive() {
     testkit::tapers_in_the_pack(&mut c, 0x8000_0002, 3);
     tick(&mut c);
     assert!(c.autoplay.short_of.is_empty(), "{:?}", c.autoplay.short_of);
+}
+
+#[test]
+fn a_squad_member_played_by_hand_stays_where_its_player_puts_it() {
+    // Live 2026-11-27: autoplay off, a squad member still went on its escort's errands and the
+    // player could not take it over.
+    let mut c = testkit::character_of_level(testkit::no_data(), 5);
+    testkit::stand(&mut c, 0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    c.autoplay.config.enabled = false;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.follow = true;
+    team.lead = false;
+    let me = c.my_position().expect("on its feet");
+    let mut him = testkit::mate(LEADER, "Escort");
+    him.leader = true;
+    him.leads = true;
+    him.health = 1.0;
+    him.role = crate::autoplay::Role::Escort;
+    him.world = me + Vec3::new(60.0, 0.0, 0.0);
+    him.cell = 0xA9B4_0019;
+    him.squad.job = Some(crate::autoplay::EscortJob {
+        quest: "gottamiannote4award".into(),
+        squad: vec!["Squad A".into()],
+        stage: crate::autoplay::JobStage::Gather {
+            cell: 0xA9B4_0019,
+            at: me + Vec3::new(60.0, 0.0, 0.0),
+        },
+    });
+    c.autoplay.team = testkit::view_of(vec![him]);
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    for _ in 0..5 * 20 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+    }
+    let at = c.my_position().unwrap();
+    assert!(at.distance(me) < 0.5, "went from {me} to {at}");
+    assert!(!c.traveling(), "a journey under way");
 }

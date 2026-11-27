@@ -6,8 +6,8 @@
 
 use std::time::Instant;
 
-use crate::autoplay::Doing;
-use crate::{Client, Stance};
+use crate::autoplay::{Doing, Role};
+use crate::{Client, Owner, Stance};
 
 impl Client {
     /// The team rules that run with autoplay off. True when one of them
@@ -35,6 +35,17 @@ impl Client {
         // What it is short of, recounted as autoplay's housekeeping does, so the board's want
         // cannot outlive the gifts that filled it (test: a_want_played_by_hand_ends_once_the_gifts_arrive).
         self.autoplay_stock();
+        // An escort's squad goes on his job's errands, autoplay's own: played by hand, it is let go
+        // of where it stands, its way after him put down (by_hand tests).
+        let escorted = (self.autoplay.team.leader_mate()).is_some_and(|m| m.role == Role::Escort);
+        if escorted {
+            self.stop_following();
+            let rows = super::follow::FOLLOW_ROWS.map(Owner::Step);
+            if self.traveling() && rows.contains(&self.journey_owner()) {
+                self.cancel_travel();
+            }
+            return false;
+        }
         // A leader that has got well away is caught up with and nothing
         // else: a swing sent after that is a swing at something standing
         // where the leader no longer is.
