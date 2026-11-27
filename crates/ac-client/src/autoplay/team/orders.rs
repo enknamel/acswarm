@@ -324,7 +324,13 @@ impl Client {
     /// party moves and the following brings the straggler along.
     pub(crate) fn waits_for_stragglers(&mut self, now: Instant) -> bool {
         let team = &self.autoplay.config.team;
-        if !team.enabled || !self.autoplay.team.leader || self.autoplay.team.mates.is_empty() {
+        // An escort hunts alone, his squad parked at the stone: on a job `squad_behind` waits.
+        let escort = team.role == Role::Escort;
+        if !team.enabled
+            || escort
+            || !self.autoplay.team.leader
+            || self.autoplay.team.mates.is_empty()
+        {
             self.autoplay.straggling_since = None;
             return false;
         }

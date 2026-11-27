@@ -528,6 +528,45 @@ fn an_escort_waits_for_one_of_its_squad_more_than_twenty_metres_behind() {
 }
 
 #[test]
+fn an_escort_hunting_alone_waits_for_no_squad_parked_at_the_stone() {
+    // Live 2026-11-25: the job done, the squad stood at the lifestone for him while he, hunting,
+    // stood 338 m off waiting for it as stragglers, 30 s at a time, for ever.
+    let now = Instant::now();
+    let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 120);
+    crate::testkit::stand(&mut c, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = crate::autoplay::Role::Escort;
+    team.lead = true;
+    let me = c.my_position().expect("on its feet");
+    let stone = me + glam::Vec3::new(338.0, 0.0, 0.0);
+    let mut a = crate::testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = stone;
+    a.squad.sworn = true;
+    c.autoplay.team = view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(crate::autoplay::EscortJob {
+        quest: String::new(),
+        squad: vec!["Squad A".into()],
+        stage: crate::autoplay::JobStage::Park {
+            cell: 0xA9B4_0019,
+            at: stone,
+        },
+    });
+    assert!(
+        !c.waits_for_stragglers(now),
+        "waited for its parked squad: {}",
+        c.autoplay.status
+    );
+    // A leader who is no escort still waits for its party.
+    c.autoplay.config.team.role = crate::autoplay::Role::Fighter;
+    assert!(c.waits_for_stragglers(now), "a party left behind");
+}
+
+#[test]
 #[ignore = "needs AC_DATA_DIR"]
 fn an_escort_waiting_for_its_squad_stands_still() {
     // Rule 2: a journey under way walks the body on by itself; waiting puts it down.
