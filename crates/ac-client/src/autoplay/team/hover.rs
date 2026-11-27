@@ -183,9 +183,9 @@ impl Client {
         true
     }
 
-    /// Far from the gathering, go there by the planner's route; else overland on a job, fly after
-    /// the escort `leader` past every creature's awareness ([`HOVER_ABOVE`]), landing beside him
-    /// once he stands and fights nothing, or at the `mouth` of a hop he took. True while going.
+    /// To the gathering by the planner's route and wait there for him; else overland on a job, fly
+    /// after the escort `leader` past every creature's awareness ([`HOVER_ABOVE`]), landing beside
+    /// him once he stands and fights nothing, or at the `mouth` of a hop he took. True while going.
     pub(crate) fn fly_over_to_escort(
         &mut self,
         leader: &Mate,
@@ -201,9 +201,21 @@ impl Client {
                 cell: *cell,
                 at: *at,
             };
-            let far = me.truncate().distance(at.truncate()) > HOVER_NEAR;
+            let far = me.truncate().distance(at.truncate()) > crate::plan::ESCORT_BEHIND;
             if far && self.journey_to(spot, crate::travel::ARRIVE) {
                 let line = format!("going to the gathering with {}", leader.name);
+                self.autoplay.say(Doing::Following, line);
+                return true;
+            }
+            // There, it waits for him to come: after him it would take his road (a dungeon's portal).
+            if !far {
+                if self.flies_freely() && !reached(me, *at, crate::travel::ARRIVE) {
+                    self.fly_leg(*at, now);
+                } else {
+                    self.set_noclip(false);
+                    self.stop_going(Some(self.step_owner()), "at the gathering");
+                }
+                let line = format!("waiting at the gathering for {}", leader.name);
                 self.autoplay.say(Doing::Following, line);
                 return true;
             }

@@ -224,6 +224,51 @@ fn a_dangerous_errand_is_judged_from_the_gathering_and_a_squad_hovering_over_it_
 }
 
 #[test]
+fn a_member_at_the_gathering_waits_there_for_its_escort_and_never_goes_after_him() {
+    // Live 2026-11-27: the squad stood at the gathering while he came to it through a dungeon's
+    // portal; within 100 m of it they flew after him and went for his portal, back and forth.
+    let mut c = testkit::character_of_level(testkit::no_data(), 5);
+    testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 84.0, 94.0));
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.follow = true;
+    team.lead = false;
+    let me = c.my_position().expect("on its feet");
+    let mut him = testkit::mate(0x5000_0001, "Escort");
+    him.leader = true;
+    him.leads = true;
+    him.health = 1.0;
+    him.role = Role::Escort;
+    him.world = me + Vec3::new(60.0, 0.0, 0.0);
+    him.cell = HOLTBURG;
+    him.on_its_way = true;
+    let mut job = working();
+    job.stage = JobStage::Gather {
+        cell: HOLTBURG,
+        at: me + Vec3::new(3.0, 0.0, 0.0),
+    };
+    him.squad.job = Some(job);
+    c.autoplay.team = testkit::view_of(vec![him]);
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    for _ in 0..3 * 20 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+    }
+    let at = c.my_position().unwrap();
+    assert!(!c.flies_freely(), "flew off after him to {at}");
+    assert!(at.distance(me) < 4.0, "went from {me} to {at}");
+    assert!(
+        c.autoplay.status.contains("waiting at the gathering"),
+        "{}",
+        c.autoplay.status
+    );
+}
+
+#[test]
 fn a_squad_flies_out_of_reach_after_its_escort_overland_and_lands_once_he_stands() {
     // Live, hovering above the Tamian note the squad came down once he walked off out of sight of
     // it, and walked after him through Champions of the Blood: four died.
