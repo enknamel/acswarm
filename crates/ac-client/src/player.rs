@@ -170,6 +170,8 @@ pub struct Player {
     /// moves the character up and down. See [`Player::set_noclip`] for
     /// what the server makes of it.
     pub noclip: bool,
+    /// Flying let go of above the floor: flown straight down till one is a step below.
+    landing: bool,
     /// What the movement rules allow here (see [`MovementRules`]).
     /// Server-safe until something says otherwise, so a character that
     /// is never told stays inside the rules.
@@ -437,6 +439,7 @@ impl Player {
             noclip: false,
             limits: MovementLimits::default(),
             noclip_refused: false,
+            landing: false,
             last_jump: None,
             pending_commands: Vec::new(),
             jump_charge: None,
@@ -460,7 +463,7 @@ impl Player {
     }
 
     pub fn is_airborne(&self) -> bool {
-        self.airborne
+        self.airborne || self.landing
     }
 
     /// Take off: the launch speed follows the client's jump formula
@@ -536,14 +539,10 @@ impl Player {
         self.noclip = on;
         self.jump_charge = None;
         self.charge_pinned = false;
+        self.landing = !on;
         if on {
             self.airborne = false;
             self.vz = 0.0;
-        } else {
-            // Let go: gravity finds the ground (or the floor) below.
-            self.airborne = true;
-            self.vz = 0.0;
-            self.air_velocity = Vec3::ZERO;
         }
         self.moving = true;
         self.dirty = true;
@@ -1295,6 +1294,9 @@ impl Player {
         if self.noclip {
             return self.fly(assets, input, dir, speed, dt);
         }
+        if self.landing {
+            return self.land(assets, dt);
+        }
         if !self.airborne {
             // On its feet: this is the place to come back to, should
             // whatever it steps off from here turn out to have no
@@ -1810,6 +1812,7 @@ mod jump_tests {
     }
 }
 
+mod landing;
 #[cfg(test)]
 mod tests {
     use super::*;

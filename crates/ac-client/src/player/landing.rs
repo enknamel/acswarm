@@ -1,0 +1,85 @@
+//! Flying let go of above the floor: flown down to it, never dropped (a fall's landing kills).
+
+use glam::Vec3;
+
+use super::{Input, Player, CLIMB_RATE};
+use ac_scene::Assets;
+
+/// Metres over one flown step's drop below which a landing body lets go: a fall that short lands
+/// well under the 15.75 m/s past which ACE deals impact damage (Player_Move.cs:247).
+const LAND_LET_GO: f32 = 0.5;
+
+impl Player {
+    /// Flying let go of: straight down at the run's climb rate, as a flown leg lands, then on its
+    /// feet once a floor is within the step's drop (and `LAND_LET_GO`); with none known, let go.
+    pub(super) fn land(&mut self, assets: &Assets, dt: f32) -> bool {
+        let down = Input {
+            climb: -1.0,
+            run: true,
+            ..Input::default()
+        };
+        let speed = self.pace(&down);
+        let me = self.world_position();
+        let drop = speed * CLIMB_RATE * dt + LAND_LET_GO;
+        // Higher up than the floor search reaches (30 m), the open ground under it.
+        let floor = (self.ground_height(assets, me.x, me.y, me.z))
+            .or_else(|| self.terrain_height(me.x, me.y));
+        if floor.is_none_or(|z| me.z - z <= drop) {
+            // Gravity finds the floor (or the ground) a step below.
+            self.landing = false;
+            self.airborne = true;
+            self.vz = 0.0;
+            self.air_velocity = Vec3::ZERO;
+            self.moving = true;
+            self.dirty = true;
+            return true;
+        }
+        self.climb_cap = None;
+        self.fly(assets, &down, Vec3::ZERO, speed, dt)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::MovementRules;
+    use super::*;
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn flying_let_go_of_high_up_comes_down_flying_and_never_falls() {
+        // Live 2026-11-27: three of the squad let go 60-80 m over their corpses and died of the fall.
+        let mut c =
+            crate::testkit::standing_in_the_field(20, 0xA9B4_0019, Vec3::new(84.0, 84.0, 0.0));
+        c.movement_rules = MovementRules::Unrestricted;
+        let me = c.my_position().unwrap();
+        let ground = c.assets.world_grid().unwrap().height_at(me.truncate());
+        let now = std::time::Instant::now();
+        let dt = 0.05;
+        c.tick_player(Input::default(), dt, now);
+        assert!(c.set_noclip(true));
+        let o = ac_world::landblock_origin(0xA9B4_0019);
+        c.player.as_mut().unwrap().local = Vec3::new(me.x, me.y, ground + 60.0) - o;
+        assert!(c.set_noclip(false));
+        // Fallen: dropped with neither flying nor coming down flying, as gravity drops it.
+        let mut fallen = 0.0f32;
+        let mut was = c.my_position().unwrap().z;
+        for i in 1..=20 * 20 {
+            let at = now + std::time::Duration::from_secs_f32(dt * i as f32);
+            c.tick_player(Input::default(), dt, at);
+            let z = c.my_position().unwrap().z;
+            let pl = c.player.as_ref().unwrap();
+            if !pl.noclip && !pl.landing {
+                fallen += (was - z).max(0.0);
+            }
+            was = z;
+        }
+        assert!(fallen < 2.0, "fell {fallen} m");
+        let pl = c.player.as_ref().unwrap();
+        let ground = pl.terrain_height(me.x, me.y).expect("the field's ground");
+        assert!(
+            (was - ground).abs() < 0.5,
+            "at {was}, the ground at {ground}"
+        );
+        assert!(!c.is_aloft(), "still in the air");
+    }
+}
