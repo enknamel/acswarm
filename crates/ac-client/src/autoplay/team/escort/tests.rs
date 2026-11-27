@@ -28,7 +28,7 @@ fn waiting_on(id: &str, until: u64) -> Vec<(String, u64)> {
 }
 
 #[test]
-fn a_job_is_taken_only_when_it_is_due_for_every_member() {
+fn a_job_new_to_the_squad_is_taken_only_when_it_is_due_for_every_member() {
     // The squad does every quest together, so its timers stay in step (squad-design.md section 10).
     let (first, second) = two_timed();
     let jobs = vec![first.clone(), second.clone()];
@@ -40,9 +40,9 @@ fn a_job_is_taken_only_when_it_is_due_for_every_member() {
         Some(first.as_str())
     );
     assert_eq!(
-        choose_job(&jobs, &[&fresh, &busy], now),
+        choose_job(&jobs, &[&busy, &busy], now),
         Some(second.as_str()),
-        "one member's timer runs: the next job"
+        "every member's timer runs: the next job"
     );
     let over = waiting_on(&first, now - 1);
     assert_eq!(choose_job(&jobs, &[&over], now), Some(first.as_str()));
@@ -51,7 +51,32 @@ fn a_job_is_taken_only_when_it_is_due_for_every_member() {
         .cloned()
         .chain(waiting_on(&second, now + 60))
         .collect();
-    assert_eq!(choose_job(&jobs, &[&fresh, &both], now), None);
+    assert_eq!(choose_job(&jobs, &[&both, &both], now), None);
+}
+
+#[test]
+fn a_job_some_of_the_squad_have_done_is_finished_by_the_rest_before_a_new_one() {
+    // Live 2026-11-27: four had handed the note in, five had not; the note was due for no one
+    // and nothing for all, so the escort hunted alone and the five never handed theirs in.
+    let (first, second) = two_timed();
+    let jobs = vec![first.clone(), second.clone()];
+    let now = 1_000_000;
+    let fresh: Vec<(String, u64)> = Vec::new();
+    let busy = waiting_on(&second, now + 3600);
+    assert_eq!(
+        choose_job(&jobs, &[&fresh, &busy], now),
+        Some(second.as_str()),
+        "the fresh one went on to a new job, the other's left undone"
+    );
+    let both: Vec<(String, u64)> = busy
+        .iter()
+        .cloned()
+        .chain(waiting_on(&first, now + 60))
+        .collect();
+    assert_eq!(
+        choose_job(&jobs, &[&both, &busy], now),
+        Some(first.as_str())
+    );
 }
 
 #[test]

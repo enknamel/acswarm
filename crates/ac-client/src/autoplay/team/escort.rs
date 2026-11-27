@@ -259,14 +259,17 @@ pub(crate) fn is_gate_flag(flag: &str) -> bool {
     gates.contains(&flag.to_ascii_lowercase())
 }
 
-/// The first of `jobs` due for every member (`waits` each), so all do it together.
+/// The first of `jobs` some members have done and others not, so those finish it before anything
+/// new; else the first due for every member (`waits` each), so all do it together.
 pub(crate) fn choose_job<'j>(
     jobs: &'j [String],
     waits: &[&[(String, u64)]],
     now: u64,
 ) -> Option<&'j str> {
-    jobs.iter()
-        .find(|q| waits.iter().all(|w| !is_waiting(q, w, now)))
+    let done = |q: &str| waits.iter().filter(|w| is_waiting(q, w, now)).count();
+    let part_done = |q: &&String| (1..waits.len()).contains(&done(q));
+    (jobs.iter().find(part_done))
+        .or_else(|| jobs.iter().find(|q| done(q) == 0))
         .map(String::as_str)
 }
 
