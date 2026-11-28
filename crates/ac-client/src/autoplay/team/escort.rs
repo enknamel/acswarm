@@ -743,8 +743,9 @@ impl Client {
         (self.squad().iter()).all(|m| m.squad.sworn && m.world.distance(at) <= ESCORT_PARKED)
     }
 
-    /// Whether he stands idle at his stage's place for the squad: gathering, parking it or halted.
-    /// What attacks him there he fights, nothing else (an_escort_standing_idle_fights_back).
+    /// Whether he stands idle at his stage's place for the squad, within `ESCORT_BEHIND` of it (room
+    /// to fight, the user's choice): gathering, parking it or halted. What attacks him there he
+    /// fights, nothing else (an_escort_standing_idle_fights_back).
     pub(crate) fn is_escort_standing(&self) -> bool {
         let team = &self.autoplay.config.team;
         let (Some(job), Some(me)) = (self.autoplay.job.as_ref(), self.my_position()) else {
@@ -758,7 +759,7 @@ impl Client {
             JobStage::Park { at, .. } if !self.is_squad_parked(*at) => *at,
             _ => return false,
         };
-        reached(me, at, crate::travel::ARRIVE)
+        me.distance(at) <= crate::plan::ESCORT_BEHIND
     }
 
     /// Whether he is taking the squad to the job's errand, short of its landblock (the source he

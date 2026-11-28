@@ -13,6 +13,9 @@ use ac_world::trip::Step;
 use crate::did::Did;
 use crate::{Client, Goal, Owner};
 
+/// Metres (3D) under which a job's walk is walked, not flown high (the user's choice, 2026-11-28).
+pub(crate) const SHORT_LEG: f32 = 20.0;
+
 impl Client {
     /// [`set_off`](Self::set_off), and with no way on foot to a [flight goal](Self::is_flight_goal),
     /// flown there; refused, kept refused for `owner` and answered so till the body moves.
@@ -59,10 +62,14 @@ impl Client {
         let outdoors = |cell: u32| cell != 0 && cell & 0xFFFF < 0x100;
         let mine = self.player.as_ref().map_or(0, |p| p.cell);
         let end = (self.travel_step()).and_then(Step::walk_end);
+        // One shorter than `SHORT_LEG` from where the step began is walked (the user's choice).
+        let from = self.travel.state.from;
+        let long = end.is_some_and(|e| from.is_none_or(|f| f.distance(e.at) >= SHORT_LEG));
         self.movement_rules.limits().noclip
             && self.is_job_flown_high()
             && outdoors(mine)
             && end.is_some_and(|e| outdoors(e.cell))
+            && long
     }
 
     /// Whether the journey under way flies its stretch: flown with no way on foot, or high.

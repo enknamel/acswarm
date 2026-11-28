@@ -80,6 +80,8 @@ const FACE_REACH: f32 = 0.3;
 struct StepState {
     /// The step's walk had no way on foot and is flown (`flown::fly_step`).
     flown: bool,
+    /// Where the body stood as the step began: a walk shorter than `SHORT_LEG` is not flown high.
+    from: Option<Vec3>,
     /// The landblock stood in as a portal, recall or gem step began; done once somewhere else.
     portal_from: Option<u32>,
     /// When the character first stood at the portal's mouth.
@@ -351,7 +353,10 @@ impl Client {
 
     /// Begin the step the trip is on, its state afresh. False when the trip is done (arrived).
     fn travel_start_step(&mut self) -> bool {
-        self.travel.state = StepState::default();
+        self.travel.state = StepState {
+            from: self.my_position(),
+            ..StepState::default()
+        };
         let Some(step) = self.travel_step().cloned() else {
             tracing::info!("travel: arrived");
             // The journey's own end, not the player's: a visit it was

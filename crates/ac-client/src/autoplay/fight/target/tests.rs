@@ -802,6 +802,18 @@ fn an_escort_standing_idle_fights_back() {
     );
     c.attack_target = Some(lich);
     assert!(!c.escort_due(now), "the fight row has the tick");
+    // Stepped 10 m off the spot for a shot he still stands there: 20 m of room (the user's
+    // choice, 2026-11-28); past 3 m he went back to it and the fight let go, round and round.
+    c.attack_target = None;
+    let stepped = me + glam::vec3(10.0, 0.0, 0.0);
+    c.autoplay.job.as_mut().unwrap().stage =
+        crate::autoplay::JobStage::Gather { cell, at: stepped };
+    assert_eq!(
+        c.duty(now),
+        crate::autoplay::Duty::EscortStanding,
+        "10 m off"
+    );
+    assert_eq!(c.pick_target(&cfg, now), Some(lich), "let go 10 m off");
     // Walking to the gather spot, he heals rather than fights (squad-design.md rule 1).
     c.attack_target = None;
     let far = me + glam::vec3(300.0, 0.0, 0.0);

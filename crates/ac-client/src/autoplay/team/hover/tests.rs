@@ -400,6 +400,61 @@ fn an_escort_goes_to_an_errand_by_the_planners_route_flown_high_and_lands_on_it(
 }
 
 #[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_walks_a_job_leg_under_twenty_metres_never_flown_high() {
+    // A 3 m walk back to the gathering took him up to 190 m and down; the user (2026-11-28):
+    // a leg under 20 m is walked, longer ones flown high.
+    let mut c = testkit::character_of_level(testkit::game_data(), 120);
+    let (me, cell) = {
+        let at = Vec3::new(84.0, 84.0, 500.0) + ac_world::landblock_origin(HOLTBURG);
+        testkit::stand(&mut c, HOLTBURG, at - ac_world::landblock_origin(HOLTBURG));
+        crate::walk_trial::on_floor(&mut c, at)
+    };
+    testkit::stand(&mut c, cell, me - ac_world::landblock_origin(cell));
+    c.world.player_guid = Some(0x5000_0001);
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    let (at, cell) = crate::walk_trial::on_floor(&mut c, me + Vec3::new(12.0, 0.0, 50.0));
+    let errand = JobPlace { cell, ..pickup(at) };
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = errand.at + Vec3::Z * HOVER_ABOVE;
+    a.squad.hovering = true;
+    a.squad.errand = Some(errand.clone());
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(working());
+    let mut high = f32::MIN;
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    for _ in 0..20 * 20 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(Duration::from_secs(5));
+        let p = c.my_position().unwrap();
+        let ground = c.travel_terrain().unwrap().0.height_at(p.truncate());
+        high = high.max(p.z - ground);
+    }
+    let p = c.my_position().unwrap();
+    assert!(
+        high < 10.0,
+        "flew {high:.0} m over the ground for a 12 m leg"
+    );
+    let off = p.truncate().distance(errand.at.truncate());
+    assert!(
+        off < 3.0,
+        "at {p}, {off:.0} m off {}: {}",
+        errand.at,
+        c.autoplay.status
+    );
+}
+
+#[test]
 fn a_clear_errand_takes_its_squad_down_one_at_a_time_and_clear_is_nothing_to_aggro_the_way_down() {
     // At the Tamian note the squad hovered while he stood on it; the user: clear is nothing that
     // would aggro them on the way in, and they fly in to pick it up one at a time.
