@@ -491,6 +491,46 @@ fn an_escort_puts_a_protection_on_a_member_whose_own_is_running_out() {
 }
 
 #[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_mate_risen_from_the_dead_is_protected() {
+    // Live: Squads B and C died beside him at the gathering and rose; his world kept them dead (the
+    // server's PlayerKilled, no word of the rising), so no protection went out while the gather
+    // waited on theirs: six minutes standing still.
+    let now = Instant::now();
+    let (mut c, known) = testkit::a_caster_knowing(now, &["Armor Other I"]);
+    for v in c.world.stats.vitals.iter_mut() {
+        v.base = 200;
+        v.current = 200;
+    }
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    let me = c.my_position().unwrap();
+    let mut b = testkit::mate(0x5000_0002, "Squad B");
+    b.following = true;
+    b.health = 0.8;
+    b.world = me + Vec3::new(3.0, 0.0, 0.0);
+    c.autoplay.team = testkit::view_of(vec![b]);
+    let mut seen = testkit::creature(0x5000_0002, "Squad B");
+    seen.health = Some(0.0);
+    c.world.objects.insert(seen.guid, seen);
+    let cell = c.player.as_ref().unwrap().cell;
+    c.autoplay.job = Some(EscortJob {
+        quest: "sword".into(),
+        squad: vec!["Squad B".into()],
+        stage: JobStage::Gather { cell, at: me },
+    });
+    assert!(
+        !c.protections_short(&c.autoplay.team.mates[0]).is_empty(),
+        "known"
+    );
+    c.take_in_mates_alive();
+    assert!(c.autoplay_buff_squad(now), "{}", c.autoplay.status);
+    assert!(c.autoplay.status.contains("protecting Squad B"));
+    let _ = known;
+}
+
+#[test]
 fn a_parked_escort_stays_at_the_lifestone_until_the_squad_there_is_sworn() {
     // Rule 9: an oath is sent from beside the patron, so he hunts alone only once all are sworn.
     let now = Instant::now();

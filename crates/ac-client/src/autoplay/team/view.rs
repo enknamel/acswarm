@@ -406,6 +406,18 @@ impl TeamView {
 const TRAIL_FOR: Duration = Duration::from_secs(2);
 
 impl Client {
+    /// A mate the world holds dead that says it is alive is alive: ACE tells a death to all near
+    /// (PlayerKilled, Player_Death.cs:62-68) and a rising to none unasked; the team plugin calls
+    /// this with each view (a_mate_risen_from_the_dead_is_protected).
+    pub fn take_in_mates_alive(&mut self) {
+        for m in (self.autoplay.team.mates.iter()).filter(|m| m.guid != 0 && m.health > 0.0) {
+            let o = self.world.objects.get_mut(&m.guid);
+            if let Some(o) = o.filter(|o| o.health.is_some_and(|h| h <= 0.0)) {
+                o.health = Some(m.health);
+            }
+        }
+    }
+
     /// Note where the body stands now on its trail (`Autoplay::trail`), the oldest past `TRAIL_FOR`
     /// let go.
     pub(crate) fn keep_trail(&mut self, now: std::time::Instant) {

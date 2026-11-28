@@ -546,6 +546,8 @@ impl Plugin for Team {
             // has been quiet a while.
             client.take_in_shuts();
         }
+        // Every view, not only a changed one: a death heard after its rising is undone the next tick.
+        client.take_in_mates_alive();
         // The leader plans for the party once a round, and holds its own
         // orders; everyone else takes the orders of the leader it sees.
         // A plan from anyone else -- a leader since replaced, a fleet
