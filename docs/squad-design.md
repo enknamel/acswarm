@@ -364,7 +364,10 @@ spot, then the squad flies in and loots.
   a member standing on it: within the creature's own VisualAwarenessRange of it, in 3D (18 m by
   default, a Champion of the Blood's 24 m; `ac_world::awareness`, Monster_Awareness.cs:288, 377),
   whether or not it has attacked anyone. One that would not notice the squad is left standing
-  (the user's rule, 2026-11-22). While one stands there he says the errand
+  (the user's rule, 2026-11-22). He barely fights there (the user's choice, 2026-11-28, after 31
+  respawning Bloods and nobody let down): only what is on him (walked at or turned to him,
+  `hover::is_on`) or a member is his, and one on him holds no member up; one idle there still
+  does. While an idle one stands there he says the errand
   he clears (`SquadWord::clearing`). There, as on every errand's landblock, rule 1 holds: his saved
   hunting area and his own pursuit do not narrow his fight.
 - A member within 100 m of it (flat, `HOVER_NEAR`) flies straight up, then hovers 80 m above it
@@ -418,7 +421,7 @@ from the board.
 | Park, hunting alone | every row, as a hunter alone | grow |
 | Gather | escort, team (heals and protections, rules 4-5), buffs | go to the squad |
 | Work, on the road | escort, team, buffs; fight nothing (rule 1); **NEW:** no loot on the road ("ignores what he passes", section 10) | walk on along the route |
-| Work, clearing | escort, fight (only what would notice the squad, section 11), summon as fight, loot (bodies within 5 m), team, buffs | fly back to the errand and stand on it |
+| Work, clearing | escort, fight (only what is on him or a member, section 11), summon as fight, loot (bodies within 5 m), team, buffs | fly back to the errand and stand on it |
 | Work, at the errand | escort, fight (rule 1), summon as fight, loot (he opens bodies so the squad can loot, section 6), team, buffs | stand by the errand |
 | Fetch | escort, team, buffs; fight nothing | go to the member |
 | Halt | team, buffs | stand at the stone |
