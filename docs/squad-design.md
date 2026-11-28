@@ -451,7 +451,7 @@ somehow fills waits for Park.
 
 | Need | The escort, on a job | The escort, parked | A squad member |
 |---|---|---|---|
-| Death | recover (a reflex), then go back to the squad (`SquadWord::returning`); **NEW:** meanwhile the squad holds where it is, hovering if the errand is dangerous, until each member alive is within 20 m of him or hovers | recover, hunt on | recover; the group goes to Fetch for it (section 10) |
+| Death | recover (a reflex), then go back to the squad (`SquadWord::returning`); **NEW:** meanwhile the squad holds where it is, hovering if the errand is dangerous, until each member alive is within 20 m of him or hovers | recover, hunt on | recover only once he has its body safe (the user, 2026-11-28): under an escort, job or not, it never goes back for a body alone; its body out is its errand (`JobPlace::corpse`), which he leads to before any other on Work, clears and lets it down to as any pickup (section 11) |
 | Pack full | **NEW:** no town run till Park | town run, mule first | **NEW:** no town run till Park |
 
 **Room to loot (the user's rule, 2026-11-23).** He always has room to loot.
