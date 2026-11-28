@@ -17,7 +17,7 @@ into one allegiance chain under him.
 5. **The allegiance is a chain** with Blargerton at the top.
 6. **No Loyalty or Leadership** is trained.
 7. **The squad stays with Blargerton** for the whole job: to the boss, through every respawn until
-   each member has its item, and on to the hand-in. He clears ahead of them and keeps them safe.
+   each member has its item, and on to the hand-in; an item one already holds is handed in first. He clears ahead of them and keeps them safe.
 8. **Coldeve allows unlimited accounts.**
 9. **Blargerton opens and closes every corpse** that holds something a member's quest wants. He
    leaves those items on it, and each member loots its own.
