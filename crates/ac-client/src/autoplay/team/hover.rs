@@ -104,7 +104,8 @@ impl Client {
         let Some(me) = self.my_position() else {
             return false;
         };
-        if reached(me, e.at, crate::travel::ARRIVE) {
+        // Let go over the spot itself: 3 m off can be over a lower ledge (the Tamian tower test).
+        if reached(me, e.at, ac_nav::steering::ARRIVE) {
             self.set_noclip(false);
             return false;
         }
@@ -309,11 +310,12 @@ impl Client {
         let _ = self.go(owner, self.hover_goal(aim), now);
     }
 
-    /// A flight's goal at `at` (world), in the cell under it.
+    /// A flight's goal at `at` (world), in the cell under it, flown onto as steering arrives: nothing
+    /// is in a flight's way, and one ending short lands on what is under it, not on `at`.
     fn hover_goal(&self, at: Vec3) -> Goal {
         Goal::At {
             place: self.place_at(at),
-            within: crate::travel::ARRIVE,
+            within: ac_nav::steering::ARRIVE,
         }
     }
 }

@@ -479,3 +479,78 @@ fn every_member_goes_to_the_gathering_spot_at_its_height_flying_or_not() {
         );
     }
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_flown_down_onto_the_tamian_notes_tower_stays_on_its_top() {
+    // Live: flown down onto the tower top by the note, he walked off its edge to the ground 110 m
+    // below, flew back up and down again, over and over.
+    const TOWER: u32 = 0xA953_001D;
+    let note = Vec3::new(32531.7, 16043.11, 148.62);
+    let mut c = testkit::character_of_level(testkit::game_data(), 120);
+    let high = note + Vec3::new(0.0, -40.0, 60.0);
+    testkit::stand(&mut c, TOWER, high - ac_world::landblock_origin(TOWER));
+    let (note, cell) = crate::walk_trial::on_floor(&mut c, note);
+    testkit::stand(&mut c, TOWER, high - ac_world::landblock_origin(TOWER));
+    c.world.player_guid = Some(0x5000_0001);
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    assert!(c.set_noclip(true), "flying");
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    let errand = JobPlace {
+        cell,
+        ..pickup(note)
+    };
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = errand.at + Vec3::Z * HOVER_ABOVE;
+    a.cell = cell;
+    a.squad.hovering = true;
+    a.squad.errand = Some(errand.clone());
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(working());
+    // A Warlock of the Blood where one stood live, on the rise 17 m east: he clears it first.
+    let w = warlock(&mut c, 0x8000_0002, 0.0);
+    let rise = Vec3::new(32548.3, 16037.6, 152.5) - ac_world::landblock_origin(TOWER);
+    c.world.objects.get_mut(&w).unwrap().position =
+        Some(ac_world::object::Position::new_flat(TOWER, rise));
+    c.autoplay.config.fight.radius = 5.0;
+    let (mut on_top, mut low) = (false, f32::MAX);
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    for _ in 0..40 * 20 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(Duration::from_secs(5));
+        let p = c.my_position().unwrap();
+        on_top |= !c.noclip() && reached(p, errand.at, crate::travel::ARRIVE);
+        if on_top {
+            low = low.min(p.z);
+        }
+    }
+    let p = c.my_position().unwrap();
+    assert!(
+        on_top,
+        "never came down onto it: at {p}, {}",
+        c.autoplay.status
+    );
+    assert!(
+        low > note.z - 6.0,
+        "fell to {low:.0} off the top at {:.0}: at {p}, {}",
+        note.z,
+        c.autoplay.status
+    );
+    assert!(
+        reached(p, errand.at, crate::travel::ARRIVE),
+        "at {p}, off {}",
+        errand.at
+    );
+}
