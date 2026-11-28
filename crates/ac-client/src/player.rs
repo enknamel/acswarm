@@ -597,7 +597,7 @@ impl Player {
         } else {
             Vec3::ZERO
         };
-        let vel = horizontal + Vec3::Z * input.climb.clamp(-1.0, 1.0) * speed * CLIMB_RATE;
+        let vel = horizontal + Vec3::Z * landing::climb_speed(input.climb, speed);
         self.ground_velocity = horizontal;
         self.air_velocity = Vec3::ZERO;
         self.vz = 0.0;

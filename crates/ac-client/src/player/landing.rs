@@ -8,6 +8,15 @@ use ac_scene::Assets;
 /// Metres over one flown step's drop below which a landing body lets go: a fall that short lands
 /// well under the 15.75 m/s past which ACE deals impact damage (Player_Move.cs:247).
 const LAND_LET_GO: f32 = 0.5;
+/// Metres a second a flying body descends at most: ACE hurts a landing past 15.75 m/s down
+/// (11.25434 + 4.5, Player_Move.cs:252-262); 40 points at ~21 m/s killed a level-5.
+pub(super) const MAX_DESCENT: f32 = 10.0;
+
+/// Metres a second up (down negative) a flying body climbs at `climb` (-1 to 1) at `speed`: a
+/// share of its pace (`CLIMB_RATE`), never down faster than [`MAX_DESCENT`].
+pub(super) fn climb_speed(climb: f32, speed: f32) -> f32 {
+    (climb.clamp(-1.0, 1.0) * speed * CLIMB_RATE).max(-MAX_DESCENT)
+}
 
 impl Player {
     /// Flying let go of: straight down at the run's climb rate, as a flown leg lands, then on its
@@ -20,7 +29,7 @@ impl Player {
         };
         let speed = self.pace(&down);
         let me = self.world_position();
-        let drop = speed * CLIMB_RATE * dt + LAND_LET_GO;
+        let drop = (speed * CLIMB_RATE).min(MAX_DESCENT) * dt + LAND_LET_GO;
         // Higher up than the floor search reaches (30 m), the open ground under it.
         let floor = (self.ground_height(assets, me.x, me.y, me.z))
             .or_else(|| self.terrain_height(me.x, me.y));
@@ -81,5 +90,42 @@ mod tests {
             "at {was}, the ground at {ground}"
         );
         assert!(!c.is_aloft(), "still in the air");
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn a_body_flown_down_meets_the_ground_slower_than_the_server_hurts() {
+        // Live 2026-11-28: Squad I came down flying at ~20 m/s and took 40 points of impact.
+        let mut c =
+            crate::testkit::standing_in_the_field(20, 0xA9B4_0019, Vec3::new(84.0, 84.0, 0.0));
+        c.movement_rules = MovementRules::Unrestricted;
+        let me = c.my_position().unwrap();
+        let ground = c.assets.world_grid().unwrap().height_at(me.truncate());
+        let now = std::time::Instant::now();
+        let dt = 0.05;
+        c.tick_player(Input::default(), dt, now);
+        assert!(c.set_noclip(true));
+        let o = ac_world::landblock_origin(0xA9B4_0019);
+        c.player.as_mut().unwrap().local = Vec3::new(me.x, me.y, ground + 60.0) - o;
+        // Flown straight down at the run, then let go of: the landing's own way down too.
+        let down = Input {
+            climb: -1.0,
+            run: true,
+            ..Input::default()
+        };
+        let (mut was, mut fastest) = (c.my_position().unwrap().z, 0.0f32);
+        for i in 1..=30 * 20 {
+            let at = now + std::time::Duration::from_secs_f32(dt * i as f32);
+            if i == 40 {
+                assert!(c.set_noclip(false));
+            }
+            let input = if i < 40 { down } else { Input::default() };
+            c.tick_player(input, dt, at);
+            let z = c.my_position().unwrap().z;
+            fastest = fastest.max((was - z) / dt);
+            was = z;
+        }
+        assert!(fastest < 15.0, "came down at {fastest:.1} m/s");
+        assert!(!c.is_aloft(), "still in the air at {was}");
     }
 }
