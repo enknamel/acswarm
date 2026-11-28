@@ -80,38 +80,56 @@ fn a_job_some_of_the_squad_have_done_is_finished_by_the_rest_before_a_new_one() 
 }
 
 #[test]
-fn the_squad_is_led_to_a_hunt_then_a_fetch_then_the_first_members_hand_in() {
+fn the_squad_is_led_to_an_errand_where_he_stands_then_a_hand_in_then_a_hunt_then_a_fetch() {
     let hunt = JobPlace {
-        cell: 1,
+        cell: 0x0001_0000,
         hunt: vec![28849],
         ..Default::default()
     };
     let giver = JobPlace {
-        cell: 2,
+        cell: 0x0002_0000,
         hand_in: true,
         ..Default::default()
     };
     let other = JobPlace {
-        cell: 3,
+        cell: 0x0003_0000,
         hand_in: true,
         ..Default::default()
     };
     let book = JobPlace {
-        cell: 4,
+        cell: 0x0004_0000,
         ..Default::default()
     };
+    let away = 0x0009_0000;
+    // Live: Squads A, E and H held Tamian's notes; the rest, due again, were led to pick theirs
+    // up first. The notes are handed in first.
     assert_eq!(
-        errand_of(&[("B", &giver), ("C", &hunt)]),
+        errand_of(&[("C", &hunt), ("B", &giver)], away),
+        Some(&giver),
+        "one holds its item: handed in before anyone hunts"
+    );
+    assert_eq!(
+        errand_of(&[("C", &other), ("B", &giver)], away),
+        Some(&giver)
+    );
+    assert_eq!(
+        errand_of(&[("A", &book), ("B", &giver)], away),
+        Some(&giver),
+        "one holds its item: handed in before anyone picks up"
+    );
+    assert_eq!(
+        errand_of(&[("B", &book), ("C", &hunt)], away),
         Some(&hunt),
-        "one still hunts"
+        "none to hand in: one still hunts"
     );
-    assert_eq!(errand_of(&[("C", &other), ("B", &giver)]), Some(&giver));
+    // At the source, the rest take theirs there before he leads the one that has it away.
     assert_eq!(
-        errand_of(&[("B", &giver), ("C", &book)]),
+        errand_of(&[("A", &giver), ("B", &book)], book.cell | 0x13),
         Some(&book),
-        "one still has its book to pick up"
+        "led away from the source with one still to pick up there"
     );
-    assert_eq!(errand_of(&[]), None);
+    assert_eq!(errand_of(&[("B", &book)], away), Some(&book));
+    assert_eq!(errand_of(&[], away), None);
 }
 
 #[test]

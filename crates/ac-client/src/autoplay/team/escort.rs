@@ -273,16 +273,16 @@ pub(crate) fn choose_job<'j>(
         .map(String::as_str)
 }
 
-/// The errand the escort leads to: a hunt while any member still hunts, else a fetch while any
-/// still fetches, else a hand-in; the first member's by name. Each member has its item before
-/// any goes on to the giver (docs/squad-design.md section 1, item 7).
-pub(crate) fn errand_of<'m>(errands: &[(&str, &'m JobPlace)]) -> Option<&'m JobPlace> {
+/// The errand the escort leads to: a hunt or fetch on the landblock he stands on (`here`), else a
+/// hand-in, else a hunt, else a fetch; the first member's by name. An item held is handed in
+/// before the rest set off for theirs; at a source, all take theirs there first (section 1 item 7).
+pub(crate) fn errand_of<'m>(errands: &[(&str, &'m JobPlace)], here: u32) -> Option<&'m JobPlace> {
     let mut by_name: Vec<&(&str, &JobPlace)> = errands.iter().collect();
     by_name.sort_by(|a, b| a.0.cmp(b.0));
-    by_name
-        .iter()
-        .find(|(_, e)| !e.hunt.is_empty())
-        .or_else(|| by_name.iter().find(|(_, e)| !e.hand_in))
+    let at_hand = |e: &JobPlace| !e.hand_in && e.cell >> 16 == here >> 16;
+    (by_name.iter().find(|(_, e)| at_hand(e)))
+        .or_else(|| by_name.iter().find(|(_, e)| e.hand_in))
+        .or_else(|| by_name.iter().find(|(_, e)| !e.hunt.is_empty()))
         .or_else(|| by_name.first())
         .map(|(_, e)| *e)
 }
@@ -425,7 +425,8 @@ impl Client {
             .into_iter()
             .filter_map(|m| Some((m.name.as_str(), m.squad.errand.as_ref()?)))
             .collect();
-        errand_of(&errands).cloned()
+        let here = self.player.as_ref().map_or(0, |p| p.cell);
+        errand_of(&errands, here).cloned()
     }
 
     /// Whether the escort stands at its job's source: the errand's landblock (a hunt, a floor
