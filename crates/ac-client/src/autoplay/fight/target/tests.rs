@@ -754,12 +754,12 @@ fn an_escort_at_a_floor_pickup_kills_what_is_after_its_squad() {
     });
     assert_eq!(c.pick_target(&cfg, now), Some(biter), "what hit Squad A");
     c.autoplay.team.mates[0].hit_by.clear();
-    // Then what stands about it, the squad hovering out of reach till none does (`hover`).
-    assert_eq!(
-        c.pick_target(&cfg, now),
-        Some(skulker),
-        "what stands about it"
-    );
+    // What stands about it idle is not his (the user, 2026-11-28: he barely fights there)...
+    assert_eq!(c.pick_target(&cfg, now), None, "fought what stood idle");
+    // ...till it is on him.
+    let mine = c.world.player_guid;
+    c.world.objects.get_mut(&skulker).unwrap().walked_at = mine;
+    assert_eq!(c.pick_target(&cfg, now), Some(skulker), "what is on him");
 }
 
 #[test]

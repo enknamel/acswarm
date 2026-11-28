@@ -29,9 +29,9 @@ fn pickup(at: Vec3) -> JobPlace {
 }
 
 #[test]
-fn an_escort_clears_a_pickup_of_what_stands_about_it_attacking_nobody() {
-    // At the Tamian note Warlocks of the Blood stood about it; one that has attacked nobody yet is
-    // still his to kill before the squad comes down (the user's rule, 2026-11-21).
+fn an_escort_at_a_pickup_fights_only_what_is_on_him_and_it_is_clear_once_none_stands_idle() {
+    // At the Tamian note he killed 31 respawning Bloods and let nobody down; the user
+    // (2026-11-28): he barely fights there, and members come down once nothing idle is about.
     let mut c = testkit::character_of_level(testkit::no_data(), 120);
     testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 84.0, 94.0));
     c.autoplay.config.team.enabled = true;
@@ -46,6 +46,14 @@ fn an_escort_clears_a_pickup_of_what_stands_about_it_attacking_nobody() {
     c.autoplay.job = Some(working());
     assert!(c.squad_word().clearing.is_some(), "a Warlock 15 m off it");
     let cfg = c.autoplay.config.fight.clone();
+    assert_eq!(c.pick_target(&cfg, Instant::now()), None, "fought one idle");
+    // On him: the way down is clear for the squad, and it is his to fight.
+    c.world.objects.get_mut(&warlock).unwrap().turned_to = c.world.player_guid;
+    assert_eq!(
+        c.squad_word().clearing,
+        None,
+        "one on him held the squad up"
+    );
     assert_eq!(c.pick_target(&cfg, Instant::now()), Some(warlock));
     c.world.objects.remove(&warlock);
     assert_eq!(c.squad_word().clearing, None, "nothing left about it");
@@ -156,7 +164,7 @@ fn an_escort_clears_only_what_would_see_the_squad_at_the_errand() {
         ac_world::object::Position::new_flat(HOLTBURG, near - ac_world::landblock_origin(HOLTBURG)),
     );
     assert!(c.errand_to_clear().is_some(), "15 m off the errand");
-    assert_eq!(c.pick_target(&cfg, Instant::now()), Some(warlock));
+    assert_eq!(c.pick_target(&cfg, Instant::now()), None, "idle: not his");
 }
 
 #[test]

@@ -40,12 +40,23 @@ pub(crate) fn is_aggro_on_descent(o: &ac_world::WorldObject, at: Vec3) -> bool {
     monster && starts && o.world_pos().is_some_and(|p| p.distance(way(p)) <= sees)
 }
 
+/// Whether creature `o` is on `guid`: the server walked it at, or turned it to face, that one
+/// (on ACE only a monster after its target does either, Monster_Navigation.cs:89).
+pub(crate) fn is_on(o: &ac_world::WorldObject, guid: Option<u32>) -> bool {
+    guid.is_some() && (o.walked_at == guid || o.turned_to == guid)
+}
+
 impl Client {
     /// The errand this escort clears for his squad: a job's pickup or hand-in outdoors that
-    /// something would aggro a member coming down onto (`is_aggro_on_descent`); `None` once clear.
+    /// something idle would aggro a member coming down onto (`is_aggro_on_descent`); one already
+    /// on him does not count (the user's choice). `None` once clear.
     pub(crate) fn errand_to_clear(&self) -> Option<JobPlace> {
         let e = (self.errand_ahead()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
-        let foe = (self.world.objects.values()).any(|o| is_aggro_on_descent(o, e.at));
+        let me = self.world.player_guid;
+        let idle = |o: &&ac_world::WorldObject| !is_on(o, me);
+        let foe = (self.world.objects.values())
+            .filter(idle)
+            .any(|o| is_aggro_on_descent(o, e.at));
         foe.then_some(e)
     }
 

@@ -321,8 +321,8 @@ impl Client {
             })
             .collect();
         let on_mates = self.after_squad(&candidates);
-        // An errand he clears while the squad hovers: whatever stands about it (`errand_to_clear`).
-        let clearing = self.errand_to_clear().map(|e| e.at);
+        // A pickup or hand-in errand, not a hunt: what is about it is not his to fight.
+        let errand = self.job_errand().is_some_and(|e| e.hunt.is_empty());
         let candidates: Vec<(u32, glam::Vec3)> = if standing {
             let attacking =
                 |g: &u32| (self.world.objects.get(g)).is_some_and(|o| self.hit_lately_by(&o.name));
@@ -331,15 +331,16 @@ impl Client {
                 .filter(|(g, _)| attacking(g))
                 .collect()
         } else if escorting {
-            let about = |o: &ac_world::WorldObject| {
-                clearing.is_some_and(|c| crate::autoplay::team::hover::is_aggro_on_descent(o, c))
+            // At an errand he clears, only what is on him or a member, never what stands idle
+            // about it (the user: he barely fights there); a hit by name is any of that name.
+            let mine = self.world.player_guid;
+            let on_me = |o: &ac_world::WorldObject| match errand {
+                true => crate::autoplay::team::hover::is_on(o, mine),
+                false => self.hit_lately_by(&o.name),
             };
             let kept = |g: &u32| {
                 self.world.objects.get(g).is_some_and(|o| {
-                    source.contains(&o.weenie_class_id)
-                        || on_mates.contains(g)
-                        || self.hit_lately_by(&o.name)
-                        || about(o)
+                    source.contains(&o.weenie_class_id) || on_mates.contains(g) || on_me(o)
                 })
             };
             candidates.into_iter().filter(|(g, _)| kept(g)).collect()
