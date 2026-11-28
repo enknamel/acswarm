@@ -535,8 +535,10 @@ impl Client {
 
     /// Whether the journey is held up in the air, on a flown leg: it hovers there, its stretch
     /// kept, and flies on once let go, never landed for a cast (a_journey_held_aloft_hovers).
+    /// Only while the slot holds that stretch: another row's walk in it is steered.
     pub(crate) fn is_held_aloft(&self) -> bool {
-        self.is_journey_held() && self.steering.flying && self.noclip()
+        let stretch = self.going.as_ref().is_some_and(|g| g.journey);
+        self.is_journey_held() && stretch && self.steering.flying && self.noclip()
     }
 
     /// End `owner`'s own walk, if the slot holds it (any walk with `None`), saying `why`; a

@@ -554,3 +554,75 @@ fn an_escort_flown_down_onto_the_tamian_notes_tower_stays_on_its_top() {
         errand.at
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_fights_walk_in_the_slot_is_steered_while_the_held_journey_is_aloft() {
+    // Live: gathered at the foot of the Tamian tower, a Warlock on it shooting him, he stood for
+    // minutes saying "getting Warlock of the Blood in sight", never moving: his flown journey to
+    // the gathering was held for the fight, and its hover held the fight's own walk too.
+    const FOOT: u32 = 0xA953_001E;
+    const TOP: u32 = 0xA953_001D;
+    // A war mage, as he is: a wand, a bolt and its components.
+    let (mut c, _) = testkit::a_caster_knowing(Instant::now(), &["Flame Bolt I"]);
+    c.world.stats.level = 120;
+    let spot = Vec3::new(32531.299, 16057.385, 117.42303);
+    testkit::stand(&mut c, FOOT, spot - ac_world::landblock_origin(FOOT));
+    let (spot, cell) = crate::walk_trial::on_floor(&mut c, spot);
+    testkit::stand(&mut c, cell, spot - ac_world::landblock_origin(cell));
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    // Squad A is still on its way: the job stays gathering, him at its spot.
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = spot + Vec3::new(600.0, 0.0, 0.0);
+    a.cell = cell;
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(EscortJob {
+        quest: "gottamiannote4award".into(),
+        squad: vec!["Squad A".into()],
+        stage: JobStage::Gather { cell, at: spot },
+    });
+    let up = warlock(&mut c, 0x8000_0002, 0.0);
+    let top = Vec3::new(32529.775, 16048.347, 137.79) - ac_world::landblock_origin(TOP);
+    c.world.objects.get_mut(&up).unwrap().position =
+        Some(ac_world::object::Position::new_flat(TOP, top));
+    c.world.objects.get_mut(&up).unwrap().turned_to = c.world.player_guid;
+    let (mut still, mut longest) = (0u32, 0u32);
+    let mut was = c.my_position().unwrap();
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    for _ in 0..20 * 20 {
+        now += dt;
+        // It hits him all the while (`hit_lately_by` reads the wall clock).
+        c.autoplay
+            .attacked_by("Warlock of the Blood", Instant::now());
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(Duration::from_secs(5));
+        let p = c.my_position().unwrap();
+        // Another row's walk in the slot, the journey held: it is steered, never stood in.
+        let others = (c.going.as_ref()).is_some_and(|g| !g.journey) && c.is_journey_held();
+        still = if others && p.distance(was) < 0.01 {
+            still + 1
+        } else {
+            0
+        };
+        longest = longest.max(still);
+        was = p;
+    }
+    assert!(
+        longest < 40,
+        "stood {:.1} s with the fight's walk in the slot: {}",
+        longest as f32 * dt.as_secs_f32(),
+        c.autoplay.status
+    );
+}
