@@ -149,6 +149,9 @@ pub struct View {
     pub fighting: Option<String>,
     /// Whether the corpse is to be gone back for at all.
     pub recover: bool,
+    /// An escort has yet to make the body safe (`Client::is_corpse_run_held`): none is set off for,
+    /// and a way back under way is put down, the body kept for later.
+    pub held: bool,
     /// How long the walk back may take before giving up.
     pub limit: Duration,
 }
@@ -421,7 +424,7 @@ impl Recovery {
         }
         match self.phase {
             Phase::None => {
-                if v.dead || !v.recover {
+                if v.dead || !v.recover || v.held {
                     return Action::Nothing;
                 }
                 let Some(body) = self.next_body(v) else {
@@ -458,7 +461,7 @@ impl Recovery {
                 if let Some(deaths) = self.is_over_death_limit(v) {
                     return Action::LogOff { deaths };
                 }
-                if !v.recover {
+                if !v.recover || v.held {
                     return self.finish_spot(now, false);
                 }
                 if self.abandoned || self.death.is_none() {
@@ -467,6 +470,10 @@ impl Recovery {
                 self.buffs_done = false;
                 self.go(Phase::Rebuff, now);
                 Action::Buff
+            }
+            Phase::Rebuff | Phase::Returning if v.held => {
+                tracing::info!("recovery: held for the escort to make the body safe");
+                self.finish_spot(now, false)
             }
             Phase::Rebuff => {
                 // Never off with a buff down that could go up, the player's rule; the long cap is
@@ -713,7 +720,8 @@ impl Client {
             wielded,
             trip,
             fighting,
-            recover: cfg.recover_corpse && !self.is_corpse_run_held(),
+            recover: cfg.recover_corpse,
+            held: self.is_corpse_run_held(),
             limit: Duration::from_secs_f32(cfg.corpse_minutes.max(0.0) * 60.0),
             wall: bodies::unix_now(),
             rot_secs: bodies::rot_secs(self.world.stats.level),
@@ -971,6 +979,7 @@ mod tests {
             trip: Some(far_off()),
             fighting: Some("Drudge Slinker".into()),
             recover: true,
+            held: false,
             limit: Duration::from_secs(600),
             wall: 1_000_000,
             rot_secs: 36_000,

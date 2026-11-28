@@ -685,6 +685,7 @@ fn an_escort_on_a_job_fights_only_at_its_source_and_a_members_attacker_first() {
         at: me,
         hunt: vec![28849],
         hand_in: false,
+        corpse: false,
     });
     c.autoplay.team = testkit::view_of(vec![a]);
     // No job yet: what hit one of the squad, as rule 1 has it.
@@ -745,6 +746,7 @@ fn an_escort_at_a_floor_pickup_kills_what_is_after_its_squad() {
         at: me,
         hunt: Vec::new(),
         hand_in: false,
+        corpse: false,
     });
     c.autoplay.team = testkit::view_of(vec![a]);
     c.autoplay.job = Some(crate::autoplay::EscortJob {

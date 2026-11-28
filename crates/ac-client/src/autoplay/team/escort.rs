@@ -77,7 +77,7 @@ impl JobStage {
 }
 
 /// A member's working pursuit, as it tells its escort: where it must be, the creatures sought
-/// there when that is a hunt (else none), and whether it is a hand-in.
+/// there when that is a hunt (else none), and whether it is a hand-in or its own corpse.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct JobPlace {
@@ -85,6 +85,8 @@ pub struct JobPlace {
     pub at: Vec3,
     pub hunt: Vec<u32>,
     pub hand_in: bool,
+    /// Its own body out, gone back for only once he has it safe (the user, 2026-11-28).
+    pub corpse: bool,
 }
 
 impl JobPlace {
@@ -273,14 +275,16 @@ pub(crate) fn choose_job<'j>(
         .map(String::as_str)
 }
 
-/// The errand the escort leads to: a hunt or fetch on the landblock he stands on (`here`), else a
-/// hand-in, else a hunt, else a fetch; the first member's by name. An item held is handed in
-/// before the rest set off for theirs; at a source, all take theirs there first (section 1 item 7).
+/// The errand the escort leads to: a member's corpse (the group recovers its dead first, the
+/// user's rule), else a hunt or fetch on the landblock he stands on (`here`), else a hand-in, else a
+/// hunt, else a fetch; the first member's by name. An item held is handed in before the rest set
+/// off for theirs; at a source, all take theirs there first (section 1 item 7).
 pub(crate) fn errand_of<'m>(errands: &[(&str, &'m JobPlace)], here: u32) -> Option<&'m JobPlace> {
     let mut by_name: Vec<&(&str, &JobPlace)> = errands.iter().collect();
     by_name.sort_by(|a, b| a.0.cmp(b.0));
     let at_hand = |e: &JobPlace| !e.hand_in && e.cell >> 16 == here >> 16;
-    (by_name.iter().find(|(_, e)| at_hand(e)))
+    (by_name.iter().find(|(_, e)| e.corpse))
+        .or_else(|| by_name.iter().find(|(_, e)| at_hand(e)))
         .or_else(|| by_name.iter().find(|(_, e)| e.hand_in))
         .or_else(|| by_name.iter().find(|(_, e)| !e.hunt.is_empty()))
         .or_else(|| by_name.first())

@@ -388,17 +388,53 @@ fn a_member_near_its_errand_waits_above_it_for_its_escort() {
     );
 }
 
+/// `c`'s body out 40 m east of it, rotting in an hour.
+fn body_out(c: &mut Client) -> Vec3 {
+    let at = c.my_position().unwrap() + Vec3::new(40.0, 0.0, 0.0);
+    let rots = crate::holdings::unix_now() + 3600;
+    let cell = 0xA9B4_0019;
+    (c.autoplay.recovery.bodies).push(crate::recovery::Body {
+        at: at.into(),
+        cell,
+        rots,
+    });
+    at
+}
+
 #[test]
-fn a_member_dead_on_a_job_goes_for_no_corpse_till_the_job_is_done() {
-    // Live, Squad E back at the Holtburg lifestone put its buffs back for two minutes, then ran
-    // overland to a corpse with nothing on it while he waited.
+fn an_escorted_member_goes_for_no_body_of_its_own_till_he_has_it_safe() {
+    // Live, Squad I flew back alone for its body and died on the way; the user (2026-11-28):
+    // squadies can't recover their corpses without Blargerton making sure it's safe.
+    let now = Instant::now();
     let mut c = member_on(working("give:32847"));
+    let body = body_out(&mut c);
+    let e = c.errand().expect("its body is its errand");
+    assert!(e.corpse && e.at == body, "{e:?}");
     assert!(c.is_corpse_run_held(), "on the job");
+    assert!(!c.autoplay_recover(now), "set off for it alone on the job");
+    assert_eq!(c.autoplay.recovery.phase, crate::recovery::Phase::None);
+    // With no job too: never alone under an escort.
     c.autoplay.team.mates[0].squad.job = None;
-    assert!(
-        !c.is_corpse_run_held(),
-        "no job: its bodies are gone back for"
-    );
+    assert!(c.is_corpse_run_held(), "no job");
+    assert!(!c.autoplay_recover(now), "set off for it alone with no job");
+    // He stands at it, clear, and lets it down: it goes for it.
+    c.autoplay.team.mates[0].squad.job = Some(working("give:32847"));
+    c.autoplay.team.mates[0].world = body;
+    c.autoplay.team.mates[0].squad.let_down = Some(c.world.stats.name.clone());
+    assert!(c.is_released(), "not let down to its body");
+    assert!(c.autoplay_recover(now), "let down to it, it held back");
+    assert_ne!(c.autoplay.recovery.phase, crate::recovery::Phase::None);
+}
+
+#[test]
+fn a_character_with_no_escort_goes_back_for_its_body_alone() {
+    let now = Instant::now();
+    let mut c = member_on(working("give:32847"));
+    c.autoplay.team = Default::default();
+    body_out(&mut c);
+    assert!(!c.is_corpse_run_held());
+    assert!(c.autoplay_recover(now), "held with no escort");
+    assert_ne!(c.autoplay.recovery.phase, crate::recovery::Phase::None);
 }
 
 #[test]

@@ -91,8 +91,12 @@ impl Client {
         })
     }
 
-    /// The working pursuit's place, and its creatures when it is a hunt.
+    /// Its errand: its oldest body out, else the working pursuit's place, and its creatures when
+    /// that is a hunt.
     pub(crate) fn errand(&self) -> Option<JobPlace> {
+        if let Some(body) = self.corpse_errand() {
+            return Some(body);
+        }
         let line = self.working_pursuit()?;
         let place = match &line.step {
             PursuitStep::Hunt { landblock, .. } => self.pursued_place(*landblock)?,
@@ -114,6 +118,29 @@ impl Client {
             at: place.at,
             hunt,
             hand_in: matches!(line.step, PursuitStep::HandIn { .. }),
+            corpse: false,
+        })
+    }
+
+    /// An escorted member's body to go back for, as its errand: the one its recovery has in hand,
+    /// else its oldest not rotted. None with corpse runs off or no escort.
+    fn corpse_errand(&self) -> Option<JobPlace> {
+        self.escort_leader()?;
+        let rec = &self.autoplay.recovery;
+        if !self.autoplay.config.survive.recover_corpse || rec.phase == crate::recovery::Phase::Dead
+        {
+            return None;
+        }
+        let wall = crate::holdings::unix_now();
+        let oldest = (rec.bodies.iter())
+            .find(|b| b.rots > wall)
+            .map(|b| b.place());
+        let body = rec.death.filter(|_| rec.active()).or(oldest)?;
+        Some(JobPlace {
+            cell: body.cell,
+            at: body.at,
+            corpse: true,
+            ..JobPlace::default()
         })
     }
 
@@ -142,10 +169,11 @@ impl Client {
         self.escort_leader()?.squad.job.as_ref()
     }
 
-    /// Whether its corpse runs wait: on its escort's job, back at its lifestone it neither
-    /// rebuffs nor goes for a body, it flies back to the job (he protects it); after it, it does.
+    /// Whether its corpse runs wait: in an escort's squad, till he stands at its body clear and lets
+    /// it down (`is_released`); back at its lifestone it neither rebuffs nor goes for one alone (the
+    /// user, 2026-11-28: not without him making it safe).
     pub(crate) fn is_corpse_run_held(&self) -> bool {
-        self.escorted_job().is_some_and(|j| j.stage.is_together())
+        self.escort_leader().is_some() && !self.is_released()
     }
 
     /// Whether the escort stands at this member's own errand, not a hunt: it is let go to do it

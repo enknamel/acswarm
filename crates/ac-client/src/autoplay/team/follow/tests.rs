@@ -901,6 +901,7 @@ fn through_his_portal(may_fly: bool) {
         at,
         hunt: Vec::new(),
         hand_in: false,
+        corpse: false,
     };
     let quest = (ac_world::quests::all().iter())
         .find(|q| !q.timer.is_empty())

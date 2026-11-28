@@ -129,6 +129,18 @@ fn the_squad_is_led_to_an_errand_where_he_stands_then_a_hand_in_then_a_hunt_then
         "led away from the source with one still to pick up there"
     );
     assert_eq!(errand_of(&[("B", &book)], away), Some(&book));
+    // A member's body comes before all of it: the group recovers its dead first (the user).
+    let body = JobPlace {
+        cell: 0x0005_0000,
+        corpse: true,
+        ..Default::default()
+    };
+    let all = [("A", &book), ("B", &giver), ("C", &hunt), ("D", &body)];
+    assert_eq!(
+        errand_of(&all, book.cell | 0x13),
+        Some(&body),
+        "a body left"
+    );
     assert_eq!(errand_of(&[], away), None);
 }
 
@@ -430,6 +442,7 @@ fn a_timer_stamped_at_pickup_is_not_done_till_the_hand_in() {
         at: Vec3::new(85.0, 15.0, 240.0),
         hunt: Vec::new(),
         hand_in: true,
+        corpse: false,
     };
     let m = &mut c.autoplay.team.mates[0].squad;
     m.waits = waiting_on(&quest, unix + 72_000);
@@ -766,6 +779,7 @@ fn an_escort_taking_the_squad_on_is_on_its_way_with_or_without_a_journey() {
         at: me + Vec3::new(0.0, -300.0, 0.0),
         hunt: Vec::new(),
         hand_in: false,
+        corpse: false,
     });
     assert!(!c.traveling());
     assert!(
@@ -790,6 +804,7 @@ fn an_escort_at_its_source_hands_no_tick_to_a_fight_it_will_not_pick() {
         at: me + Vec3::new(0.0, 90.0, 0.0),
         hunt: Vec::new(),
         hand_in: false,
+        corpse: false,
     });
     testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 25.0);
     assert!(c.is_at_source());

@@ -65,6 +65,7 @@ fn a_squad_member_sits_under_its_escorts_job_and_hovers_when_told() {
         at: me,
         hunt: Vec::new(),
         hand_in: false,
+        corpse: false,
     });
     assert_eq!(c.intent_path().to_string(), format!("{under} (hover)"));
 }

@@ -25,6 +25,7 @@ fn pickup(at: Vec3) -> JobPlace {
         at,
         hunt: Vec::new(),
         hand_in: false,
+        corpse: false,
     }
 }
 
@@ -148,6 +149,28 @@ fn escort_with_pickup(off: f32) -> (Client, JobPlace) {
     c.autoplay.team = testkit::view_of(vec![a]);
     c.autoplay.job = Some(working());
     (c, errand)
+}
+
+#[test]
+fn a_members_body_is_let_down_to_only_once_nothing_idle_is_about_it() {
+    // The user (2026-11-28): not without Blargerton making sure it's safe. Its body is its errand,
+    // cleared and let down to as any pickup.
+    let (mut c, errand) = escort_with_pickup(5.0);
+    let body = JobPlace {
+        corpse: true,
+        ..errand.clone()
+    };
+    c.autoplay.team.mates[0].squad.errand = Some(body.clone());
+    assert_eq!(c.job_errand(), Some(body), "led elsewhere");
+    let w = warlock(&mut c, 0x8000_0002, 15.0);
+    assert!(c.errand_to_clear().is_some(), "an idle Warlock 10 m off it");
+    assert_eq!(c.member_let_down(), None, "let down beside an idle Warlock");
+    c.world.objects.get_mut(&w).unwrap().turned_to = c.world.player_guid;
+    assert_eq!(
+        c.member_let_down().as_deref(),
+        Some("Squad A"),
+        "on him, it is safe"
+    );
 }
 
 #[test]
