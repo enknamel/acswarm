@@ -76,6 +76,8 @@ struct Heard {
 #[derive(Debug, Default)]
 pub(crate) struct Roster {
     heard: BTreeMap<(String, usize), Heard>,
+    /// When the roster last forgot the quiet: a longer gap was this process stopped.
+    last_round: Option<Instant>,
 }
 
 impl Roster {
@@ -85,8 +87,17 @@ impl Roster {
             .insert((process.to_string(), session), Heard { mate, at: now });
     }
 
-    /// Forget whoever has gone quiet.
+    /// Forget whoever has gone quiet. This process stopped (a frame seconds long) is nobody's
+    /// silence: its sessions could not speak meanwhile, so that time is not counted.
     pub(crate) fn forget_quiet(&mut self, now: Instant) {
+        if let Some(last) = self.last_round.replace(now) {
+            let stopped = now.saturating_duration_since(last);
+            if stopped > SAY_EVERY {
+                for h in self.heard.values_mut().filter(|h| h.at <= last) {
+                    h.at += stopped;
+                }
+            }
+        }
         self.heard
             .retain(|_, h| now.duration_since(h.at) < FORGET_AFTER);
     }
@@ -767,6 +778,37 @@ mod tests {
         r.forget_quiet(now + FORGET_AFTER + Duration::from_secs(2));
         assert!(r.is_empty());
         assert!(r.view_for(&me).leader, "alone again, so leading again");
+    }
+
+    #[test]
+    fn a_mate_is_not_forgotten_over_a_frame_in_which_this_process_stopped() {
+        // Live: the process stood still 5.8 s, the escort's session ticked first after it, and
+        // a squad member not yet heard again had "left the board": the job halted for 5 hours.
+        let me = mate("Blargerton", 1);
+        let now = Instant::now();
+        let mut r = Roster::default();
+        let frame = Duration::from_millis(50);
+        let mut t = now;
+        // It speaks once a `SAY_EVERY`, so its word is up to that old when the process stops.
+        r.hear("local", 1, mate("Blargerton Squad D", 2), t);
+        for _ in 0..9 {
+            r.forget_quiet(t);
+            t += frame;
+        }
+        // Stopped: the next round comes 5.8 s after the last, the squad member not heard yet.
+        t += Duration::from_millis(5800);
+        r.forget_quiet(t);
+        assert_eq!(
+            r.view_for(&me).mates.len(),
+            1,
+            "a stopped process forgot its own"
+        );
+        // Truly quiet from there on, rounds coming as they should: it goes.
+        for _ in 0..200 {
+            t += frame;
+            r.forget_quiet(t);
+        }
+        assert!(r.view_for(&me).mates.is_empty(), "never forgotten");
     }
 
     #[test]
