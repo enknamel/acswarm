@@ -343,7 +343,11 @@ impl Client {
                     source.contains(&o.weenie_class_id) || on_mates.contains(g) || on_me(o)
                 })
             };
-            candidates.into_iter().filter(|(g, _)| kept(g)).collect()
+            // Clearing a pickup or hand-in, only what stands near it (`errand_held_to`).
+            let near = |at: &glam::Vec3| !self.is_past_errand(*at);
+            (candidates.into_iter())
+                .filter(|(g, at)| kept(g) && near(at))
+                .collect()
         } else {
             candidates
         };

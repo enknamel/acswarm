@@ -823,3 +823,51 @@ fn an_escort_standing_idle_fights_back() {
     assert_eq!(c.duty(now), crate::autoplay::Duty::EscortLeading);
     assert_eq!(c.pick_target(&cfg, now), None, "it fought on the road");
 }
+
+#[test]
+fn an_escort_clearing_an_errand_fights_nothing_past_forty_metres_of_it() {
+    // The user (2026-11-29): he should stick to near the note, not go fight everything around the
+    // area; live he chased Champions of the Blood 60-190 m off it.
+    let mut c = in_the_field();
+    c.autoplay.config.enabled = true;
+    c.autoplay.config.team.enabled = true;
+    c.autoplay.config.team.role = crate::autoplay::Role::Escort;
+    let me = c.my_position().expect("on its feet");
+    let cell = c.player.as_ref().unwrap().cell;
+    let errand = crate::autoplay::JobPlace {
+        cell,
+        at: me + glam::vec3(5.0, 0.0, 0.0),
+        ..Default::default()
+    };
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = errand.at + glam::Vec3::Z * crate::autoplay::HOVER_ABOVE;
+    a.squad.errand = Some(errand.clone());
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.job = Some(crate::autoplay::EscortJob {
+        quest: "gottamiannote4award".into(),
+        squad: vec!["Squad A".into()],
+        stage: crate::autoplay::JobStage::Work,
+    });
+    let w = testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 60.0).guid;
+    let mine = c.world.player_guid;
+    c.world.objects.get_mut(&w).unwrap().walked_at = mine;
+    let cfg = Fight {
+        radius: 200.0,
+        ..Fight::default()
+    };
+    let now = Instant::now();
+    let off = c.world.objects[&w].world_pos().unwrap().distance(errand.at);
+    assert!(
+        off > crate::autoplay::team::hover::CLEAR_RADIUS,
+        "{off:.0} m off the errand"
+    );
+    assert_eq!(c.pick_target(&cfg, now), None, "fought {off:.0} m off it");
+    // Within it, on him: his.
+    let o = ac_world::landblock_origin(cell);
+    let near = errand.at + glam::vec3(20.0, 0.0, 0.0) - o;
+    c.world.objects.get_mut(&w).unwrap().position =
+        Some(ac_world::object::Position::new_flat(cell, near));
+    assert_eq!(c.pick_target(&cfg, now), Some(w), "20 m off it");
+}

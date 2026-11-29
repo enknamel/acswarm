@@ -939,6 +939,13 @@ impl Client {
             self.give_up_target(target, "not here any more", self.frame_at);
             return Did::blocked("not here any more");
         }
+        // Clearing an errand he goes no further from it than `CLEAR_RADIUS` for a shot: thrown
+        // from here instead, the server says (the user: stick to near the note).
+        let to = spot.map_or(at + (me - at).normalize_or_zero() * stop, |p| p.at);
+        if self.is_past_errand(to) {
+            self.stop_approaching();
+            return Did::Done;
+        }
         if self.dodge.approaching != Some(target) {
             // Where we stand as well as how far off it is: a walk that
             // goes wrong from here can then be put on the map.

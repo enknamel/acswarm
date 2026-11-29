@@ -12,6 +12,7 @@ use ac_world::ring_casters::widest_ring;
 use ac_world::Place;
 use glam::{Vec2, Vec3};
 
+use crate::autoplay::team::hover::CLEAR_RADIUS;
 use crate::autoplay::Doing;
 use crate::did::Did;
 use crate::dodge::rings::{ring_reach, PAST};
@@ -471,6 +472,20 @@ impl Client {
             .collect()
     }
 
+    /// Where an escort at Work stands to clear his errand, a pickup or hand-in outdoors: what he
+    /// fights and every step he takes for it stay within [`CLEAR_RADIUS`] of it (the user: stick to
+    /// near the note, not fight everything around the area).
+    pub(crate) fn errand_held_to(&self) -> Option<Vec3> {
+        let e = self.job_errand()?;
+        (e.hunt.is_empty() && e.cell & 0xFFFF < 0x100).then_some(e.at)
+    }
+
+    /// Whether `p` is past [`CLEAR_RADIUS`] of the errand he clears (`errand_held_to`).
+    pub(crate) fn is_past_errand(&self, p: Vec3) -> bool {
+        self.errand_held_to()
+            .is_some_and(|e| p.distance(e) > CLEAR_RADIUS)
+    }
+
     /// A caster nearer an attacker than it keeps ([`Client::keeps_of`]) backs off to a `standoff_spot`:
     /// `Acting` while walking, else `Done`. A stand kept outranks it; so does no room.
     pub(crate) fn autoplay_keep_off(&mut self, target: u32, how: How, now: Instant) -> Did {
@@ -530,7 +545,9 @@ impl Client {
             keeps: &keeps,
             rings: &rings,
         };
-        let Some(spot) = self.standoff_spot(places, me, around, target, how) else {
+        let spot = self.standoff_spot(places, me, around, target, how);
+        // Clearing an errand, never backed off past `CLEAR_RADIUS` of it (`errand_held_to`).
+        let Some(spot) = spot.filter(|s| !self.is_past_errand(s.at)) else {
             self.autoplay.keep_off.last = Some(now);
             return Did::Done;
         };
