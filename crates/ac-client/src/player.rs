@@ -503,52 +503,6 @@ impl Player {
         self.pending_commands.push(cmd);
     }
 
-    /// Fly, or stop flying. Flying ignores walls, floors and gravity;
-    /// the server does not mind, since it takes the position the client
-    /// reports (it runs its own collision only to notice what was
-    /// touched, portals included) and counts the client as standing on
-    /// the ground wherever it says it is. It refuses only a move that is
-    /// both 50 m from the last and more than a landblock away, and
-    /// crossing between two dungeons or two buildings' interiors in
-    /// different landblocks. Stopping mid-air drops the character onto
-    /// whatever is below.
-    ///
-    /// That is a server that takes the client's word for it. One that
-    /// runs its own physics keeps the character at the wall it was
-    /// flown into, so flying is only for a server that allows it.
-    /// Flying is refused when the movement rules do not allow it
-    /// ([`MovementLimits::noclip`]): the server would keep the
-    /// character where its own physics put it. Returns false then, and
-    /// true whenever the character ends up as asked.
-    pub fn set_noclip(&mut self, on: bool) -> bool {
-        if on && !self.limits.noclip {
-            // A follower whose leader is flying asks every tick; say it
-            // once until the rules or the answer change.
-            if !self.noclip_refused {
-                tracing::warn!(
-                    "flying refused: server-safe movement is on (Options, \"movement rules\")"
-                );
-                self.noclip_refused = true;
-            }
-            return false;
-        }
-        self.noclip_refused = false;
-        if self.noclip == on {
-            return true;
-        }
-        self.noclip = on;
-        self.jump_charge = None;
-        self.charge_pinned = false;
-        self.landing = !on;
-        if on {
-            self.airborne = false;
-            self.vz = 0.0;
-        }
-        self.moving = true;
-        self.dirty = true;
-        true
-    }
-
     /// What the movement rules allow this character right now.
     pub fn limits(&self) -> MovementLimits {
         self.limits
