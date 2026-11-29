@@ -94,6 +94,40 @@ mod tests {
 
     #[test]
     #[ignore = "needs AC_DATA_DIR"]
+    fn a_body_coming_down_from_flying_never_jumps() {
+        // Live: the portal mouth's jump (travel::mouth) went out while he came down from flying;
+        // ACE took its velocity and fell him by gravity (Player_Tick.cs:309) till he touched
+        // ground at its terminal speed: 94 points to him, death to the squad's level 45s.
+        let mut c =
+            crate::testkit::standing_in_the_field(20, 0xA9B4_0019, Vec3::new(84.0, 84.0, 0.0));
+        c.movement_rules = MovementRules::Unrestricted;
+        let me = c.my_position().unwrap();
+        let ground = c.assets.world_grid().unwrap().height_at(me.truncate());
+        let now = std::time::Instant::now();
+        let dt = 0.05;
+        c.tick_player(Input::default(), dt, now);
+        assert!(c.set_noclip(true));
+        let o = ac_world::landblock_origin(0xA9B4_0019);
+        c.player.as_mut().unwrap().local = Vec3::new(me.x, me.y, ground + 60.0) - o;
+        assert!(c.set_noclip(false));
+        // Stamina to jump with: with none every jump is refused, landing or not.
+        c.world.stats.vitals[1].current = 100;
+        let mut came_down = false;
+        for i in 1..=20 * 20 {
+            let at = now + std::time::Duration::from_secs_f32(dt * i as f32);
+            c.tick_player(Input::default(), dt, at);
+            let pl = c.player.as_mut().unwrap();
+            let up = pl.world_position().z - ground;
+            if up > 2.0 {
+                assert!(!pl.jump(1.0), "jumped {up:.0} m up, coming down");
+            }
+            came_down |= up < 1.0;
+        }
+        assert!(came_down, "never came down");
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
     fn a_body_flown_down_meets_the_ground_slower_than_the_server_hurts() {
         // Live 2026-11-28: Squad I came down flying at ~20 m/s and took 40 points of impact.
         let mut c =

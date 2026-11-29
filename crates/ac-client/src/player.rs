@@ -472,7 +472,7 @@ impl Player {
     /// least 0.35 m, with no burden here. The current walking velocity is
     /// carried into the air. Returns false if already airborne.
     pub fn jump(&mut self, power: f32) -> bool {
-        if self.airborne {
+        if self.is_airborne() {
             return false;
         }
         self.jump_charge = None;
