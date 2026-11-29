@@ -183,14 +183,10 @@ impl Client {
                             pl.step_cap = Some(flat.length());
                             input.forward = 1.0;
                         }
+                        // Level with it at last, as `fly_at`: a portal's mouth is taken only on
+                        // its height (a_flight_comes_level_with_a_goal_under_a_metre_above_it).
                         pl.climb_cap = Some(d.z.abs());
-                        input.climb = if d.z > 1.0 {
-                            1.0
-                        } else if d.z < -1.0 {
-                            -1.0
-                        } else {
-                            0.0
-                        };
+                        input.climb = (d.z / 0.3).clamp(-1.0, 1.0);
                     } else if !manual
                         && (self.steering.flying || !reached(pl.world_position(), g, stop))
                     {

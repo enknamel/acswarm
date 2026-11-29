@@ -608,3 +608,34 @@ fn a_flight_straight_up_climbs_at_the_run_not_the_walk() {
         "{up:.1} m up in 1 s, {across:.1} m across"
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_flight_comes_level_with_a_goal_under_a_metre_above_it() {
+    // Live 2026-11-29: Squad A hovered 0.77 m under the Dungeon Maggreth Portal's mouth for minutes;
+    // the flight climbed only to within 1 m, and a mouth is taken only level with it.
+    let mut c = at_holtburg();
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    assert!(c.set_noclip(true), "flying refused");
+    let me = c.my_position().unwrap();
+    let to = me + Vec3::new(5.0, 0.0, 0.8);
+    let goal = Goal::At {
+        place: c.place_at(to),
+        within: 0.0,
+    };
+    let mut now = Instant::now();
+    assert!(c.go(Owner::Hand, goal, now).acting());
+    let dt = Duration::from_millis(50);
+    for _ in 0..4 * 20 {
+        now += dt;
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+    }
+    let at = c.my_position().unwrap();
+    assert!(
+        (at.z - to.z).abs() < 0.05,
+        "at {:.2} m under it",
+        to.z - at.z
+    );
+}
