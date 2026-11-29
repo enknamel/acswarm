@@ -11,6 +11,9 @@ const LAND_LET_GO: f32 = 0.5;
 /// Metres a second a flying body descends at most: ACE hurts a landing past 15.75 m/s down
 /// (11.25434 + 4.5, Player_Move.cs:252-262); 40 points at ~21 m/s killed a level-5.
 pub(super) const MAX_DESCENT: f32 = 10.0;
+/// Seconds a body stands still before it flies off its feet. Off a run, ACE runs on its physics
+/// and gravity drops it (Player_Tick.cs:309): local ACE 2026-11-29, off at once died; 0.5 s, 1 s none.
+const TAKEOFF_STILL: f32 = 1.0;
 
 /// Metres a second up (down negative) a flying body climbs at `climb` (-1 to 1) at `speed`: a
 /// share of its pace (`CLIMB_RATE`), never down faster than [`MAX_DESCENT`].
@@ -65,6 +68,25 @@ impl Player {
         true
     }
 
+    /// One step on its feet (or falling): still counted on while it neither steps nor falls.
+    pub(super) fn count_still(&mut self, steering: bool, dt: f32) {
+        self.still_for = match steering || self.airborne {
+            true => 0.0,
+            false => self.still_for + dt,
+        };
+    }
+
+    /// Flying, still held on the floor it rose from till it has stood still `TAKEOFF_STILL`.
+    pub(super) fn is_takeoff_held(&mut self, dt: f32) -> bool {
+        if self.still_for >= TAKEOFF_STILL {
+            return false;
+        }
+        self.still_for += dt;
+        self.ground_velocity = Vec3::ZERO;
+        self.moving = false;
+        true
+    }
+
     /// What the server hears of `input`: flying or coming down from it, no step. Told of a run, ACE
     /// moves the body by its own physics (Player_Tick.cs:309), dropping it by gravity to the ground.
     pub(crate) fn told_server(&self, input: &Input) -> Input {
@@ -78,8 +100,8 @@ impl Player {
         }
     }
 
-    /// Flying let go of: straight down at the run's climb rate, as a flown leg lands, then on its
-    /// feet once a floor is within the step's drop (and `LAND_LET_GO`); with none known, let go.
+    /// Flying let go of: flown straight down at the run's climb rate onto the floor itself, let go
+    /// only there, never a step of falling; with no floor known under it, let go.
     pub(super) fn land(&mut self, assets: &Assets, dt: f32) -> bool {
         let down = Input {
             climb: -1.0,
@@ -92,8 +114,13 @@ impl Player {
         // Higher up than the floor search reaches (30 m), the open ground under it.
         let floor = (self.ground_height(assets, me.x, me.y, me.z))
             .or_else(|| self.terrain_height(me.x, me.y));
+        if let Some(z) = floor.filter(|z| me.z - z <= drop) {
+            // Flown the last of the way onto the floor itself: let go there, nothing to fall.
+            self.climb_cap = Some((me.z - z).max(0.0));
+            self.fly(assets, &down, Vec3::ZERO, speed, dt);
+        }
         if floor.is_none_or(|z| me.z - z <= drop) {
-            // Gravity finds the floor (or the ground) a step below.
+            // On the floor, or none known under it at all: gravity settles it.
             self.landing = false;
             self.airborne = true;
             self.vz = 0.0;
@@ -139,6 +166,10 @@ mod tests {
             if !pl.noclip && !pl.landing {
                 fallen += (was - z).max(0.0);
             }
+            // Flown all the way onto the floor: never a step of falling, however short.
+            let floor = pl.terrain_height(me.x, me.y).unwrap_or(z);
+            let flown = pl.noclip || pl.landing;
+            assert!(flown || z - floor < 0.05, "let go {:.2} m up", z - floor);
             was = z;
         }
         assert!(fallen < 2.0, "fell {fallen} m");
@@ -194,6 +225,45 @@ mod tests {
             told[flown..].iter().all(|f| *f == 0),
             "told the server it ran: {told:?}"
         );
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn a_body_flies_off_its_feet_only_once_it_has_stood_still() {
+        // Local ACE 2026-11-29: flown straight up off a run, the probe died 85 m up of impact.
+        let mut c =
+            crate::testkit::standing_in_the_field(20, 0xA9B4_0019, Vec3::new(84.0, 84.0, 0.0));
+        c.movement_rules = MovementRules::Unrestricted;
+        let now = std::time::Instant::now();
+        let dt = 0.05;
+        let at = |i: u32| now + std::time::Duration::from_secs_f32(dt * i as f32);
+        let run = Input {
+            forward: 1.0,
+            run: true,
+            ..Input::default()
+        };
+        for i in 0..20 {
+            c.tick_player(run, dt, at(i));
+        }
+        let off = c.my_position().unwrap().z;
+        assert!(c.set_noclip(true));
+        let up = Input {
+            climb: 1.0,
+            run: true,
+            ..Input::default()
+        };
+        // Still on the floor it ran on till it has stood there; then up.
+        let held = (TAKEOFF_STILL / dt) as u32 - 2;
+        for i in 20..20 + held {
+            c.tick_player(up, dt, at(i));
+            let z = c.my_position().unwrap().z;
+            assert!(z - off < 0.01, "flew {:.1} m up off a run", z - off);
+        }
+        for i in 20 + held..20 + held + 40 {
+            c.tick_player(up, dt, at(i));
+        }
+        let z = c.my_position().unwrap().z;
+        assert!(z - off > 2.0, "never flew up: {:.1} m", z - off);
     }
 
     #[test]

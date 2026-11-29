@@ -172,6 +172,8 @@ pub struct Player {
     pub noclip: bool,
     /// Flying let go of above the floor: flown straight down till one is a step below.
     landing: bool,
+    /// Seconds stood still on its feet (or held flying off them), counted to `TAKEOFF_STILL`.
+    still_for: f32,
     /// What the movement rules allow here (see [`MovementRules`]).
     /// Server-safe until something says otherwise, so a character that
     /// is never told stays inside the rules.
@@ -440,6 +442,7 @@ impl Player {
             limits: MovementLimits::default(),
             noclip_refused: false,
             landing: false,
+            still_for: 0.0,
             last_jump: None,
             pending_commands: Vec::new(),
             jump_charge: None,
@@ -1246,11 +1249,12 @@ impl Player {
         let dir = fwd * input.forward + right * input.strafe;
         let steering = dir.length_squared() >= 1e-6;
         if self.noclip {
-            return self.fly(assets, input, dir, speed, dt);
+            return !self.is_takeoff_held(dt) && self.fly(assets, input, dir, speed, dt);
         }
         if self.landing {
             return self.land(assets, dt);
         }
+        self.count_still(steering, dt);
         if !self.airborne {
             // On its feet: this is the place to come back to, should
             // whatever it steps off from here turn out to have no
