@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use glam::Vec3;
 
 use super::*;
+use crate::autoplay::team::assign::Assignment;
 use crate::autoplay::{EscortJob, JobStage, Role};
 use crate::testkit;
 
@@ -81,6 +82,11 @@ fn a_member_hovers_out_of_reach_above_the_errand_being_cleared_and_flies_down_on
     him.cell = HOLTBURG;
     him.squad.job = Some(working());
     him.squad.clearing = Some(errand.clone());
+    let name = c.world.stats.name.clone();
+    let hover = Assignment::Hover {
+        errand: errand.clone(),
+    };
+    him.squad.assigned = vec![(name.clone(), hover)];
     c.autoplay.team = testkit::view_of(vec![him]);
     let mut now = Instant::now();
     let dt = Duration::from_millis(50);
@@ -97,8 +103,12 @@ fn a_member_hovers_out_of_reach_above_the_errand_being_cleared_and_flies_down_on
     let up = errand.at + Vec3::Z * HOVER_ABOVE;
     assert!(at.distance(up) < 3.0, "hovers at {at}, not {up}");
     assert!(c.squad_word().hovering, "said it hovers");
-    // He says it clear: it flies down to the errand, not dropped from the height.
+    // He says it clear and sends it down: it flies down to the errand, not dropped from the height.
     c.autoplay.team.mates[0].squad.clearing = None;
+    let down = Assignment::Errand {
+        errand: errand.clone(),
+    };
+    c.autoplay.team.mates[0].squad.assigned = vec![(name, down)];
     run(&mut c, &mut now, 1);
     assert!(c.flies_freely(), "let fall from {:?}", c.my_position());
     // Down at the flight's run, climbing's share of it (`CLIMB_RATE`): no ground here to stand on
@@ -281,6 +291,8 @@ fn a_member_at_the_gathering_waits_there_for_its_escort_and_never_goes_after_him
         at: me + Vec3::new(3.0, 0.0, 0.0),
     };
     him.squad.job = Some(job);
+    let stage = &him.squad.job.as_ref().expect("a job").stage;
+    him.squad.assigned = vec![(c.world.stats.name.clone(), Assignment::of_stage(stage))];
     c.autoplay.team = testkit::view_of(vec![him]);
     let mut now = Instant::now();
     let dt = Duration::from_millis(50);
@@ -325,6 +337,8 @@ fn a_squad_flies_out_of_reach_after_its_escort_overland_and_lands_once_he_stands
     him.cell = HOLTBURG;
     him.on_its_way = true;
     him.squad.job = Some(working());
+    let stage = &him.squad.job.as_ref().expect("a job").stage;
+    him.squad.assigned = vec![(c.world.stats.name.clone(), Assignment::of_stage(stage))];
     c.autoplay.team = testkit::view_of(vec![him]);
     let mut now = Instant::now();
     let dt = Duration::from_millis(50);
@@ -537,6 +551,8 @@ fn every_member_goes_to_the_gathering_spot_at_its_height_flying_or_not() {
             at: spot,
         };
         him.squad.job = Some(job);
+        let stage = &him.squad.job.as_ref().expect("a job").stage;
+        him.squad.assigned = vec![(c.world.stats.name.clone(), Assignment::of_stage(stage))];
         c.autoplay.team = testkit::view_of(vec![him]);
         let mut now = Instant::now();
         let dt = Duration::from_millis(50);

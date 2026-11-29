@@ -931,6 +931,10 @@ fn through_his_portal(may_fly: bool) {
     let mut board: Vec<(Instant, Mate)> = (squad.iter().enumerate())
         .map(|(i, c)| said(c, i, t0 + Duration::from_millis(50 * i as u64)))
         .collect();
+    // The controller speaks before anyone sets off: his first word assigns each member (`assign`).
+    squad[0].autoplay.team = testkit::view_of(board[1..].iter().map(|(_, m)| m.clone()).collect());
+    squad[0].autoplay.team.leader = true;
+    board[0] = said(&squad[0], 0, t0);
     // His walked trail on each side of his portal, and each member's side.
     let mut trails: Vec<Vec<Vec2>> = vec![vec![squad[0].my_position().unwrap().truncate()]];
     let mut sides = vec![0usize; squad.len()];
@@ -998,7 +1002,11 @@ fn through_his_portal(may_fly: bool) {
         trails[sides[0]].push(him);
         for (i, c) in squad.iter().enumerate().skip(1) {
             let me = c.my_position().unwrap().truncate();
-            let trail = &trails[sides[i]];
+            // Through the portal ahead of him, on its own way to the errand he sends it to: on no
+            // side of his trail yet.
+            let Some(trail) = trails.get(sides[i]) else {
+                continue;
+            };
             // Along his way: to him on his side of the portal, else to the mouth and from the exit.
             let gap = if sides[i] == sides[0] {
                 me.distance(him)

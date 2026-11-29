@@ -124,6 +124,8 @@ pub struct SquadWord {
     pub stuck: Option<String>,
     /// An escort's errand he clears of creatures: the squad hovers above it till it is none.
     pub clearing: Option<JobPlace>,
+    /// An escort's goal for each member, by name (`assign`): what each does for the job.
+    pub assigned: Vec<(String, super::assign::Assignment)>,
     /// A member hovers out of reach above the errand its escort clears: not behind him.
     pub hovering: bool,
     /// An escort dead on a job comes back to his squad: it holds where it is meanwhile.
@@ -545,6 +547,7 @@ impl Client {
             let with = |m: &Mate| {
                 m.health <= 0.0
                     || m.squad.hovering
+                    || self.is_sent_to_errand(&m.name)
                     || m.world.distance(me) <= crate::plan::ESCORT_BEHIND
             };
             self.autoplay.escort_returning = !squad.iter().all(with);

@@ -1,3 +1,4 @@
+pub(crate) mod assign;
 pub(crate) mod by_hand;
 pub(crate) mod escort;
 pub(crate) mod escorted;

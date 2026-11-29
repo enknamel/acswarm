@@ -307,12 +307,20 @@ impl Client {
         // A parked or halted escort's squad stands at its lifestone; one let go to its own errand
         // does it (docs/squad-design.md section 10).
         if leader.role == Role::Escort {
+            // On a job it does what he assigns it (`assign`); none heard yet, it holds where it is.
+            let assigned = self.assignment();
+            if leader.squad.job.is_some() && assigned.is_none() {
+                self.stop_going(Some(self.step_owner()), "no word from the escort");
+                let line = format!("holding for word from {}", leader.name);
+                self.autoplay.say(Doing::Following, line);
+                return true;
+            }
             // Out of reach above the errand he clears, then down to it (docs/squad-design.md 11).
             if self.hover_for_escort(&leader, now) {
                 return true;
             }
             // Dead on a job, he comes back to the squad: it holds where it is (squad-design 12.4).
-            if leader.squad.returning {
+            if assigned == Some(super::assign::Assignment::Hold) {
                 self.stop_going(Some(self.step_owner()), "the escort comes back");
                 let line = format!("holding while {} comes back", leader.name);
                 self.autoplay.say(Doing::Following, line);

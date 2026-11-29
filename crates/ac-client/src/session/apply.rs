@@ -327,6 +327,9 @@ impl Client {
                             self.move_to = None;
                             self.hop_landed();
                             self.teleported_at = Some(now);
+                            // A squad member's hover is over the errand it left (Squad A, carried
+                            // into the Facility Hub, climbed toward the tower).
+                            self.autoplay.hover = None;
                             // After a server teleport, take the new position and
                             // tell the server we landed.
                             if let (Some(pl), Some(p)) = (

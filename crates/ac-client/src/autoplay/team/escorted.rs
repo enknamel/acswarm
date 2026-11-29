@@ -4,7 +4,7 @@
 
 use std::time::Instant;
 
-use super::escort::{EscortJob, JobPlace, JobStage, SquadWord};
+use super::escort::{EscortJob, JobPlace, SquadWord};
 use super::view::Mate;
 use crate::autoplay::growth::pursuit::PursuitStep;
 use crate::autoplay::Duty;
@@ -25,6 +25,7 @@ impl Client {
             return SquadWord {
                 job: self.autoplay.job.clone(),
                 clearing: self.errand_to_clear(),
+                assigned: self.assignments(),
                 returning: self.autoplay.escort_returning,
                 founder: self.squad().first().map(|m| m.name.clone()),
                 fighting: self.is_escort_fighting(Instant::now()),
@@ -54,6 +55,7 @@ impl Client {
             lockpick: self.lockpick(),
             stuck: self.job_stuck(),
             clearing: None,
+            assigned: Vec::new(),
             hovering: self.autoplay.hover.is_some(),
             returning: false,
             founder: None,
@@ -176,23 +178,13 @@ impl Client {
         self.escort_leader().is_some() && !self.is_released()
     }
 
-    /// Whether the escort stands at this member's own errand, not a hunt: it is let go to do it
-    /// (pick up, open, ask, take up, hand in), as its pursuit says, while he waits.
+    /// Whether its escort has sent it down to its own errand (`Assignment::Errand`): it does it
+    /// (pick up, open, ask, take up, hand in, its body), as its pursuit says, while he waits.
     pub(crate) fn is_released(&self) -> bool {
-        let Some(leader) = self.escort_leader() else {
-            return false;
-        };
-        let working = leader
-            .squad
-            .job
-            .as_ref()
-            .is_some_and(|j| j.stage == JobStage::Work);
-        let Some(e) = self.errand().filter(|e| e.hunt.is_empty() && working) else {
-            return false;
-        };
-        // Not while he clears it, nor while he lets another down: it hovers (`hover_for_escort`).
-        let clear = leader.squad.clearing.is_none() && self.is_let_down(leader);
-        clear && reached(leader.world, e.at, crate::plan::ESCORT_BEHIND)
+        matches!(
+            self.assignment(),
+            Some(super::assign::Assignment::Errand { .. })
+        )
     }
 
     /// Whether a giver may be called on: by anyone but a squad member, only once released at it.
@@ -202,7 +194,10 @@ impl Client {
 
     /// The lifestone a parked or halted squad stands at (`JobStage::stand_at`).
     pub(crate) fn squad_stand(&self) -> Option<ac_world::Place> {
-        self.escorted_job()?.stage.stand_at()
+        match self.assignment()? {
+            super::assign::Assignment::Stand { cell, at } => Some(ac_world::Place { cell, at }),
+            _ => None,
+        }
     }
 
     /// Following a parked or halted escort: go to its lifestone and stand there. True while it does.

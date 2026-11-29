@@ -3,6 +3,7 @@ use std::time::Instant;
 use glam::Vec3;
 
 use super::*;
+use crate::autoplay::team::assign::Assignment;
 use crate::autoplay::{EscortJob, JobStage};
 use crate::testkit;
 
@@ -22,9 +23,26 @@ fn member_on(job: EscortJob) -> Client {
     escort.role = Role::Escort;
     escort.world = me + Vec3::new(3.0, 0.0, 0.0);
     escort.cell = 0xA9B4_0019;
+    let name = c.world.stats.name.clone();
+    escort.squad.assigned = vec![(name, Assignment::of_stage(&job.stage))];
     escort.squad.job = Some(job);
     c.autoplay.team = testkit::view_of(vec![escort]);
     c
+}
+
+/// Its escort's word of the stage he is now at, assigned as the stage alone says.
+fn restage(c: &mut Client, stage: JobStage) {
+    let name = c.world.stats.name.clone();
+    let him = &mut c.autoplay.team.mates[0].squad;
+    him.assigned = vec![(name, Assignment::of_stage(&stage))];
+    him.job.as_mut().expect("a job").stage = stage;
+}
+
+/// Its escort assigns `who` its goal `a` (`assign`), as his job says it on the board.
+fn assign(c: &mut Client, who: &str, a: crate::autoplay::team::assign::Assignment) {
+    let all = &mut c.autoplay.team.mates[0].squad.assigned;
+    all.retain(|(n, _)| n != who);
+    all.push((who.into(), a));
 }
 
 fn sworn(c: &mut Client) {
@@ -84,10 +102,14 @@ fn a_parked_squad_stands_at_the_lifestone_rather_than_following() {
     let mut c = member_on(working("sword"));
     let stone = c.my_position().unwrap();
     c.autoplay.team.mates[0].world = stone + Vec3::new(40.0, 0.0, 0.0);
-    c.autoplay.team.mates[0].squad.job.as_mut().unwrap().stage = JobStage::Park {
-        cell: 0xA9B4_0019,
-        at: stone,
-    };
+    let at = stone;
+    restage(
+        &mut c,
+        JobStage::Park {
+            cell: 0xA9B4_0019,
+            at,
+        },
+    );
     let now = Instant::now();
     assert!(c.autoplay_follow(now, true), "it went after the escort");
     assert!(!c.is_walking());
@@ -176,6 +198,10 @@ fn a_member_released_at_its_errand_goes_to_pick_it_up() {
         working: true,
         via: None,
     }];
+    // He stands at it, clear, and sends it down to it.
+    let name = c.world.stats.name.clone();
+    let errand = c.errand().expect("its errand");
+    assign(&mut c, &name, Assignment::Errand { errand });
     assert!(c.is_released());
     for _ in 0..3 {
         c.tick_autoplay(Instant::now());
@@ -245,6 +271,9 @@ fn a_member_let_go_to_its_errand_weighs_no_town_run_but_its_givers_call() {
         working: true,
         via: None,
     }];
+    let name = c.world.stats.name.clone();
+    let errand = c.errand().expect("its errand");
+    assign(&mut c, &name, Assignment::Errand { errand });
     let now = Instant::now();
     assert_eq!(c.duty(now), crate::autoplay::Duty::MemberOnErrand);
     let goals = c.weigh_duties(now);
@@ -259,6 +288,8 @@ fn a_member_holds_where_it_is_while_its_escort_comes_back_from_a_death() {
     let me = c.my_position().unwrap();
     c.autoplay.team.mates[0].world = me + Vec3::new(300.0, 0.0, 0.0);
     c.autoplay.team.mates[0].squad.returning = true;
+    let name = c.world.stats.name.clone();
+    assign(&mut c, &name, Assignment::Hold);
     assert!(c.autoplay_follow(Instant::now(), false), "holds the tick");
     assert!(!c.is_walking() && !c.traveling(), "{}", c.autoplay.status);
     assert!(
@@ -352,6 +383,13 @@ fn a_member_near_its_errand_waits_above_it_for_its_escort() {
         working: true,
         via: None,
     }];
+    // He sends the squad to it, the one member's (`assign`).
+    let book_errand = c.errand().expect("its errand");
+    let name = c.world.stats.name.clone();
+    let hover = Assignment::Hover {
+        errand: book_errand.clone(),
+    };
+    assign(&mut c, &name, hover.clone());
     let mut now = Instant::now();
     let dt = std::time::Duration::from_millis(50);
     let mut run = |c: &mut Client, secs: u32| {
@@ -370,14 +408,25 @@ fn a_member_near_its_errand_waits_above_it_for_its_escort() {
     c.world.stats.name = "Squad B".into();
     c.autoplay.team.mates[0].world = book;
     c.autoplay.team.mates[0].on_its_way = false;
-    c.autoplay.team.mates[0].squad.let_down = Some("Squad A".into());
+    let down = Assignment::Errand {
+        errand: book_errand.clone(),
+    };
+    assign(&mut c, "Squad A", down.clone());
+    assign(&mut c, "Squad B", hover);
     assert!(!c.is_released(), "Squad A goes down first");
     run(&mut c, 2);
     assert!(c.squad_word().hovering, "{}", c.autoplay.status);
     let at = c.my_position().unwrap();
     assert!(at.distance(up) < 3.0, "left {up} for {at}");
     // Its turn: it comes down to it.
-    c.autoplay.team.mates[0].squad.let_down = Some("Squad B".into());
+    assign(
+        &mut c,
+        "Squad A",
+        Assignment::Hover {
+            errand: book_errand,
+        },
+    );
+    assign(&mut c, "Squad B", down);
     assert!(c.is_released());
     run(&mut c, 1);
     assert!(c.flies_freely(), "dropped from {:?}", c.my_position());
@@ -420,10 +469,46 @@ fn an_escorted_member_goes_for_no_body_of_its_own_till_he_has_it_safe() {
     // He stands at it, clear, and lets it down: it goes for it.
     c.autoplay.team.mates[0].squad.job = Some(working("give:32847"));
     c.autoplay.team.mates[0].world = body;
-    c.autoplay.team.mates[0].squad.let_down = Some(c.world.stats.name.clone());
+    let name = c.world.stats.name.clone();
+    let down = Assignment::Errand { errand: e };
+    assign(&mut c, &name, down);
     assert!(c.is_released(), "not let down to its body");
     assert!(c.autoplay_recover(now), "let down to it, it held back");
     assert_ne!(c.autoplay.recovery.phase, crate::recovery::Phase::None);
+}
+
+#[test]
+fn a_member_never_sets_off_for_its_own_errand_unless_sent() {
+    // Live, Squad A had its note and its own errand the hand-in far off; on a tick its escort
+    // cleared nothing it set off for it alone, by its gem, into the Facility Hub's void.
+    let mut c = member_on(working("gottamiannote4award"));
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    sworn(&mut c);
+    c.autoplay.config.team.restock.together = false;
+    let me = c.my_position().unwrap();
+    let far = me + Vec3::new(0.0, 2000.0, 0.0);
+    c.pursuit = vec![crate::autoplay::PursuitLine {
+        id: "gottamiannote4award".into(),
+        title: "A Note".into(),
+        step: crate::autoplay::PursuitStep::PickUp {
+            wcid: 23517,
+            name: "A Note".into(),
+            at: ac_world::Place {
+                at: far,
+                cell: 0xA9B4_0019,
+            },
+        },
+        working: true,
+        via: None,
+    }];
+    let now = Instant::now();
+    c.autoplay_follow(now, false);
+    assert!(
+        !c.autoplay.status.contains("errand ahead"),
+        "set off for its own errand: {}",
+        c.autoplay.status
+    );
+    assert!(c.travel_trip().is_none(), "a journey of its own");
 }
 
 #[test]
@@ -476,6 +561,11 @@ fn a_member_goes_to_an_errand_past_its_region_by_the_planners_route_flown_high()
         working: true,
         via: None,
     }];
+    let name = c.world.stats.name.clone();
+    let hover = Assignment::Hover {
+        errand: c.errand().expect("its errand"),
+    };
+    assign(&mut c, &name, hover);
     let mut now = Instant::now();
     let dt = std::time::Duration::from_millis(50);
     let (mut journey, mut high) = (false, f32::MIN);

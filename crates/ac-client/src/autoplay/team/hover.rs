@@ -7,7 +7,8 @@ use std::time::Instant;
 
 use glam::Vec3;
 
-use super::escort::{EscortJob, JobPlace, JobStage};
+use super::assign::Assignment;
+use super::escort::{EscortJob, JobPlace};
 use super::view::Mate;
 use crate::autoplay::Doing;
 use crate::body::server_walk::reached;
@@ -40,6 +41,11 @@ pub(crate) fn is_aggro_on_descent(o: &ac_world::WorldObject, at: Vec3) -> bool {
     monster && starts && o.world_pos().is_some_and(|p| p.distance(way(p)) <= sees)
 }
 
+/// Whether errands `a` and `b` are one place: a member's own is the one its escort leads to.
+fn is_same_errand(a: &JobPlace, b: &JobPlace) -> bool {
+    a.cell == b.cell && reached(a.at, b.at, crate::travel::ARRIVE)
+}
+
 /// Whether creature `o` is on `guid`: the server walked it at, or turned it to face, that one
 /// (on ACE only a monster after its target does either, Monster_Navigation.cs:89).
 pub(crate) fn is_on(o: &ac_world::WorldObject, guid: Option<u32>) -> bool {
@@ -68,18 +74,11 @@ impl Client {
         if self.errand_to_clear().is_some() || me.distance(e.at) > CLEAR_RADIUS || self.noclip() {
             return None;
         }
-        let same = |x: &JobPlace| x.cell == e.cell && reached(x.at, e.at, crate::travel::ARRIVE);
         let near = |m: &Mate| m.world.truncate().distance(e.at.truncate()) <= HOVER_NEAR;
+        let same = |x: &JobPlace| is_same_errand(x, &e);
         (self.squad().into_iter())
             .find(|m| m.health > 0.0 && near(m) && m.squad.errand.as_ref().is_some_and(same))
             .map(|m| m.name.clone())
-    }
-
-    /// Whether this member may go down to its errand: the one its escort `leader` lets down, or
-    /// any while he names none.
-    pub(crate) fn is_let_down(&self, leader: &Mate) -> bool {
-        let named = leader.squad.let_down.as_deref();
-        named.is_none_or(|n| n == self.world.stats.name)
     }
 
     /// Whether this character's journeys are flown high (`is_walk_flown_high`): an escort on a
@@ -127,43 +126,34 @@ impl Client {
         true
     }
 
-    /// The errand this member waits above, out of reach: the one its escort clears
-    /// (`SquadWord::clearing`) once near it, else on Work its own outdoors till he stands at it
-    /// clear and lets this one down (`is_let_down`).
-    fn errand_to_wait_above(&self, leader: &Mate, me: Vec3) -> Option<JobPlace> {
-        if let Some(e) = leader.squad.clearing.clone() {
-            let near = me.truncate().distance(e.at.truncate()) <= HOVER_NEAR;
-            return (near || self.autoplay.hover.is_some()).then_some(e);
-        }
-        let working = (leader.squad.job.as_ref()).is_some_and(|j| j.stage == JobStage::Work);
-        let e = self
-            .errand()
-            .filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
-        let his = reached(leader.world, e.at, crate::plan::ESCORT_BEHIND);
-        (working && !(his && self.is_let_down(leader))).then_some(e)
-    }
-
-    /// Go to the errand it waits for (`errand_to_wait_above`) by the planner's route, then hover
-    /// above it; once he has it clear, fly down to it. True while it does any of these.
+    /// Its assignment's errand from its escort `leader` done: to it and up out of reach above it
+    /// (`Assignment::Hover`), or down to it, its own, once he sends it (`Assignment::Errand`).
+    /// True while it does either; false on any other assignment, its hover put down.
     pub(crate) fn hover_for_escort(&mut self, leader: &Mate, now: Instant) -> bool {
         let Some(me) = self.my_position() else {
             return false;
         };
-        let Some(e) = self.errand_to_wait_above(leader, me) else {
-            // Cleared: down to the errand flying, never dropped from the height. Cleared only by
-            // him there: gone from it, he sees nothing about it (flown to him, `fly_over_to_escort`).
-            let Some(e) = self.autoplay.hover.clone() else {
-                return false;
-            };
-            let left = leader.world.truncate().distance(e.at.truncate()) > CLEAR_RADIUS;
-            if left || reached(me, e.at, crate::travel::ARRIVE) || !self.flies_freely() {
+        let e = match self.assignment() {
+            Some(Assignment::Hover { errand }) => errand,
+            Some(Assignment::Errand { errand }) => {
+                // Sent down: from above it, down flying, never dropped from the height.
+                if self.autoplay.hover.is_none() || reached(me, errand.at, crate::travel::ARRIVE) {
+                    self.autoplay.hover = None;
+                    return false;
+                }
+                if !self.flies_freely() {
+                    self.autoplay.hover = None;
+                    return false;
+                }
+                self.fly_leg(errand.at, now);
+                self.autoplay
+                    .say(Doing::Following, "coming down to the errand");
+                return true;
+            }
+            _ => {
                 self.autoplay.hover = None;
                 return false;
             }
-            self.fly_leg(e.at, now);
-            self.autoplay
-                .say(Doing::Following, "coming down to the errand");
-            return true;
         };
         // Far off it, the planner's route there, its walks flown high (`is_walk_flown_high`).
         let far = me.truncate().distance(e.at.truncate()) > HOVER_NEAR;
@@ -207,19 +197,16 @@ impl Client {
         let Some(me) = self.my_position() else {
             return false;
         };
-        // Far from where the squad gathers, the planner's route there, flown high on its walks.
-        if let Some(JobStage::Gather { cell, at }) = leader.squad.job.as_ref().map(|j| &j.stage) {
-            let spot = ac_world::Place {
-                cell: *cell,
-                at: *at,
-            };
+        // Far from where it is assigned to gather, the planner's route there, flown high on its walks.
+        if let Some(Assignment::Gather { cell, at }) = self.assignment() {
+            let spot = ac_world::Place { cell, at };
             if self.go_to_spot(spot, now) {
                 let line = format!("going to the gathering with {}", leader.name);
                 self.autoplay.say(Doing::Following, line);
                 return true;
             }
             // There, it waits for him to come: after him it would take his road (a dungeon's portal).
-            if reached(me, *at, crate::travel::ARRIVE) {
+            if reached(me, at, crate::travel::ARRIVE) {
                 self.stop_going(Some(self.step_owner()), "at the gathering");
                 let line = format!("waiting at the gathering for {}", leader.name);
                 self.autoplay.say(Doing::Following, line);

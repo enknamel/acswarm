@@ -502,6 +502,21 @@ fn an_escort_waits_for_one_of_its_squad_more_than_twenty_metres_behind() {
         stage: crate::autoplay::JobStage::Work,
     });
     assert!(c.squad_behind(now).is_empty(), "18 m is not behind");
+    // Sent to his errand outdoors (`assign`), however far ahead on its way: with the job, not
+    // behind. Live he stood six minutes waiting for a squad flying ahead to the Tamian note.
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let far = me + glam::Vec3::new(300.0, 0.0, 0.0);
+    c.autoplay.team.mates[0].world = far;
+    c.autoplay.team.mates[0].squad.errand = Some(crate::autoplay::JobPlace {
+        cell: 0xA9B4_0019,
+        at: far,
+        ..Default::default()
+    });
+    assert!(
+        c.squad_behind(now).is_empty(),
+        "waited for one he sent ahead"
+    );
+    c.autoplay.team.mates[0].squad.errand = None;
     c.autoplay.team.mates[0].world = me + glam::Vec3::new(25.0, 0.0, 0.0);
     assert!(c.autoplay_escort(now));
     assert!(
@@ -569,9 +584,11 @@ fn an_escort_hunting_alone_waits_for_no_squad_parked_at_the_stone() {
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
 fn an_escort_waiting_for_its_squad_stands_still() {
-    // Rule 2: a journey under way walks the body on by itself; waiting puts it down.
+    // Rule 2: a journey under way walks the body on by itself; waiting puts it down. Flying
+    // refused, the squad is assigned to follow him (`assign`): one behind is a straggler.
     let mut c =
         crate::testkit::standing_in_the_field(120, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    c.movement_rules = crate::player::MovementRules::ServerSafe;
     c.autoplay.config.enabled = true;
     let team = &mut c.autoplay.config.team;
     team.enabled = true;

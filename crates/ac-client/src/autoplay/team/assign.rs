@@ -1,0 +1,103 @@
+//! The escort's job is its squad's one controller (docs/intent-tree.md): each tick it gives every
+//! member its goal, an [`Assignment`] said on his board word (`SquadWord::assigned`). A member
+//! does its assignment and nothing else for the job; it only reports what it needs (errand, body,
+//! buffs), which the controller reads to decide. Heard none on a job, it holds where it is.
+
+use glam::Vec3;
+use serde::{Deserialize, Serialize};
+
+use super::escort::{JobPlace, JobStage};
+use crate::Client;
+
+/// A squad member's goal for its escort's job, as he assigns it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Assignment {
+    /// Go to the job's gathering spot, at its height, and wait there for him.
+    Gather { cell: u32, at: Vec3 },
+    /// Stand at this lifestone: the squad parked or halted.
+    Stand { cell: u32, at: Vec3 },
+    /// Hold where it is, aloft if flying: he comes back to the squad from his death.
+    Hold,
+    /// Walk his route after him: a hunt's source, a dungeon, or flying refused.
+    Follow,
+    /// To `errand` by the planner's route, then out of reach above it till let down.
+    Hover { errand: JobPlace },
+    /// Down to `errand`, its own, and do it (pick up, hand in, its body): he stands at it clear.
+    Errand { errand: JobPlace },
+}
+
+impl Client {
+    /// The escort's assignment for each member of his squad this tick, by name: the job's stage
+    /// decides; at Work, every member goes to the one errand the job leads to (`errand_ahead`).
+    pub(crate) fn assignments(&self) -> Vec<(String, Assignment)> {
+        let Some(job) = self.autoplay.job.as_ref() else {
+            return Vec::new();
+        };
+        // Out of reach is flown, over an errand outdoors; a hunt is fought at, beside him.
+        let flown = self.movement_rules.limits().noclip;
+        let errand =
+            (self.errand_ahead()).filter(|e| flown && e.hunt.is_empty() && e.cell & 0xFFFF < 0x100);
+        let down = self.member_let_down();
+        let of = |name: &str| match &job.stage {
+            JobStage::Park { cell, at } | JobStage::Halt { cell, at, .. } => Assignment::Stand {
+                cell: *cell,
+                at: *at,
+            },
+            _ if self.autoplay.escort_returning => Assignment::Hold,
+            JobStage::Gather { cell, at } => Assignment::Gather {
+                cell: *cell,
+                at: *at,
+            },
+            JobStage::Fetch { .. } => Assignment::Follow,
+            JobStage::Work => match &errand {
+                Some(e) if down.as_deref() == Some(name) => {
+                    Assignment::Errand { errand: e.clone() }
+                }
+                Some(e) => Assignment::Hover { errand: e.clone() },
+                None => Assignment::Follow,
+            },
+        };
+        (self.squad().into_iter())
+            .map(|m| (m.name.clone(), of(&m.name)))
+            .collect()
+    }
+
+    /// Whether he sends member `name` to his errand, over it or down to it: with the job wherever
+    /// it is on its way, never a straggler behind him.
+    pub(crate) fn is_sent_to_errand(&self, name: &str) -> bool {
+        (self.assignments().iter()).any(|(n, a)| {
+            n == name && matches!(a, Assignment::Hover { .. } | Assignment::Errand { .. })
+        })
+    }
+
+    /// This member's assignment from the escort it follows, as he said it: `None` with no escort,
+    /// or none said for it yet.
+    pub(crate) fn assignment(&self) -> Option<Assignment> {
+        let me = &self.world.stats.name;
+        let leader = self.escort_leader()?;
+        (leader.squad.assigned.iter())
+            .find(|(n, _)| n == me)
+            .map(|(_, a)| a.clone())
+    }
+}
+
+#[cfg(test)]
+impl Assignment {
+    /// What a stage alone assigns, no errand at Work: for tests that say a leader's word by hand.
+    pub(crate) fn of_stage(stage: &JobStage) -> Assignment {
+        match stage {
+            JobStage::Park { cell, at } | JobStage::Halt { cell, at, .. } => Assignment::Stand {
+                cell: *cell,
+                at: *at,
+            },
+            JobStage::Gather { cell, at } => Assignment::Gather {
+                cell: *cell,
+                at: *at,
+            },
+            JobStage::Fetch { .. } | JobStage::Work => Assignment::Follow,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
