@@ -4,7 +4,7 @@ use crate::autoplay::growth::town_run::Errand;
 use crate::testkit::{a_counter, standing_at};
 
 /// A run on its way to a counter at `at`, set off at `now`.
-pub(super) fn run_to(at: Vec2, now: Instant) -> Run {
+pub(crate) fn run_to(at: Vec2, now: Instant) -> Run {
     Run {
         vendor: "Shopkeeper Renald the Elder".into(),
         at,
@@ -24,6 +24,13 @@ pub(super) fn run_to(at: Vec2, now: Instant) -> Run {
         for_quest: false,
         short_with: None,
         looked_from: None,
+    }
+}
+
+impl State {
+    /// A town run under way, as `run`: for tests outside growth.
+    pub(crate) fn set_run(&mut self, run: Run) {
+        self.run = Some(run);
     }
 }
 

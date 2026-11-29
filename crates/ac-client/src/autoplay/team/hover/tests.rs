@@ -182,6 +182,49 @@ fn a_member_told_to_hover_mid_flight_on_a_route_flies_on_up_and_never_stops_flyi
     assert!(at.distance(up) < 3.0, "hovers at {at}, not {up}");
 }
 
+#[test]
+fn a_member_with_its_own_town_run_under_way_still_hovers_where_its_escort_sends_it() {
+    // Live 2026-11-29: Squads D and E picked up their Tamian notes and set off to hand them in; under
+    // his Hover the town run may not act, and following stood aside for it: both waited 30 minutes.
+    let mut c = testkit::character_of_level(testkit::no_data(), 5);
+    testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 84.0, 94.0));
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.follow = true;
+    team.lead = false;
+    let me = c.my_position().expect("on its feet");
+    let errand = pickup(me + Vec3::new(30.0, 0.0, 0.0));
+    let mut him = testkit::mate(0x5000_0001, "Escort");
+    him.leader = true;
+    him.leads = true;
+    him.health = 1.0;
+    him.role = Role::Escort;
+    him.world = errand.at;
+    him.cell = HOLTBURG;
+    him.squad.job = Some(working());
+    him.squad.clearing = Some(errand.clone());
+    let hover = Assignment::Hover {
+        errand: errand.clone(),
+    };
+    him.squad.assigned = vec![(c.world.stats.name.clone(), hover)];
+    c.autoplay.team = testkit::view_of(vec![him]);
+    let mut now = Instant::now();
+    let far = glam::Vec2::new(me.x + 5000.0, me.y);
+    let run = crate::autoplay::growth::tests::run_to(far, now);
+    c.autoplay.growth.set_run(run);
+    let dt = Duration::from_millis(50);
+    for _ in 0..90 * 20 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+    }
+    let at = c.my_position().unwrap();
+    let up = errand.at + Vec3::Z * HOVER_ABOVE;
+    assert!(at.distance(up) < 3.0, "at {at}, not hovering at {up}");
+}
+
 /// A Warlock of the Blood (sees a player 18 m off, scans for one) `metres` east of `c`.
 fn warlock(c: &mut Client, guid: u32, metres: f32) -> u32 {
     testkit::standing_by(c, guid, "Warlock of the Blood", metres);
