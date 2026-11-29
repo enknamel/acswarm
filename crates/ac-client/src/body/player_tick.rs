@@ -365,7 +365,8 @@ impl Client {
                 tracing::debug!("server move-to timed out");
                 ran_out = self.move_to.take();
             }
-            pl.report(&mut self.session, &input, now, quiet);
+            let told = pl.told_server(&input);
+            pl.report(&mut self.session, &told, now, quiet);
             // What went out, for the world to know the server's echo of
             // it by when it comes back after the character has been put
             // somewhere else.

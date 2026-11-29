@@ -19,6 +19,19 @@ pub(super) fn climb_speed(climb: f32, speed: f32) -> f32 {
 }
 
 impl Player {
+    /// What the server hears of `input`: flying or coming down from it, no step. Told of a run, ACE
+    /// moves the body by its own physics (Player_Tick.cs:309), dropping it by gravity to the ground.
+    pub(crate) fn told_server(&self, input: &Input) -> Input {
+        match self.noclip || self.landing {
+            true => Input {
+                forward: 0.0,
+                strafe: 0.0,
+                ..*input
+            },
+            false => *input,
+        }
+    }
+
     /// Flying let go of: straight down at the run's climb rate, as a flown leg lands, then on its
     /// feet once a floor is within the step's drop (and `LAND_LET_GO`); with none known, let go.
     pub(super) fn land(&mut self, assets: &Assets, dt: f32) -> bool {
@@ -90,6 +103,51 @@ mod tests {
             "at {was}, the ground at {ground}"
         );
         assert!(!c.is_aloft(), "still in the air");
+    }
+
+    /// The forward commands of the MoveToStates queued so far (0 for none), in order.
+    fn forwards_told(c: &crate::Client) -> Vec<u32> {
+        let word = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        let move_to = ac_net::messages::action::MOVE_TO_STATE;
+        (c.session.queued().iter())
+            .filter(|(_, b)| b.len() >= 16 && word(b, 0) == 0xF7B1 && word(b, 8) == move_to)
+            .map(|(_, b)| word(b, 12) & 0x4)
+            .collect()
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn a_body_flown_forward_tells_the_server_of_no_step() {
+        // Live 2026-11-29: six of the squad died of impact flying a leg; on local ACE a probe flown
+        // 100 m level, 89 m up, took "20 points of massive impact damage" mid-air and died.
+        let mut c =
+            crate::testkit::standing_in_the_field(20, 0xA9B4_0019, Vec3::new(84.0, 84.0, 0.0));
+        c.movement_rules = MovementRules::Unrestricted;
+        let now = std::time::Instant::now();
+        let dt = 0.05;
+        let run = Input {
+            forward: 1.0,
+            run: true,
+            ..Input::default()
+        };
+        c.tick_player(run, dt, now);
+        assert!(
+            forwards_told(&c).iter().any(|f| *f != 0),
+            "walked and never said so"
+        );
+        assert!(c.set_noclip(true));
+        let flown = forwards_told(&c).len();
+        for i in 1..=40 {
+            let at = now + std::time::Duration::from_secs_f32(dt * i as f32);
+            c.tick_player(run, dt, at);
+        }
+        assert!(c.player.as_ref().unwrap().noclip, "not flying");
+        let told = forwards_told(&c);
+        assert!(told.len() > flown, "flew off and never said it stopped");
+        assert!(
+            told[flown..].iter().all(|f| *f == 0),
+            "told the server it ran: {told:?}"
+        );
     }
 
     #[test]
