@@ -96,10 +96,14 @@ impl Client {
     /// Returns false when there is no character yet, or when the
     /// movement rules refuse to fly here ([`Client::movement_rules`]).
     pub fn set_noclip(&mut self, on: bool) -> bool {
-        match self.player.as_mut() {
-            Some(pl) => pl.set_noclip(on),
-            None => false,
-        }
+        let Some(pl) = self.player.as_mut() else {
+            return false;
+        };
+        // The flight is now the asker's, flown straight: a route's leg it took over never lands it
+        // (a_member_told_to_hover_mid_flight_on_a_route_flies_on_up_and_never_stops_flying).
+        let set = pl.set_noclip(on);
+        self.steering.flying &= !set;
+        set
     }
 
     /// What the movement rules allow against the server we are

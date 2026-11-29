@@ -132,6 +132,56 @@ fn a_member_hovers_out_of_reach_above_the_errand_being_cleared_and_flies_down_on
     assert!(!c.squad_word().hovering);
 }
 
+#[test]
+fn a_member_told_to_hover_mid_flight_on_a_route_flies_on_up_and_never_stops_flying() {
+    // Live 2026-11-29: off the journey's flown-high leg the hover's walk was steered as a route, its
+    // first leg on foot, so the route turned flying off 117 m up and the body went down to die.
+    let mut c = testkit::character_of_level(testkit::no_data(), 5);
+    testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 84.0, 134.0));
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.follow = true;
+    team.lead = false;
+    // Flying the journey's leg: the route turned flying on.
+    let rules = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(rules);
+    assert!(c.set_noclip(true));
+    c.steering.flying = true;
+    let me = c.my_position().expect("in the world");
+    let errand = pickup(Vec3::new(me.x + 30.0, me.y, 94.0));
+    let mut him = testkit::mate(0x5000_0001, "Escort");
+    him.leader = true;
+    him.leads = true;
+    him.health = 1.0;
+    him.role = Role::Escort;
+    him.world = errand.at;
+    him.cell = HOLTBURG;
+    him.squad.job = Some(working());
+    him.squad.clearing = Some(errand.clone());
+    let hover = Assignment::Hover {
+        errand: errand.clone(),
+    };
+    him.squad.assigned = vec![(c.world.stats.name.clone(), hover)];
+    c.autoplay.team = testkit::view_of(vec![him]);
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    for i in 0..60 * 20 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        assert!(
+            c.noclip(),
+            "flying turned off at frame {i}, {:?}",
+            c.my_position()
+        );
+    }
+    let at = c.my_position().unwrap();
+    let up = errand.at + Vec3::Z * HOVER_ABOVE;
+    assert!(at.distance(up) < 3.0, "hovers at {at}, not {up}");
+}
+
 /// A Warlock of the Blood (sees a player 18 m off, scans for one) `metres` east of `c`.
 fn warlock(c: &mut Client, guid: u32, metres: f32) -> u32 {
     testkit::standing_by(c, guid, "Warlock of the Blood", metres);
