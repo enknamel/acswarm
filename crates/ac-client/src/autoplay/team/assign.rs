@@ -46,7 +46,7 @@ impl Client {
             _ if self.autoplay.escort_returning => Assignment::Hold,
             JobStage::Gather { cell, at } => Assignment::Gather {
                 cell: *cell,
-                at: *at,
+                at: self.gathering_aloft(*cell, *at),
             },
             JobStage::Fetch { .. } => Assignment::Follow,
             JobStage::Work => match &errand {

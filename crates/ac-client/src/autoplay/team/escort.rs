@@ -674,11 +674,20 @@ impl Client {
             }
             // One hovering above the errand he clears is with the job: it waits there, not here.
             // Beside him, it sets off with his protections up (rule 4), cast before the road.
-            JobStage::Gather { .. } => squad
-                .iter()
-                .all(|m| (near(m) && self.protections_short(m).is_empty()) || m.squad.hovering)
-                .then(|| with(JobStage::Work))
-                .flatten(),
+            // Gathered out of reach above him (`gathering_aloft`), it is with him there.
+            JobStage::Gather { cell, at } => {
+                let up = self.gathering_aloft(*cell, *at);
+                let above = |m: &Mate| {
+                    up != *at
+                        && m.health > 0.0
+                        && m.world.distance(up) <= crate::plan::ESCORT_BEHIND
+                };
+                let beside = |m: &Mate| near(m) && self.protections_short(m).is_empty();
+                (squad.iter())
+                    .all(|m| beside(m) || above(m) || m.squad.hovering)
+                    .then(|| with(JobStage::Work))
+                    .flatten()
+            }
             _ => {
                 // A dead one comes back to the job by itself, flying (`Client::is_corpse_run_held`):
                 // he is not walked back to its lifestone for it.

@@ -170,3 +170,43 @@ fn a_member_hovers_over_the_errand_it_is_assigned_not_its_own() {
     }
     assert_eq!(c.autoplay.hover, Some(here), "{}", c.autoplay.status);
 }
+
+#[test]
+fn a_gathering_among_creatures_is_held_out_of_their_reach_above_it() {
+    // Live: the squad logged in hovering over the Tamian tower; the gathering came out as his own
+    // spot on it, Warlocks of the Blood about, and Squad F waited there under fire. The user
+    // (2026-11-28): gather in the air above it.
+    const TOWER: u32 = 0xA953_0014;
+    let spot = Vec3::new(32518.703, 16029.954, 152.157);
+    let mut c = escort_at(JobStage::Gather {
+        cell: TOWER,
+        at: spot,
+    });
+    testkit::stand(&mut c, TOWER, spot - ac_world::landblock_origin(TOWER));
+    let up = spot + Vec3::Z * crate::autoplay::HOVER_ABOVE;
+    for m in c.autoplay.team.mates.iter_mut() {
+        m.world = up + Vec3::new(13.0, 13.0, -4.0);
+        m.cell = 0xA953_001D;
+    }
+    // Clear about: there, on the tower, beside him.
+    let at_spot = Assignment::Gather {
+        cell: TOWER,
+        at: spot,
+    };
+    assert_eq!(of(&c, "Squad B"), at_spot, "nothing about");
+    // A Warlock of the Blood 12 m off, shooting him (sees a player 18 m off, scans for one).
+    testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 12.0);
+    let w = c.world.objects.get_mut(&0x8000_0002).unwrap();
+    w.weenie_class_id = 20633;
+    w.turned_to = c.world.player_guid;
+    let above = Assignment::Gather {
+        cell: TOWER,
+        at: up,
+    };
+    assert_eq!(of(&c, "Squad B"), above, "gathered among the Bloods");
+    assert_eq!(of(&c, "Squad A"), above, "one gathering spot for all");
+    // Up there, the squad is gathered with him: the job goes to work.
+    c.autoplay_escort_job(Instant::now());
+    let stage = &c.autoplay.job.as_ref().unwrap().stage;
+    assert_eq!(*stage, JobStage::Work, "still gathering");
+}

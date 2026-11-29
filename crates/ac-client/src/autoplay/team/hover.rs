@@ -88,6 +88,18 @@ impl Client {
         self.escort_job().is_some() || self.escorted_job().is_some_and(together)
     }
 
+    /// Where the squad gathers for his gathering at `at` (cell `cell`): [`HOVER_ABOVE`] over it
+    /// outdoors with a creature about that would aggro one there (`is_aggro_on_descent`), flying
+    /// allowed (the user's choice, 2026-11-28); else `at`. He stands at `at` itself.
+    pub(crate) fn gathering_aloft(&self, cell: u32, at: Vec3) -> Vec3 {
+        let flown = self.movement_rules.limits().noclip && cell & 0xFFFF < 0x100;
+        let foe = || (self.world.objects.values()).any(|o| is_aggro_on_descent(o, at));
+        match flown && foe() {
+            true => at + Vec3::Z * HOVER_ABOVE,
+            false => at,
+        }
+    }
+
     /// Whether he is off the errand he clears: more than [`CLEAR_RADIUS`] from it, or flying back to
     /// it; he flies there before he fights on (a fall off its roof walked him round the hill).
     pub(crate) fn is_off_errand_cleared(&self) -> bool {
