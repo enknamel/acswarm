@@ -296,7 +296,7 @@ found no way to him. He says his job (`EscortJob`: quest, squad by name, stage).
 |---|---|---|
 | Park | goes to the town lifestone nearest; once they are there and all sworn (an oath is sent from beside the patron), hunts alone | stands at it |
 | Gather | goes to where they are parked | follows him |
-| Work | leads to each member's errand: a hunt while any still hunts, else a fetch while any still fetches, else the first member's hand-in by name; stands by there | follows; let go to its own errand once he stands at it (`is_released`); calls on a giver only then |
+| Work | leads to each member's errand: a hunt while any still hunts, else a fetch while any still fetches, else the first member's hand-in by name; stands by there | does what he assigns it (`team/assign.rs`): hovers over his errand, or is sent down to it, its own (`Assignment::Errand`, `is_released`); calls on a giver only then |
 | Fetch | goes back to the member that died (it rises at its lifestone) or is stuck: lost or waited for, it gained no metre on him in 5 s (`is_stuck`) | follows |
 | Halt | goes to the town lifestone nearest and stands; status and a warning name the member and why | stands at it |
 

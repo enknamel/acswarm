@@ -58,6 +58,14 @@ loop between any number of states fails it.
 Built 2026-11-23/24: steps 1-5.
 - Steps 1-3: paths logged; docs/squad-design.md section 12's tables gate the rows and the group's
   decisions; a journey under a duty is the intent's.
+- Step 2, completed 2026-11-29 (the user: "a central controller that tells the agents what their
+  goals are"): the squad's goals are assigned by the escort's job. Each tick it gives every member
+  an `Assignment` (`team/assign.rs`: Gather, Stand, Hold, Follow, Hover over the job's one errand,
+  Errand down to its own), said on his board word (`SquadWord::assigned`). A member does its
+  assignment and nothing else for the job, reporting only what it needs (errand, body, buffs),
+  which the job reads to decide; with none heard on a job it holds where it is. No member picks
+  a destination from its own errand (Squad A did, on a tick he cleared nothing, and its gem
+  carried it into the Facility Hub's void).
 - Step 4, interruptions: escort and squad as section 12.4 (a death goes back and the squad holds;
   no town run on a job, one between jobs); a quest's town run only when it cannot go on (as
   before, `grow_town_run`); a hunt, anything.
