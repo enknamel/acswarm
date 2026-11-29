@@ -408,6 +408,8 @@ step taken when none does. That step is always the stage's own, never another in
 **NEW: the group decides these once for everyone.** Today each member works them out for itself
 from the board.
 1. Where to gather: where the squad stands, at the parked stone only with all of them at it (cc057eca).
+   With creatures about that spot outdoors, the squad gathers 80 m above it, out of their reach, and
+   he stands at the spot (the user's choice, 2026-11-28; `gathering_aloft`).
 2. Who founds the squad's fellowship: the member whose name sorts first (ce7e13c1).
 3. Whether the errand is dangerous. It then holds from Gather on, not only once Work reaches it.
    This is the cell that would have kept B, F and C up high on 2026-11-23.
