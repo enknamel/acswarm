@@ -291,6 +291,11 @@ pub(crate) fn errand_of<'m>(errands: &[(&str, &'m JobPlace)], here: u32) -> Opti
         .map(|(_, e)| *e)
 }
 
+/// Whether member `m` has a body out to go back for: its errand is its corpse.
+fn has_body_out(m: &Mate) -> bool {
+    m.squad.errand.as_ref().is_some_and(|e| e.corpse)
+}
+
 /// The town lifestone nearest `from`: the lifestone nearest the town nearest it.
 pub(crate) fn town_lifestone(from: glam::Vec2) -> Option<ac_world::Place> {
     let town = ac_world::towns::PLACES.iter().min_by(|a, b| {
@@ -578,6 +583,23 @@ impl Client {
         parked: Option<ac_world::Place>,
     ) -> Option<EscortJob> {
         let names: Vec<String> = squad.iter().map(|m| m.name.clone()).collect();
+        // A member's body out is a job of its own, no quest's, before any other or the stone (the
+        // user's choice, 2026-11-28): gathered, then led to as its errand.
+        if squad.iter().any(has_body_out) {
+            let mine = ac_world::Place {
+                at: self.my_position()?,
+                cell: self.player.as_ref()?.cell,
+            };
+            let at = gather_spot(mine, squad, parked);
+            return Some(EscortJob {
+                quest: String::new(),
+                squad: names,
+                stage: JobStage::Gather {
+                    cell: at.cell,
+                    at: at.at,
+                },
+            });
+        }
         let waits: Vec<&[(String, u64)]> = squad.iter().map(|m| m.squad.waits.as_slice()).collect();
         let ready = !squad.is_empty() && squad.iter().all(|m| m.squad.sworn);
         let ready = ready && self.has_room_for_job();
@@ -665,7 +687,9 @@ impl Client {
                 }
                 // One that cannot go on with it: the whole group returns and waits for a human
                 // (squad-design.md section 10), never another job in its place.
-                let stuck = squad.iter().find_map(|m| {
+                // A job for bodies alone ends with none out; no quest of its to be stuck on.
+                let bodies = job.quest.is_empty();
+                let stuck = squad.iter().filter(|_| !bodies).find_map(|m| {
                     let why = m.squad.stuck.as_ref()?;
                     let done = is_waiting(&job.quest, &m.squad.waits, unix);
                     (!done).then(|| format!("{} cannot go on with {}: {why}", m.name, job.quest))
@@ -680,8 +704,11 @@ impl Client {
                 }
                 // A pickup stamp (the Log Book's) starts the timer before the hand-in: done also
                 // asks that no member has an errand left.
-                let done = squad.iter().all(|m| {
-                    is_waiting(&job.quest, &m.squad.waits, unix) && m.squad.errand.is_none()
+                let done = squad.iter().all(|m| match bodies {
+                    true => !has_body_out(m),
+                    false => {
+                        is_waiting(&job.quest, &m.squad.waits, unix) && m.squad.errand.is_none()
+                    }
                 });
                 if !done {
                     return None;

@@ -285,6 +285,48 @@ fn a_job_every_member_handed_in_parks_the_squad_when_nothing_else_is_due() {
 }
 
 #[test]
+fn a_body_out_between_jobs_is_a_job_of_its_own_before_parking_or_a_new_quest() {
+    // The user (2026-11-28): between quests a body out is fetched first, made safe, before the
+    // squad parks or sets off on a quest; else it waited for a job's Work and could rot.
+    let (first, _) = two_timed();
+    let now = Instant::now();
+    let mut c = escort_of(&["Squad A", "Squad B"]);
+    let body = JobPlace {
+        cell: 0xA9B4_0020,
+        at: Vec3::new(32600.0, 34600.0, 80.0),
+        corpse: true,
+        ..Default::default()
+    };
+    c.autoplay.team.mates[1].squad.errand = Some(body.clone());
+    // Parked, and with a quest due: the body first either way.
+    c.autoplay_escort_job(now);
+    let job = c.autoplay.job.clone().unwrap();
+    assert!(job.quest.is_empty(), "a quest's job: {job:?}");
+    assert!(matches!(job.stage, JobStage::Gather { .. }), "{job:?}");
+    c.autoplay.config.team.jobs = vec![first.clone()];
+    c.autoplay_escort_job(now);
+    assert_eq!(
+        c.autoplay.job.as_ref().unwrap().stage,
+        JobStage::Work,
+        "gathered"
+    );
+    assert!(c.autoplay.job.as_ref().unwrap().quest.is_empty());
+    c.autoplay_escort_job(now);
+    assert!(
+        c.autoplay.job.as_ref().unwrap().quest.is_empty(),
+        "the body still out"
+    );
+    // Its body back: on to the quest due.
+    c.autoplay.team.mates[1].squad.errand = None;
+    c.autoplay_escort_job(now);
+    assert_eq!(
+        c.autoplay.job.as_ref().unwrap().quest,
+        first,
+        "the body back"
+    );
+}
+
+#[test]
 fn every_default_job_is_a_quest_with_a_timer() {
     // Section 10: one with no timer never shows a member as done.
     for q in JOBS {
