@@ -360,25 +360,23 @@ Warlocks and Champions of the Blood killed two members while Blargerton only dod
 The user's rule: the squad flies out of the monsters' range but close by, Blargerton clears the
 spot, then the squad flies in and loots.
 
-- He clears a job's pickup or hand-in outdoors of every creature he would fight that would notice
-  a member standing on it: within the creature's own VisualAwarenessRange of it, in 3D (18 m by
-  default, a Champion of the Blood's 24 m; `ac_world::awareness`, Monster_Awareness.cs:288, 377),
-  whether or not it has attacked anyone. One that would not notice the squad is left standing
-  (the user's rule, 2026-11-22). He barely fights there (the user's choice, 2026-11-28, after 31
-  respawning Bloods and nobody let down): only what is on him (walked at or turned to him,
-  `hover::is_on`) or a member is his, and one on him holds no member up; one idle there still
-  does. While an idle one stands there he says the errand
-  he clears (`SquadWord::clearing`). There, as on every errand's landblock, rule 1 holds: his saved
-  hunting area and his own pursuit do not narrow his fight.
+- He clears a job's pickup or hand-in outdoors of what fights him or a member there: a monster
+  walked at or turned to him or a member (`hover::is_on`); one idle about it does not count, however
+  near (the user's choice, 2026-11-29, after Bloods respawning 19-24 m off the Tamian note held
+  everyone up for 7 minutes; earlier, 2026-11-22 and 11-28, one idle within its VisualAwarenessRange
+  held them up and one on him did not). While one fights us he says the errand he clears
+  (`SquadWord::clearing`). There, as on every errand's landblock, rule 1 holds: his saved hunting
+  area and his own pursuit do not narrow his fight.
 - A member within 100 m of it (flat, `HOVER_NEAR`) flies straight up, then hovers 80 m above it
   (`HOVER_ABOVE`). ACE notices a player within a creature's awareness, 18 m by default and 75 m at
   most, measured in 3D (Monster_Awareness.cs:288, 377, 382). Hovering, it is not behind him
   (`SquadWord::hovering`).
-- Once none stands there, each flies down to it, never dropped from the height, and is let go to its
-  errand. Should one come back, they go up again.
-- He flies to the errand he clears and fights from it. More than 40 m (3D, `CLEAR_RADIUS`) off it,
-  knocked or fallen off its roof, he flies straight back before fighting on, and lands on it (the
-  user's rule, 2026-11-22).
+- Once nothing fights us, one at a time each flies down to it, never dropped from the height, and is
+  let go to its errand. Should one start on us, the rest wait above again.
+- He stands on the errand and fights from it: no step past 5 m of it (3D, `ON_ERRAND`) for a shot,
+  and a creature he cannot hit from there is left alone (the user's choice, 2026-11-29); what he
+  fights stands within 40 m of it (`CLEAR_RADIUS`). Off it, knocked or fallen off its roof, he flies
+  straight back and lands on it (the user's rule, 2026-11-22).
 - Not built yet: flying the job's road itself, out of reach.
 
 ## 12. Stage tables under the intent tree (approved 2026-11-23)
