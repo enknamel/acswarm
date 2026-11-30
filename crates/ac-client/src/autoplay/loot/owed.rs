@@ -370,7 +370,11 @@ impl Client {
         // The body walked to stays owed as the walk carries it past the reach, or each step
         // turned him (a_body_walked_to_stays_chosen_as_it_crosses_the_loot_reach).
         let walked = self.autoplay.walking_to.is_some_and(|w| w.guid == o.guid);
-        (owed || walked || self.is_by_sought_kill(o)) && self.can_open_corpse(o, me, now, room)
+        // An escort clearing his errand loots only bodies within `ON_ERRAND` of it (squad design 12.2).
+        let off_errand = o.world_pos().is_some_and(|at| self.is_past_errand(at));
+        (owed || walked || self.is_by_sought_kill(o))
+            && !off_errand
+            && self.can_open_corpse(o, me, now, room)
     }
 
     /// Whether the body `o` is opened between casts while the character is hit or fighting, the

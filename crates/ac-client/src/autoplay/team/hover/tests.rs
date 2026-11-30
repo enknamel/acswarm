@@ -893,3 +893,31 @@ fn a_fights_walk_in_the_slot_is_steered_while_the_held_journey_is_aloft() {
         c.autoplay.status
     );
 }
+
+#[test]
+fn an_escort_clearing_his_errand_loots_only_bodies_within_five_metres_of_it() {
+    // The design's Work row (docs/squad-design.md 12.2): loot, bodies within 5 m. A Warlock body
+    // 24 m off walked him through the Tamian tower's roof gap (2026-11-30).
+    let (mut c, errand) = escort_with_pickup(0.0);
+    let now = Instant::now();
+    let room = c.room_for_loot();
+    let me = c.my_position().expect("on its feet");
+    let lay = |c: &mut Client, guid: u32, off: Vec3| {
+        let at = errand.at + off;
+        let mut body = testkit::corpse(guid, "Corpse of Warlock of the Blood");
+        body.position = testkit::placed(HOLTBURG, at);
+        c.world.objects.insert(guid, body);
+        c.autoplay.kill_spots.push((at, now));
+        c.world.objects[&guid].clone()
+    };
+    let near = lay(&mut c, 0x8000_0101, Vec3::new(3.0, 0.0, 0.0));
+    let far = lay(&mut c, 0x8000_0102, Vec3::new(0.0, 24.0, 0.0));
+    assert!(
+        c.corpse_for_us(&near, me, now, room),
+        "the body on the errand"
+    );
+    assert!(
+        !c.corpse_for_us(&far, me, now, room),
+        "a body 24 m off the errand"
+    );
+}
