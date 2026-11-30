@@ -199,10 +199,13 @@ impl Course {
         self.waypoints[from..].iter().map(|w| w.place.at).collect()
     }
 
-    /// Whether the route still to walk from `me` has not fallen by [`PROGRESS`] for [`NO_PROGRESS`].
+    /// Whether the route still to walk from `me` has not fallen by [`PROGRESS`] for [`NO_PROGRESS`]:
+    /// never on an end that is its goal, where a flight held in a portal's mouth would be let go.
     fn is_stalled(&mut self, me: Vec3, now: Instant) -> bool {
         let left = self.remaining(me);
-        if left < self.best - PROGRESS {
+        let at_goal = (self.waypoints.last())
+            .is_some_and(|w| is_in_reach(w.place.at, self.goal.at, self.within));
+        if left < self.best - PROGRESS || (left <= PROGRESS && at_goal) {
             self.best = left;
             self.since = now;
         }
