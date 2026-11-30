@@ -107,40 +107,11 @@ impl Client {
     }
 
     /// The errand he stands on for his squad (`errand_held_to`) when he is off it: more than
-    /// [`ON_ERRAND`] from it, or flying; he flies onto it first (a fall off its roof walked him round).
+    /// [`ON_ERRAND`] from it, or flying; he goes back onto it by the planner's route first.
     pub(crate) fn errand_off(&self) -> Option<JobPlace> {
         let e = (self.job_errand()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
         let me = self.my_position()?;
         (me.distance(e.at) > ON_ERRAND || self.noclip()).then_some(e)
-    }
-
-    /// Fly straight to the errand he clears, `e`; on it, the flying ends and the fight row has him.
-    /// True while flying there; false on it, or with flying refused (then it is walked).
-    pub(crate) fn fly_to_errand(&mut self, e: &JobPlace, now: Instant) -> bool {
-        let Some(me) = self.my_position() else {
-            return false;
-        };
-        // Let go over the spot itself: 3 m off can be over a lower ledge (the Tamian tower test).
-        if reached(me, e.at, ac_nav::steering::ARRIVE) {
-            self.set_noclip(false);
-            return false;
-        }
-        if !self.set_noclip(true) {
-            return false;
-        }
-        // High over the way, out of every creature's awareness, then straight down onto it.
-        let up = e.at + Vec3::Z * HOVER_ABOVE;
-        let flat = me.truncate().distance(e.at.truncate());
-        let to = if flat <= crate::plan::ESCORT_BEHIND {
-            e.at
-        } else if me.z < up.z - 1.0 {
-            Vec3::new(me.x, me.y, up.z)
-        } else {
-            up
-        };
-        self.fly_leg(to, now);
-        self.autoplay.say(Doing::Traveling, "flying to the errand");
-        true
     }
 
     /// Its assignment's errand from its escort `leader` done: to it and up out of reach above it
@@ -276,8 +247,8 @@ impl Client {
         true
     }
 
-    /// To `spot` exactly, at whatever height its stage put it: the planner's route, then from above
-    /// or below it flown straight on (a walk ends level with it, `reached` asks the height too).
+    /// To `spot` exactly, at whatever height its stage put it: the planner's route, and only to a
+    /// spot in the air, from above or below it, flown straight on (`reached` asks the height too).
     /// False there, or with no way.
     pub(crate) fn go_to_spot(&mut self, spot: ac_world::Place, now: Instant) -> bool {
         let Some(me) = self.my_position() else {
@@ -286,7 +257,10 @@ impl Client {
         if reached(me, spot.at, crate::travel::ARRIVE) {
             return false;
         }
-        if me.truncate().distance(spot.at.truncate()) > crate::travel::ARRIVE {
+        // A floor under it is the planner's: straight up from beneath met the floor above it
+        // (an_escort_inside_the_tower_under_the_note_gets_back_onto_it).
+        let far = me.truncate().distance(spot.at.truncate()) > crate::travel::ARRIVE;
+        if far || self.is_floor_at(spot.at) {
             return self.journey_to(spot, crate::travel::ARRIVE);
         }
         if !self.set_noclip(true) {
@@ -294,6 +268,34 @@ impl Client {
         }
         self.fly_leg(spot.at, now);
         true
+    }
+
+    /// Still flying at a spot on a floor his route reached (within [`crate::travel::ARRIVE`]): over a
+    /// floor at his feet the flight ends there; else the last metres onto the spot itself are flown
+    /// first, 3 m off being past its edge (an_escort_flown_down_onto_the_tamian_notes_tower_stays_on_its_top).
+    pub(crate) fn settle_on_spot(&mut self, at: Vec3, now: Instant) {
+        let Some(me) = self.my_position() else {
+            return;
+        };
+        if !self.noclip() || !self.is_floor_at(at) {
+            return;
+        }
+        if self.is_floor_at(me) {
+            self.set_noclip(false);
+        } else {
+            self.fly_leg(at, now);
+        }
+    }
+
+    /// Whether a floor lies at `at`, within a floor's height of it: a spot stood on, not flown to.
+    fn is_floor_at(&mut self, at: Vec3) -> bool {
+        let assets = self.assets.clone();
+        let Some(pl) = self.player.as_mut() else {
+            return false;
+        };
+        let near = crate::body::movement::SAME_FLOOR;
+        let floor = pl.ground_height(&assets, at.x, at.y, at.z + near);
+        floor.is_some_and(|z| (z - at.z).abs() <= near)
     }
 
     /// Fly straight at `to`, a leg of at most [`FLY_LEG`] at a time: a goal past the region was

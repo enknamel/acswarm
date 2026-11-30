@@ -240,14 +240,28 @@ fn warlock(c: &mut Client, guid: u32, metres: f32) -> u32 {
 /// Blargerton at work on [`working`] in the Holtburg field, Squad A hovering above its pickup at
 /// `off` metres east of him; a level-120 escort that may fly.
 fn escort_with_pickup(off: f32) -> (Client, JobPlace) {
-    let mut c = testkit::character_of_level(testkit::no_data(), 120);
+    escort_with_pickup_in(testkit::no_data(), off)
+}
+
+/// [`escort_with_pickup`] over `data`; over game data, him and the pickup on its ground.
+fn escort_with_pickup_in(data: std::rc::Rc<ac_scene::Assets>, off: f32) -> (Client, JobPlace) {
+    let mut c = testkit::character_of_level(data, 120);
     testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 84.0, 94.0));
+    let mut me = c.my_position().expect("on its feet");
+    let mut at = me + Vec3::new(off, 0.0, 0.0);
+    if c.assets.block_collision(HOLTBURG & 0xFFFF_0000).is_ok() {
+        let cell;
+        (me, cell) = crate::walk_trial::on_floor(&mut c, me);
+        testkit::stand(&mut c, cell, me - ac_world::landblock_origin(cell));
+        (at, _) = crate::walk_trial::on_floor(&mut c, at);
+    }
     c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(limits);
     c.autoplay.config.enabled = true;
     c.autoplay.config.team.enabled = true;
     c.autoplay.config.team.role = Role::Escort;
-    let me = c.my_position().expect("on its feet");
-    let errand = pickup(me + Vec3::new(off, 0.0, 0.0));
+    let errand = pickup(at);
     let mut a = testkit::mate(0x5000_0002, "Squad A");
     a.following = true;
     a.health = 1.0;
@@ -286,9 +300,11 @@ fn a_members_body_is_let_down_to_only_once_nothing_fights_us_about_it() {
 }
 
 #[test]
+#[ignore = "needs AC_DATA_DIR"]
 fn an_escort_off_the_errand_he_clears_flies_back_to_it_and_lands() {
     // Off the note's roof he fought from below and walked the hill round; the user: fly back.
-    let (mut c, errand) = escort_with_pickup(60.0);
+    // On real ground: his flight ends over a floor (`settle_on_spot`).
+    let (mut c, errand) = escort_with_pickup_in(testkit::game_data(), 60.0);
     let warlock = warlock(&mut c, 0x8000_0002, 0.0);
     let beside = errand.at + Vec3::new(0.0, 15.0, 0.0) - ac_world::landblock_origin(HOLTBURG);
     c.world.objects.get_mut(&warlock).unwrap().position =
@@ -305,6 +321,7 @@ fn an_escort_off_the_errand_he_clears_flies_back_to_it_and_lands() {
         now += dt;
         c.tick_autoplay(now);
         c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(Duration::from_secs(5));
         flew |= c.noclip();
         let me = c.my_position().unwrap();
         if !c.noclip() && reached(me, errand.at, crate::travel::ARRIVE) {
@@ -732,6 +749,76 @@ fn an_escort_flown_down_onto_the_tamian_notes_tower_stays_on_its_top() {
         reached(p, errand.at, crate::travel::ARRIVE),
         "at {p}, off {}",
         errand.at
+    );
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_inside_the_tower_under_the_note_gets_back_onto_it() {
+    // Live: walked off the top through its gap after a corpse, he stood inside under the note and
+    // flew straight up into the floor above it, dropped back and flew up again for 95 minutes.
+    const TOWER: u32 = 0xA953_001D;
+    let note = Vec3::new(32531.7, 16043.11, 148.62);
+    let mut c = testkit::character_of_level(testkit::game_data(), 120);
+    let high = note + Vec3::new(0.0, -40.0, 60.0);
+    testkit::stand(&mut c, TOWER, high - ac_world::landblock_origin(TOWER));
+    let (note, cell) = crate::walk_trial::on_floor(&mut c, note);
+    let inside = Vec3::new(32531.69, 16043.11, 119.5);
+    testkit::stand(&mut c, TOWER, inside - ac_world::landblock_origin(TOWER));
+    let (inside, under) = crate::walk_trial::on_floor(&mut c, inside);
+    testkit::stand(&mut c, under, inside - ac_world::landblock_origin(under));
+    assert!(
+        note.z - inside.z > 20.0,
+        "not under the note: {inside} in {under:08X}"
+    );
+    c.world.player_guid = Some(0x5000_0001);
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    let errand = JobPlace {
+        cell,
+        ..pickup(note)
+    };
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = errand.at + Vec3::Z * HOVER_ABOVE;
+    a.cell = cell;
+    a.squad.hovering = true;
+    a.squad.errand = Some(errand.clone());
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(working());
+    let w = warlock(&mut c, 0x8000_0002, 0.0);
+    let rise = Vec3::new(32548.3, 16037.6, 152.5) - ac_world::landblock_origin(TOWER);
+    c.world.objects.get_mut(&w).unwrap().position =
+        Some(ac_world::object::Position::new_flat(TOWER, rise));
+    c.world.objects.get_mut(&w).unwrap().turned_to = c.world.player_guid;
+    c.autoplay.config.fight.radius = 5.0;
+    let mut on_top = false;
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    for _ in 0..60 * 20 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(Duration::from_secs(5));
+        let p = c.my_position().unwrap();
+        on_top |= !c.noclip() && reached(p, errand.at, crate::travel::ARRIVE);
+        if on_top {
+            break;
+        }
+    }
+    let p = c.my_position().unwrap();
+    assert!(
+        on_top,
+        "never got back onto it: at {p}, {}",
+        c.autoplay.status
     );
 }
 

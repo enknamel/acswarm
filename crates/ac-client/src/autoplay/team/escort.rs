@@ -890,15 +890,9 @@ impl Client {
             }
             JobStage::Work => {
                 // The errand is gone to by the planner's route, its walks flown high
-                // (`is_walk_flown_high`); off the one he stands on, near it, he flies back onto it.
-                let me = self.my_position().unwrap_or_default();
-                if let Some(e) = self.errand_off() {
-                    let near = me.truncate().distance(e.at.truncate()) <= super::hover::HOVER_NEAR;
-                    if near && self.fly_to_errand(&e, now) {
-                        return true;
-                    }
-                }
-                let errand = self.job_errand().filter(|_| !self.is_at_errand());
+                // (`is_walk_flown_high`), and back onto it the same way when off the one he stands on.
+                let errand = (self.errand_off())
+                    .or_else(|| self.job_errand().filter(|_| !self.is_at_errand()));
                 let Some(e) = errand else {
                     self.autoplay.say(
                         Doing::Idle,
@@ -912,6 +906,9 @@ impl Client {
         let here = self
             .my_position()
             .is_some_and(|me| reached(me, goal.at, crate::travel::ARRIVE));
+        if here {
+            self.settle_on_spot(goal.at, now);
+        }
         if !here && !self.go_to_spot(goal, now) {
             self.autoplay.note(format!("no way: {said}"), now);
             // One that cannot be gone back for is a human's to see to.
