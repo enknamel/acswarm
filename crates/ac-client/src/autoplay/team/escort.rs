@@ -788,8 +788,9 @@ impl Client {
         match &job.stage {
             JobStage::Halt { .. } => true,
             // He stays at the stone until the squad stands there sworn (rule 9: an oath is sent
-            // from beside the patron), then hunts alone.
-            JobStage::Park { at, .. } => !self.is_squad_parked(*at),
+            // from beside the patron), then hunts alone; parked for a supply at its urgent level,
+            // his town run goes first, wherever he is (`has_supplies_for_job`).
+            JobStage::Park { at, .. } => !self.is_squad_parked(*at) && self.has_supplies_for_job(),
             JobStage::Gather { .. } | JobStage::Fetch { .. } => true,
             // Off the errand he stands on, he flies back onto it before fighting on (section 11).
             JobStage::Work if self.errand_off().is_some() => true,

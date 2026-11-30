@@ -1149,3 +1149,59 @@ fn an_escort_with_loot_to_sell_and_his_pack_low_takes_up_no_job_till_a_town_run(
         "{job:?}"
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_parked_for_a_supply_at_its_urgent_level_runs_to_town_before_going_to_the_stone() {
+    // Live (2026-11-30): out of tapers at the Master Mage, Blargerton set off for the Park stone
+    // 4 km off ahead of the run, its journey waiting for a buff the counter held; his whole tick.
+    let now = Instant::now();
+    let mut c =
+        crate::testkit::standing_in_the_field(120, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    let keep = c.autoplay.config.team.restock.money_slots;
+    crate::testkit::with_a_pack(&mut c, 10 + keep);
+    coin_in_the_pack(&mut c, 0x8000_0030, 50_000);
+    with_a_buy_list(&mut c, &[("Prismatic Taper", 1000, 200)]);
+    c.autoplay.config.enabled = true;
+    let quest = (ac_world::quests::all().iter())
+        .find(|r| !r.timer.is_empty())
+        .map(|r| r.id.to_string())
+        .unwrap();
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = crate::autoplay::Role::Escort;
+    team.lead = true;
+    team.jobs = vec![quest.clone()];
+    team.restock.together = false;
+    let mut a = crate::testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.squad.sworn = true;
+    c.autoplay.team = crate::testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    thing_in_the_pack(&mut c, 0x8000_0040, "Prismatic Taper", 2);
+    c.autoplay.job = Some(crate::autoplay::EscortJob {
+        quest,
+        squad: vec!["Squad A".into()],
+        stage: crate::autoplay::JobStage::Work,
+    });
+    c.autoplay_escort_job(now);
+    let job = c.autoplay.job.clone().unwrap();
+    let crate::autoplay::JobStage::Park { at: stone, .. } = job.stage else {
+        panic!("worked on short of tapers: {job:?}");
+    };
+    // The squad on its way to the stone, 41 m short of it as live; him far from it.
+    c.autoplay.team.mates[0].world = stone + glam::Vec3::new(41.0, 0.0, 0.0);
+    for i in 0..20 {
+        c.tick_autoplay(now + Duration::from_millis(100 * i));
+        if c.autoplay.growth.run.is_some() {
+            break;
+        }
+    }
+    assert!(
+        c.autoplay.growth.run.is_some(),
+        "no town run: step {:?}, {}",
+        c.autoplay.step,
+        c.autoplay.status
+    );
+}
