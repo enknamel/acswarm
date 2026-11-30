@@ -996,6 +996,92 @@ fn a_run_to_sell_with_no_mule_to_be_had_sells_without() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
+fn an_escort_with_a_supply_at_its_urgent_level_parks_his_job_for_a_town_run() {
+    // Live: Blargerton cast his 128 Prismatic Tapers away on one two-hour job and fought on with
+    // weaker spells; no town run on a job. The user (2026-11-30): restock between jobs, and
+    // break off at urgent.
+    let now = Instant::now();
+    let mut c =
+        crate::testkit::standing_in_the_field(120, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    let keep = c.autoplay.config.team.restock.money_slots;
+    crate::testkit::with_a_pack(&mut c, 10 + keep);
+    coin_in_the_pack(&mut c, 0x8000_0030, 50_000);
+    with_a_buy_list(&mut c, &[("Prismatic Taper", 1000, 200)]);
+    c.autoplay.config.enabled = true;
+    let quest = (ac_world::quests::all().iter())
+        .find(|r| !r.timer.is_empty())
+        .map(|r| r.id.to_string())
+        .unwrap();
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = crate::autoplay::Role::Escort;
+    team.lead = true;
+    team.jobs = vec![quest.clone()];
+    // The role turns the party restock off (docs/squad-design.md), as his config has it.
+    team.restock.together = false;
+    let me = c.my_position().unwrap();
+    let mut a = crate::testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = me + glam::Vec3::new(3.0, 0.0, 0.0);
+    a.squad.sworn = true;
+    c.autoplay.team = crate::testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    // A pursued quest of his own under way, as his was live.
+    c.pursuit = vec![crate::autoplay::PursuitLine {
+        id: "templereceivedshirt".into(),
+        title: "Player has obtained the Falatacot shirt".into(),
+        step: crate::autoplay::PursuitStep::Hunt {
+            landblock: 0x6545,
+            creature: "Guardian of the High Matriarch".into(),
+            place: "dungeon 6545".into(),
+            more: 1,
+        },
+        working: true,
+        via: None,
+    }];
+    thing_in_the_pack(&mut c, 0x8000_0040, "Prismatic Taper", 150);
+    c.autoplay_escort_job(now);
+    let job = c.autoplay.job.clone().unwrap();
+    assert!(
+        matches!(job.stage, crate::autoplay::JobStage::Park { .. }),
+        "took up a job short of tapers: {job:?}"
+    );
+    let cfg = c.autoplay.config.growth.clone();
+    assert!(
+        c.grow_town_run(now, &cfg),
+        "{}",
+        c.autoplay.growth.held_back
+    );
+    let run = c.autoplay.growth.run.take().expect("no run");
+    assert!(run.reason.contains("Prismatic Taper"), "{}", run.reason);
+    c.cancel_travel();
+    // On a job, the same: it breaks off and parks.
+    c.autoplay.job = Some(crate::autoplay::EscortJob {
+        quest: quest.clone(),
+        squad: vec!["Squad A".into()],
+        stage: crate::autoplay::JobStage::Work,
+    });
+    c.autoplay_escort_job(now);
+    let job = c.autoplay.job.clone().unwrap();
+    assert!(
+        matches!(job.stage, crate::autoplay::JobStage::Park { .. }),
+        "worked on short of tapers: {job:?}"
+    );
+    // Restocked, the job is taken up again.
+    c.world.objects.get_mut(&0x8000_0040).unwrap().stack_size = 1000;
+    let later = now + Duration::from_secs(60);
+    c.autoplay_escort_job(later);
+    let job = c.autoplay.job.clone().unwrap();
+    assert_eq!(job.quest, quest);
+    assert!(
+        matches!(job.stage, crate::autoplay::JobStage::Gather { .. }),
+        "{job:?}"
+    );
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
 fn an_escort_with_loot_to_sell_and_his_pack_low_takes_up_no_job_till_a_town_run() {
     // The user (2026-11-23): he always has room to loot; a job waits for a town run between jobs.
     let now = Instant::now();
@@ -1004,6 +1090,9 @@ fn an_escort_with_loot_to_sell_and_his_pack_low_takes_up_no_job_till_a_town_run(
     let keep = c.autoplay.config.team.restock.money_slots;
     crate::testkit::with_a_pack(&mut c, 3 + keep);
     crate::testkit::a_loot_profile(&mut c, "escort-room-test");
+    // Nothing to buy: a supply short holds a job too
+    // (an_escort_with_a_supply_at_its_urgent_level_parks_his_job_for_a_town_run).
+    with_a_buy_list(&mut c, &[]);
     c.autoplay.config.enabled = true;
     let quest = (ac_world::quests::all().iter())
         .find(|r| !r.timer.is_empty())

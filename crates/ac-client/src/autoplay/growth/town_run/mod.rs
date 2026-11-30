@@ -515,7 +515,10 @@ impl Client {
             // The wall only once Strength is known: no capacity is no burden known yet.
             let walled = self.burden().1 > 0 && self.burden_room() == 0;
             let packed = self.packs().for_a_take() == 0 || walled;
-            let out = needs.iter().any(|n| n.buyable && n.have == 0);
+            // An escort's at its urgent level: his jobs park for it (`has_supplies_for_job`).
+            let escort = self.autoplay.config.team.enabled
+                && self.autoplay.config.team.role == crate::autoplay::Role::Escort;
+            let out = (needs.iter()).any(|n| n.buyable && (n.have == 0 || escort && n.urgent));
             if !packed && !out {
                 return self.held_back("a quest is under way");
             }

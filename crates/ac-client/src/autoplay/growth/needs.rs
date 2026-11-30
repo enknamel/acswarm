@@ -179,6 +179,12 @@ impl Client {
         Some((now.saturating_duration_since(*t).as_secs_f32(), lines))
     }
 
+    /// [`Self::needs_now`] counted for [`Self::supplies_seen`] by a rule other than the town run's.
+    pub(crate) fn count_supplies(&mut self, now: Instant) {
+        let cfg = self.autoplay.config.growth.clone();
+        self.needs_now(now, &cfg);
+    }
+
     /// What the character is short of, worked out afresh at most once
     /// every [`NEEDS_EVERY`]. Counting the pack is not free and the
     /// answer does not change between frames.

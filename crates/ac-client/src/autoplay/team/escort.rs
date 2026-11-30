@@ -400,6 +400,15 @@ impl Client {
 
     /// Whether his pack leaves room to loot through a job: not low with loot to sell, nor on a
     /// town run or at a mule. One low on keepers alone goes on: no counter would help it.
+    /// Whether nothing on his buy list is at its urgent level (`supplies_seen`): no job is taken up
+    /// till a town run, and one under way breaks off for it (the user, 2026-11-30); unless the last
+    /// run came back with nothing (`run_was_futile`).
+    pub(crate) fn has_supplies_for_job(&self) -> bool {
+        let urgent = (self.supplies_seen(Instant::now()))
+            .is_some_and(|(_, lines)| lines.iter().any(|l| l.urgent));
+        !urgent || self.autoplay.growth.run_was_futile
+    }
+
     pub(crate) fn has_room_for_job(&self) -> bool {
         let cfg = &self.autoplay.config.growth;
         let sells = || !self.salables(cfg).is_empty();
@@ -474,6 +483,8 @@ impl Client {
             return;
         };
         let unix = crate::holdings::unix_now();
+        // Counted on a job too: only the town run rule counted, and it never runs on one.
+        self.count_supplies(now);
         self.watch_squad(&squad, me, now);
         self.watch_own_death(&squad, me);
         let job = self.autoplay.job.clone();
@@ -606,7 +617,7 @@ impl Client {
         }
         let waits: Vec<&[(String, u64)]> = squad.iter().map(|m| m.squad.waits.as_slice()).collect();
         let ready = !squad.is_empty() && squad.iter().all(|m| m.squad.sworn);
-        let ready = ready && self.has_room_for_job();
+        let ready = ready && self.has_room_for_job() && self.has_supplies_for_job();
         let jobs = self.jobs_open(squad);
         if let Some(quest) = choose_job(&jobs, &waits, unix).filter(|_| ready) {
             let mine = ac_world::Place {
@@ -662,6 +673,14 @@ impl Client {
                 cell: stone.cell,
                 at: stone.at,
                 why: format!("{who} left the board"),
+            });
+        }
+        // A supply at its urgent level parks the squad for his town run, the job taken up again after.
+        if job.stage.is_together() && !self.has_supplies_for_job() {
+            let stone = town_lifestone(map.truncate())?;
+            return with(JobStage::Park {
+                cell: stone.cell,
+                at: stone.at,
             });
         }
         let near = |m: &Mate| m.health > 0.0 && m.world.distance(me) <= crate::plan::ESCORT_BEHIND;
@@ -730,7 +749,7 @@ impl Client {
                     squad.iter().map(|m| m.squad.waits.as_slice()).collect();
                 let open = self.jobs_open(squad);
                 let next = choose_job(&open, &waits, unix);
-                match next.filter(|_| self.has_room_for_job()) {
+                match next.filter(|_| self.has_room_for_job() && self.has_supplies_for_job()) {
                     Some(quest) => Some(EscortJob {
                         quest: quest.to_string(),
                         ..job.clone()
