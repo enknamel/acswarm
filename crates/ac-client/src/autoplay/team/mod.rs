@@ -71,9 +71,9 @@ impl Client {
                 .filter(|m| m.health < self.autoplay.config.survive.heal_below)
                 .cloned();
             if let Some(hurt) = hurt {
-                let spell = self
-                    .spell_by_name("Heal Other")
-                    .filter(|s| matches!(self.can_cast_well(*s), crate::magic::CastCheck::Ok));
+                let spell = self.heal_other_spell(|s| {
+                    matches!(self.can_cast_well(s), crate::magic::CastCheck::Ok)
+                });
                 if let Some(spell) = spell {
                     // Paced as every autoplay cast: one sent over another is turned away busy.
                     if self.autoplay.cast_in_flight(now) {

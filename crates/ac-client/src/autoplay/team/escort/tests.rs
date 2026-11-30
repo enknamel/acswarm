@@ -547,6 +547,21 @@ fn an_escort_puts_a_protection_on_a_member_whose_own_is_running_out() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
+fn a_member_is_protected_with_the_best_level_known_though_named_apart() {
+    // Live 2026-11-29: Blargerton cast only Other VI on the squad; picked by name, "Armor Other"
+    // never found Armor Other VII, which is named apart (Executor's Boon).
+    let now = Instant::now();
+    let (c, _) = testkit::a_caster_knowing(now, &["Armor Other VI", "Executor's Boon"]);
+    let m = testkit::mate(0x5000_0002, "Squad A");
+    let table = c.assets.spell_table().unwrap();
+    let cast: Vec<&str> = (c.protections_short(&m).iter())
+        .filter_map(|(_, spell, _)| table.get(*spell).map(|s| s.name.as_str()))
+        .collect();
+    assert_eq!(cast, ["Executor's Boon"]);
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
 fn a_mate_risen_from_the_dead_is_protected() {
     // Live: Squads B and C died beside him at the gathering and rose; his world kept them dead (the
     // server's PlayerKilled, no word of the rising), so no protection went out while the gather

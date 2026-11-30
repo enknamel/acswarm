@@ -251,6 +251,22 @@ impl Client {
         out
     }
 
+    /// The strongest heal it knows to cast on another that `usable` allows: by what it restores
+    /// and its power, never its name (Heal Other VII is named apart).
+    pub(crate) fn heal_other_spell(&self, usable: impl Fn(u32) -> bool) -> Option<u32> {
+        use ac_world::vitals::vital;
+        let table = self.assets.spell_table().ok()?;
+        let at_another = |id: u32| {
+            table
+                .get(id)
+                .is_some_and(|s| !s.is_self_targeted() && !s.is_fellowship())
+        };
+        (ac_world::vitals::boosts_of(vital::HEALTH).into_iter())
+            .map(|b| b.spell)
+            .filter(|&id| self.world.stats.spells.contains(&id) && at_another(id) && usable(id))
+            .max_by_key(|&id| table.get(id).map_or(0, |s| s.power))
+    }
+
     /// One heal, if the character knows it, can aim it at itself, can
     /// cast it this moment and would get anything out of it. `draws` is
     /// the vital a transfer takes from and how many points it takes.

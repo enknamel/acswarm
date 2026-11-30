@@ -6,6 +6,7 @@
 
 use std::time::{Duration, Instant};
 
+use ac_world::buffs::kind;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -937,16 +938,17 @@ impl Client {
 /// Metres from the lifestone a member stands parked at: rule 2's 20 m (`plan::ESCORT_BEHIND`).
 const ESCORT_PARKED: f32 = crate::plan::ESCORT_BEHIND;
 
-/// Rule 4's protections, each the best known (`spell_by_name`): the approved default set.
-const PROTECTIONS: [&str; 8] = [
-    "Armor Other",
-    "Blade Protection Other",
-    "Piercing Protection Other",
-    "Bludgeoning Protection Other",
-    "Fire Protection Other",
-    "Cold Protection Other",
-    "Acid Protection Other",
-    "Lightning Protection Other",
+/// Rule 4's protections, by what each changes (`ac_world::buffs::kind`, key): armour on the body,
+/// then the resistances slash, pierce, bludgeon, fire, cold, acid, lightning (floats 64..70).
+const PROTECTIONS: [(u32, u32); 8] = [
+    (kind::BODY_ARMOR, 0),
+    (kind::FLOAT, 64),
+    (kind::FLOAT, 65),
+    (kind::FLOAT, 66),
+    (kind::FLOAT, 67),
+    (kind::FLOAT, 68),
+    (kind::FLOAT, 69),
+    (kind::FLOAT, 70),
 ];
 
 impl Client {
@@ -1003,13 +1005,10 @@ impl Client {
         let lead = self.autoplay.config.buffs.top_up_within;
         let table = self.assets.spell_table().ok();
         let mut short = Vec::new();
-        for name in PROTECTIONS {
-            let Some(spell) = self.spell_by_name(name) else {
+        for protects in PROTECTIONS {
+            let Some(spell) = self.best_other_spell(protects) else {
                 continue;
             };
-            if !matches!(self.can_cast_well(spell), crate::magic::CastCheck::Ok) {
-                continue;
-            }
             let category = table
                 .as_ref()
                 .and_then(|t| t.get(spell))
@@ -1025,6 +1024,28 @@ impl Client {
             }
         }
         short
+    }
+
+    /// The strongest spell he casts well on another that `protects` (kind, key): by its effect and
+    /// power, never its name (Armor Other VII is Executor's Boon).
+    fn best_other_spell(&self, protects: (u32, u32)) -> Option<u32> {
+        let table = self.assets.spell_table().ok()?;
+        let is_kin = |id: u32| {
+            let (Some(sp), Some(e)) = (table.get(id), ac_world::buffs::effect(id)) else {
+                return false;
+            };
+            (e.kind(), e.key) == protects
+                && sp.is_beneficial()
+                && !sp.is_self_targeted()
+                && !sp.is_fellowship()
+                && sp
+                    .duration()
+                    .is_some_and(|d| d >= crate::buffs::LASTS_AT_LEAST)
+        };
+        let well = |id: u32| matches!(self.can_cast_well(id), crate::magic::CastCheck::Ok);
+        (self.world.stats.spells.iter().copied())
+            .filter(|&id| is_kin(id) && well(id))
+            .max_by_key(|&id| table.get(id).map_or(0, |s| s.power))
     }
 }
 

@@ -314,3 +314,21 @@ fn under_attack_the_bar_is_topped_off_with_the_biggest_heal() {
     // Stamina that a transfer would take under its slider is kept: Heal Self VI tops it off.
     assert_eq!(top_off_heal(&mage_book(200), &cfg), Some(1161));
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn another_is_healed_with_the_best_level_known_though_named_apart() {
+    // Live 2026-11-29: Blargerton healed the squad only with Heal Other VI; by name, "Heal Other"
+    // never found level VII, named apart (Adja's).
+    let now = std::time::Instant::now();
+    let known = ["Heal Other VI", "Adja's Gift", "Adja's Intervention"];
+    let (c, _) = crate::testkit::a_caster_knowing(now, &known);
+    let table = c.assets.spell_table().unwrap();
+    let well = |s| matches!(c.can_cast_well(s), crate::magic::CastCheck::Ok);
+    let heal = c
+        .heal_other_spell(well)
+        .map(|s| table.get(s).unwrap().clone());
+    let heal = heal.expect("a heal for another");
+    assert!(heal.name.starts_with("Adja"), "{}", heal.name);
+    assert!(!heal.is_self_targeted(), "{} is cast on himself", heal.name);
+}
