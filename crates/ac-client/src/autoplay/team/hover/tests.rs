@@ -116,7 +116,7 @@ fn a_member_hovers_out_of_reach_above_the_errand_being_cleared_and_flies_down_on
     c.autoplay.team.mates[0].squad.assigned = vec![(name, down)];
     run(&mut c, &mut now, 1);
     assert!(c.flies_freely(), "let fall from {:?}", c.my_position());
-    // Down at the flight's run, climbing's share of it (`CLIMB_RATE`): no ground here to stand on
+    // Down at the flight's run: no ground here to stand on
     // afterwards, so it is read where the descent ends.
     for _ in 0..10 * 20 {
         if c.autoplay.hover.is_none() {
