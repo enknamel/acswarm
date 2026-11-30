@@ -260,8 +260,10 @@ drops for the squad alone. Anything beyond these is asked first.
    *Built:* `follow_into` takes the portal into his dungeon (`hunt::entrance`), the visit planning
    the way whole, as keep to the area does. Any other leader is still waited for outside.
 4. The escort keeps the squad's protections up (Other buffs, never lapsing, cast only if they land,
-   `can_cast_well`). *Built:* Armor Other and the seven Protection Others (the default set), from
-   the team row, on a member at hand whose own word says less than `top_up_within` is left.
+   `can_cast_well`). *Built:* body armour and the seven resistances (the default set), each the
+   strongest spell for another he casts well, by effect and power, never by name (level VII is
+   named apart), from the team row, on a member at hand whose own word says less than
+   `top_up_within` is left.
 5. The escort heals the worst hurt member, as the Healer role does. *Built:* `Role::heals_mates`.
 6. The squad holds at the last cleared spot while the escort clears ahead. *Built:* a follower of
    an escort that is fighting stands where it is, in both follow rows.
