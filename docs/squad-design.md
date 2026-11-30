@@ -429,7 +429,8 @@ from the board.
 | Halt | team, buffs | stand at the stone |
 | Standing at his stage's place (the gather spot, the stone before the squad stands there sworn, the Halt stone) | escort, fight (only what attacks him: approved 2026-11-24, `is_escort_standing`), team, buffs; the squad holds not for this fight | stand there |
 
-**NEW: never during a job (Gather, Work, Fetch):** town run, mule, give, salvage, read scrolls,
+**NEW: never during a job (Gather, Work, Fetch)** (a supply at its urgent level parks the job
+first, 12.4)**:** town run, mule, give, salvage, read scrolls,
 grow, explore, keep to the area, follow, catch up, resume the journey (his journey is the
 intent's: docs/movement-plan.md). Today a town run can win a tick mid-job: `worth_town_run` asks nothing about a job.
 
@@ -455,6 +456,7 @@ somehow fills waits for Park.
 |---|---|---|---|
 | Death | recover (a reflex), then go back to the squad (`SquadWord::returning`); **NEW:** meanwhile the squad holds where it is, hovering if the errand is dangerous, until each member alive is within 20 m of him or hovers | recover, hunt on | recover only once he has its body safe (the user, 2026-11-28): under an escort, job or not, it never goes back for a body alone; its body out is its errand (`JobPlace::corpse`), which he leads to before any other on Work, clears and lets it down to as any pickup (section 11) |
 | Pack full | **NEW:** no town run till Park | town run, mule first | **NEW:** no town run till Park |
+| A supply on his buy list at its urgent level | the job parks for his town run and is taken up again after (the user, 2026-11-30: "restock between jobs and break off at urgent"); his own pursued quest does not hold it | town run first, no job taken up | - |
 
 **Room to loot (the user's rule, 2026-11-23).** He always has room to loot.
 - **NEW:** a job is taken up only once his pack is not low. Parked, a town run comes first.
