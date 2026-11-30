@@ -377,8 +377,8 @@ spot, then the squad flies in and loots.
   let go to its errand. Should one start on us, the rest wait above again.
 - He stands on the errand and fights from it: no step past 5 m of it (3D, `ON_ERRAND`) for a shot,
   and a creature he cannot hit from there is left alone (the user's choice, 2026-11-29); what he
-  fights stands within 40 m of it (`CLEAR_RADIUS`). Off it, knocked or fallen off its roof, he flies
-  straight back and lands on it (the user's rule, 2026-11-22).
+  fights stands within 40 m of it (`CLEAR_RADIUS`). Off it, knocked or fallen off its roof, he goes
+  back by the planner's route, flown high (the user's rules, 2026-11-22 and 11-25), and lands on it.
 - Not built yet: flying the job's road itself, out of reach.
 
 ## 12. Stage tables under the intent tree (approved 2026-11-23)
