@@ -653,6 +653,12 @@ impl Client {
         if self.autoplay.in_the_air_until.is_some_and(|t| now < t) {
             return None;
         }
+        // A counter at hand holds every cast (`counter_holding_casts`): waiting on one waits for
+        // ever (a_journey_waits_for_no_buff_a_counter_at_hand_holds).
+        if self.counter_holding_casts().is_some() {
+            self.autoplay.buffing_to_leave = None;
+            return None;
+        }
         let Some(name) = self.buff_down(now) else {
             self.autoplay.buffing_to_leave = None;
             return None;

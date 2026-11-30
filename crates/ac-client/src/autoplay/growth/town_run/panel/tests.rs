@@ -702,3 +702,35 @@ fn a_counter_done_with_holds_no_buffs() {
     c.end_run(run, now, &cfg, &[], false, None);
     assert_eq!(c.counter_holding_casts(), None, "held once done with");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_journey_waits_for_no_buff_a_counter_at_hand_holds() {
+    // Live (2026-11-30): Blargerton at Master Celdiseth's open window, his journey off waiting on
+    // Focus Self, which the counter held: neither moved, up to `BUFFED_TO_LEAVE`.
+    let now = Instant::now();
+    let (mut c, _) = a_caster_with_a_buff_due(now);
+    c.autoplay.config.enabled = true;
+    assert!(
+        c.held_for_buffs(now).is_some(),
+        "a buff down holds the journey"
+    );
+    c.autoplay.buffing_to_leave = None;
+    let me = c.my_position().unwrap() - ac_world::landblock_origin(0xA9B4_0019);
+    let celdiseth = 0x7a9b_4034;
+    a_counter(
+        &mut c,
+        celdiseth,
+        "Master Celdiseth the Archmage",
+        me + glam::Vec3::new(2.0, 0.0, 0.0),
+    );
+    c.world.open_vendor = Some(window_of(celdiseth));
+    assert!(
+        c.counter_holding_casts().is_some(),
+        "the counter holds casts"
+    );
+    assert!(
+        c.held_for_buffs(now).is_none(),
+        "held for a buff the counter holds"
+    );
+}
