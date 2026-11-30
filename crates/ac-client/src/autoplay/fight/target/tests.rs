@@ -871,3 +871,39 @@ fn an_escort_clearing_an_errand_fights_nothing_past_forty_metres_of_it() {
         Some(ac_world::object::Position::new_flat(cell, near));
     assert_eq!(c.pick_target(&cfg, now), Some(w), "20 m off it");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_clearing_an_errand_takes_no_step_off_it_for_a_shot_and_leaves_that_one_alone() {
+    // The user (2026-11-29): stay on the note; live he walked 20-35 m off it for clear shots at
+    // the Bloods below the Tamian tower and was off it as members came down.
+    let mut c = in_the_field_over(testkit::game_data());
+    c.autoplay.config.enabled = true;
+    c.autoplay.config.team.enabled = true;
+    c.autoplay.config.team.role = crate::autoplay::Role::Escort;
+    let me = c.my_position().expect("on its feet");
+    let cell = c.player.as_ref().unwrap().cell;
+    let errand = crate::autoplay::JobPlace {
+        cell,
+        at: me,
+        ..Default::default()
+    };
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.squad.errand = Some(errand.clone());
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.job = Some(crate::autoplay::EscortJob {
+        quest: "gottamiannote4award".into(),
+        squad: vec!["Squad A".into()],
+        stage: crate::autoplay::JobStage::Work,
+    });
+    let w = testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 20.0).guid;
+    c.world.objects.get_mut(&w).unwrap().walked_at = c.world.player_guid;
+    let did = c.autoplay_approach(w, "Warlock of the Blood", crate::dodge::How::Melee);
+    assert!(!did.acting(), "walked off the note after it: {did:?}");
+    assert!(
+        c.autoplay.given_up.since(&w).is_some(),
+        "{did:?}: kept, it is swung at from 20 m"
+    );
+}

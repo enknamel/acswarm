@@ -344,7 +344,7 @@ impl Client {
                 })
             };
             // Clearing a pickup or hand-in, only what stands near it (`errand_held_to`).
-            let near = |at: &glam::Vec3| !self.is_past_errand(*at);
+            let near = |at: &glam::Vec3| !self.is_far_from_errand(*at);
             (candidates.into_iter())
                 .filter(|(g, at)| kept(g) && near(at))
                 .collect()

@@ -771,8 +771,8 @@ impl Client {
             // from beside the patron), then hunts alone.
             JobStage::Park { at, .. } => !self.is_squad_parked(*at),
             JobStage::Gather { .. } | JobStage::Fetch { .. } => true,
-            // Off an errand he clears, he flies back to it before fighting on (section 11).
-            JobStage::Work if self.is_off_errand_cleared() => true,
+            // Off the errand he stands on, he flies back onto it before fighting on (section 11).
+            JobStage::Work if self.errand_off().is_some() => true,
             // At the errand he stands by for the squad, his own hunting, town runs and grounds
             // left; at the source a fight in hand, or one the fight row will pick, is its (rule 1).
             JobStage::Work => {
@@ -889,10 +889,9 @@ impl Client {
             }
             JobStage::Work => {
                 // The errand is gone to by the planner's route, its walks flown high
-                // (`is_walk_flown_high`); off the one he clears, near it, he flies back onto it.
+                // (`is_walk_flown_high`); off the one he stands on, near it, he flies back onto it.
                 let me = self.my_position().unwrap_or_default();
-                let cleared = self.errand_to_clear();
-                if let Some(e) = cleared.filter(|_| self.is_off_errand_cleared()) {
+                if let Some(e) = self.errand_off() {
                     let near = me.truncate().distance(e.at.truncate()) <= super::hover::HOVER_NEAR;
                     if near && self.fly_to_errand(&e, now) {
                         return true;

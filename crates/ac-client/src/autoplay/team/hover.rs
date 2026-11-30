@@ -21,24 +21,31 @@ pub(crate) const HOVER_ABOVE: f32 = 80.0;
 pub(crate) const HOVER_NEAR: f32 = 100.0;
 /// Metres (flat) of one leg of a straight flight: well inside the region held round the body.
 const FLY_LEG: f32 = 100.0;
-/// Metres (3D) from the errand he clears past which he flies back to it before fighting on.
+/// Metres (3D) from the errand within which he fights what is after him or the squad there.
 pub(crate) const CLEAR_RADIUS: f32 = 40.0;
+/// Metres (3D) from the errand he clears that he stands within, a dodge's step about it: he fights
+/// from the note itself, what he cannot hit from there left alone (the user, 2026-11-29).
+pub(crate) const ON_ERRAND: f32 = 5.0;
 
 /// Whether `o` would aggro a member flying down onto the errand `at` from [`HOVER_ABOVE`]: a
 /// creature that scans for players (no `passive` tolerance, Monster_Awareness.cs:330-337) within
 /// its visual awareness, in 3D (:288), of the way down. The errand is clear once none would.
 pub(crate) fn is_aggro_on_descent(o: &ac_world::WorldObject, at: Vec3) -> bool {
+    let starts = ac_world::elements::creature_by_id(o.weenie_class_id).is_none_or(|k| !k.passive());
+    let sees = ac_world::awareness::sees_within(o.weenie_class_id);
+    let way = |p: Vec3| Vec3::new(at.x, at.y, p.z.clamp(at.z, at.z + HOVER_ABOVE));
+    is_monster(o) && starts && o.world_pos().is_some_and(|p| p.distance(way(p)) <= sees)
+}
+
+/// Whether `o` is a live monster: an attackable creature that is no player and no pet.
+fn is_monster(o: &ac_world::WorldObject) -> bool {
     use ac_world::object_desc_flags as flag;
-    let monster = o.item_type & ac_world::item_type::CREATURE != 0
+    o.item_type & ac_world::item_type::CREATURE != 0
         && o.object_desc_flags & flag::ATTACKABLE != 0
         && o.object_desc_flags & flag::PLAYER == 0
         && !o.is_player
         && o.pet_owner == 0
-        && o.alive_or_unknown();
-    let starts = ac_world::elements::creature_by_id(o.weenie_class_id).is_none_or(|k| !k.passive());
-    let sees = ac_world::awareness::sees_within(o.weenie_class_id);
-    let way = |p: Vec3| Vec3::new(at.x, at.y, p.z.clamp(at.z, at.z + HOVER_ABOVE));
-    monster && starts && o.world_pos().is_some_and(|p| p.distance(way(p)) <= sees)
+        && o.alive_or_unknown()
 }
 
 /// Whether errands `a` and `b` are one place: a member's own is the one its escort leads to.
@@ -53,16 +60,15 @@ pub(crate) fn is_on(o: &ac_world::WorldObject, guid: Option<u32>) -> bool {
 }
 
 impl Client {
-    /// The errand this escort clears for his squad: a job's pickup or hand-in outdoors that
-    /// something idle would aggro a member coming down onto (`is_aggro_on_descent`); one already
-    /// on him does not count (the user's choice). `None` once clear.
+    /// The errand this escort clears for his squad: a job's pickup or hand-in outdoors while a
+    /// monster is on him or a member; idle ones about it do not count (the user, 2026-11-29).
     pub(crate) fn errand_to_clear(&self) -> Option<JobPlace> {
         let e = (self.errand_ahead()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
-        let me = self.world.player_guid;
-        let idle = |o: &&ac_world::WorldObject| !is_on(o, me);
-        let foe = (self.world.objects.values())
-            .filter(idle)
-            .any(|o| is_aggro_on_descent(o, e.at));
+        let ours: Vec<u32> = (self.world.player_guid.into_iter())
+            .chain(self.squad().into_iter().map(|m| m.guid))
+            .collect();
+        let fights = |o: &ac_world::WorldObject| ours.iter().any(|g| is_on(o, Some(*g)));
+        let foe = (self.world.objects.values()).any(|o| is_monster(o) && fights(o));
         foe.then_some(e)
     }
 
@@ -71,7 +77,7 @@ impl Client {
     pub(crate) fn member_let_down(&self) -> Option<String> {
         let e = (self.job_errand()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
         let me = self.my_position()?;
-        if self.errand_to_clear().is_some() || me.distance(e.at) > CLEAR_RADIUS || self.noclip() {
+        if self.errand_to_clear().is_some() || me.distance(e.at) > ON_ERRAND || self.noclip() {
             return None;
         }
         let near = |m: &Mate| m.world.truncate().distance(e.at.truncate()) <= HOVER_NEAR;
@@ -100,13 +106,12 @@ impl Client {
         }
     }
 
-    /// Whether he is off the errand he clears: more than [`CLEAR_RADIUS`] from it, or flying back to
-    /// it; he flies there before he fights on (a fall off its roof walked him round the hill).
-    pub(crate) fn is_off_errand_cleared(&self) -> bool {
-        let (Some(e), Some(me)) = (self.errand_to_clear(), self.my_position()) else {
-            return false;
-        };
-        me.distance(e.at) > CLEAR_RADIUS || self.noclip()
+    /// The errand he stands on for his squad (`errand_held_to`) when he is off it: more than
+    /// [`ON_ERRAND`] from it, or flying; he flies onto it first (a fall off its roof walked him round).
+    pub(crate) fn errand_off(&self) -> Option<JobPlace> {
+        let e = (self.job_errand()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
+        let me = self.my_position()?;
+        (me.distance(e.at) > ON_ERRAND || self.noclip()).then_some(e)
     }
 
     /// Fly straight to the errand he clears, `e`; on it, the flying ends and the fight row has him.

@@ -939,12 +939,13 @@ impl Client {
             self.give_up_target(target, "not here any more", self.frame_at);
             return Did::blocked("not here any more");
         }
-        // Clearing an errand he goes no further from it than `CLEAR_RADIUS` for a shot: thrown
-        // from here instead, the server says (the user: stick to near the note).
+        // Clearing an errand he takes no step past `ON_ERRAND` of it for a shot: what he cannot hit
+        // from the note is left alone (the user, 2026-11-29: stay on the note).
         let to = spot.map_or(at + (me - at).normalize_or_zero() * stop, |p| p.at);
         if self.is_past_errand(to) {
             self.stop_approaching();
-            return Did::Done;
+            self.give_up_target(target, "no shot from the errand", self.frame_at);
+            return Did::blocked("no shot from the errand");
         }
         if self.dodge.approaching != Some(target) {
             // Where we stand as well as how far off it is: a walk that

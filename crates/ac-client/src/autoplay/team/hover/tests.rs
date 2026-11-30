@@ -31,9 +31,9 @@ fn pickup(at: Vec3) -> JobPlace {
 }
 
 #[test]
-fn an_escort_at_a_pickup_fights_only_what_is_on_him_and_it_is_clear_once_none_stands_idle() {
-    // At the Tamian note he killed 31 respawning Bloods and let nobody down; the user
-    // (2026-11-28): he barely fights there, and members come down once nothing idle is about.
+fn an_escort_at_a_pickup_fights_only_what_is_on_him_and_it_is_clear_once_none_fights_us() {
+    // At the Tamian note Bloods kept respawning about it and nobody came down for 7 minutes; the
+    // user (2026-11-29): only what fights him or a member counts, idle ones about it do not.
     let mut c = testkit::character_of_level(testkit::no_data(), 120);
     testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 84.0, 94.0));
     c.autoplay.config.team.enabled = true;
@@ -46,17 +46,22 @@ fn an_escort_at_a_pickup_fights_only_what_is_on_him_and_it_is_clear_once_none_st
     a.squad.errand = Some(pickup(me + Vec3::new(5.0, 0.0, 0.0)));
     c.autoplay.team = testkit::view_of(vec![a]);
     c.autoplay.job = Some(working());
-    assert!(c.squad_word().clearing.is_some(), "a Warlock 15 m off it");
+    assert_eq!(c.squad_word().clearing, None, "an idle Warlock 15 m off it");
     let cfg = c.autoplay.config.fight.clone();
     assert_eq!(c.pick_target(&cfg, Instant::now()), None, "fought one idle");
-    // On him: the way down is clear for the squad, and it is his to fight.
+    // On him: his to fight, and the squad waits for it.
     c.world.objects.get_mut(&warlock).unwrap().turned_to = c.world.player_guid;
-    assert_eq!(
-        c.squad_word().clearing,
-        None,
-        "one on him held the squad up"
+    assert!(
+        c.squad_word().clearing.is_some(),
+        "one on him let them down"
     );
     assert_eq!(c.pick_target(&cfg, Instant::now()), Some(warlock));
+    // On a member: the same.
+    c.world.objects.get_mut(&warlock).unwrap().turned_to = Some(0x5000_0002);
+    assert!(
+        c.squad_word().clearing.is_some(),
+        "one on Squad A let them down"
+    );
     c.world.objects.remove(&warlock);
     assert_eq!(c.squad_word().clearing, None, "nothing left about it");
 }
@@ -255,7 +260,7 @@ fn escort_with_pickup(off: f32) -> (Client, JobPlace) {
 }
 
 #[test]
-fn a_members_body_is_let_down_to_only_once_nothing_idle_is_about_it() {
+fn a_members_body_is_let_down_to_only_once_nothing_fights_us_about_it() {
     // The user (2026-11-28): not without Blargerton making sure it's safe. Its body is its errand,
     // cleared and let down to as any pickup.
     let (mut c, errand) = escort_with_pickup(5.0);
@@ -266,31 +271,18 @@ fn a_members_body_is_let_down_to_only_once_nothing_idle_is_about_it() {
     c.autoplay.team.mates[0].squad.errand = Some(body.clone());
     assert_eq!(c.job_errand(), Some(body), "led elsewhere");
     let w = warlock(&mut c, 0x8000_0002, 15.0);
-    assert!(c.errand_to_clear().is_some(), "an idle Warlock 10 m off it");
-    assert_eq!(c.member_let_down(), None, "let down beside an idle Warlock");
     c.world.objects.get_mut(&w).unwrap().turned_to = c.world.player_guid;
+    assert!(
+        c.errand_to_clear().is_some(),
+        "a Warlock on him 10 m off it"
+    );
+    assert_eq!(c.member_let_down(), None, "let down while one is on him");
+    c.world.objects.get_mut(&w).unwrap().turned_to = None;
     assert_eq!(
         c.member_let_down().as_deref(),
         Some("Squad A"),
-        "on him, it is safe"
+        "idle, it is safe"
     );
-}
-
-#[test]
-fn an_escort_clears_only_what_would_see_the_squad_at_the_errand() {
-    // At the Tamian note he went after every creature within 40 m of it; a Warlock of the Blood
-    // notices a player 18 m off (VisualAwarenessRange), so one 25 m off never troubles the squad.
-    let (mut c, errand) = escort_with_pickup(5.0);
-    let warlock = warlock(&mut c, 0x8000_0002, 30.0);
-    let cfg = c.autoplay.config.fight.clone();
-    assert_eq!(c.errand_to_clear(), None, "25 m off the errand");
-    assert_eq!(c.pick_target(&cfg, Instant::now()), None);
-    let near = errand.at + Vec3::new(15.0, 0.0, 0.0);
-    c.world.objects.get_mut(&warlock).unwrap().position = Some(
-        ac_world::object::Position::new_flat(HOLTBURG, near - ac_world::landblock_origin(HOLTBURG)),
-    );
-    assert!(c.errand_to_clear().is_some(), "15 m off the errand");
-    assert_eq!(c.pick_target(&cfg, Instant::now()), None, "idle: not his");
 }
 
 #[test]
@@ -301,6 +293,7 @@ fn an_escort_off_the_errand_he_clears_flies_back_to_it_and_lands() {
     let beside = errand.at + Vec3::new(0.0, 15.0, 0.0) - ac_world::landblock_origin(HOLTBURG);
     c.world.objects.get_mut(&warlock).unwrap().position =
         Some(ac_world::object::Position::new_flat(HOLTBURG, beside));
+    c.world.objects.get_mut(&warlock).unwrap().turned_to = c.world.player_guid;
     // His spells reach it from there (Shock Arc VII reached 70 m at the note).
     c.autoplay.config.fight.radius = 100.0;
     let mut now = Instant::now();
@@ -343,6 +336,7 @@ fn a_dangerous_errand_is_judged_from_the_gathering_and_a_squad_hovering_over_it_
     let beside = errand.at + Vec3::new(15.0, 0.0, 0.0) - ac_world::landblock_origin(HOLTBURG);
     c.world.objects.get_mut(&warlock).unwrap().position =
         Some(ac_world::object::Position::new_flat(HOLTBURG, beside));
+    c.world.objects.get_mut(&warlock).unwrap().turned_to = c.world.player_guid;
     assert_eq!(
         c.squad_word().clearing,
         Some(errand),
@@ -585,9 +579,9 @@ fn an_escort_walks_a_job_leg_under_twenty_metres_never_flown_high() {
 }
 
 #[test]
-fn a_clear_errand_takes_its_squad_down_one_at_a_time_and_clear_is_nothing_to_aggro_the_way_down() {
-    // At the Tamian note the squad hovered while he stood on it; the user: clear is nothing that
-    // would aggro them on the way in, and they fly in to pick it up one at a time.
+fn a_clear_errand_takes_its_squad_down_one_at_a_time_and_clear_is_nothing_fighting_us() {
+    // At the Tamian note the squad hovered while he stood on it; the user: they fly in to pick it
+    // up one at a time, and (2026-11-29) clear is nothing on him or a member, idle ones aside.
     let (mut c, errand) = escort_with_pickup(5.0);
     let mut b = c.autoplay.team.mates[0].clone();
     b.guid = 0x5000_0003;
@@ -602,17 +596,15 @@ fn a_clear_errand_takes_its_squad_down_one_at_a_time_and_clear_is_nothing_to_agg
     };
     c.autoplay.team.mates[0].squad.errand = Some(hand_in);
     assert_eq!(c.squad_word().let_down.as_deref(), Some("Squad B"));
-    // A Warlock on the ridge 15 m off and 30 m up: 33 m from the note, past its 18 m, but 15 m
-    // from the way down; nobody comes down.
+    // A Warlock idle on the ridge above the way down: still clear; on Squad A above, nobody comes.
     let w = warlock(&mut c, 0x8000_0002, 0.0);
     let ridge = errand.at + Vec3::new(15.0, 0.0, 30.0) - ac_world::landblock_origin(HOLTBURG);
     c.world.objects.get_mut(&w).unwrap().position =
         Some(ac_world::object::Position::new_flat(HOLTBURG, ridge));
-    assert!(c.errand_to_clear().is_some(), "aggroed on the way down");
+    assert_eq!(c.squad_word().let_down.as_deref(), Some("Squad B"), "idle");
+    c.world.objects.get_mut(&w).unwrap().walked_at = Some(0x5000_0002);
+    assert!(c.errand_to_clear().is_some(), "one on Squad A");
     assert_eq!(c.squad_word().let_down, None);
-    // One that only fights back aggroes nobody (a Revenant, Retaliate).
-    c.world.objects.get_mut(&w).unwrap().weenie_class_id = 8592;
-    assert_eq!(c.errand_to_clear(), None, "a Revenant scans for nobody");
 }
 
 #[test]
@@ -703,11 +695,12 @@ fn an_escort_flown_down_onto_the_tamian_notes_tower_stays_on_its_top() {
     c.autoplay.team = testkit::view_of(vec![a]);
     c.autoplay.team.leader = true;
     c.autoplay.job = Some(working());
-    // A Warlock of the Blood where one stood live, on the rise 17 m east: he clears it first.
+    // A Warlock of the Blood where one stood live, on the rise 17 m east, on him: he clears it.
     let w = warlock(&mut c, 0x8000_0002, 0.0);
     let rise = Vec3::new(32548.3, 16037.6, 152.5) - ac_world::landblock_origin(TOWER);
     c.world.objects.get_mut(&w).unwrap().position =
         Some(ac_world::object::Position::new_flat(TOWER, rise));
+    c.world.objects.get_mut(&w).unwrap().turned_to = c.world.player_guid;
     c.autoplay.config.fight.radius = 5.0;
     let (mut on_top, mut low) = (false, f32::MAX);
     let mut now = Instant::now();
