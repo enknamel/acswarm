@@ -1255,8 +1255,9 @@ impl Client {
         let caster = track
             .from
             .and_then(|g| self.world.name_of(g).map(str::to_string));
-        // Room to either side, measured with the walker's own collision
-        // half a metre at a time.
+        // Room to either side, half a metre at a time: what the walker's own collision lets it
+        // step to with a floor under it a step from ours, never over a ledge's edge
+        // (a_dodge_on_a_towers_edge_never_steps_off_it).
         // Its path as seen running along with us: aimed where our running took us (`led`).
         let closing = track.velocity - running;
         let (left, right) = sides(closing);
@@ -1264,11 +1265,15 @@ impl Client {
         let Some(pl) = self.player.as_mut() else {
             return false;
         };
+        let step = pl.capsule().step_up;
         let mut room = |dir: Vec3| -> f32 {
             let mut clear = 0.0f32;
             let mut k = 0.5f32;
             while k <= LOOK + 1e-3 {
-                if pl.line_blocked(assets, cell, me, me + dir * k) {
+                let to = me + dir * k;
+                let floor = pl.ground_height(assets, to.x, to.y, me.z + step);
+                let on_floor = floor.is_some_and(|z| (z - me.z).abs() <= step);
+                if pl.line_blocked(assets, cell, me, to) || !on_floor {
                     break;
                 }
                 clear = k;
@@ -1873,6 +1878,56 @@ mod tests {
             ),
         );
         c
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn a_dodge_on_a_towers_edge_never_steps_off_it() {
+        // Live 2026-11-29: on the tower's edge by the Tamian note a Whirling Blade from the west
+        // was dodged 1.5 m north, off the edge: 150 m from the note, 98 m down, never back.
+        let cell = 0xA953_001D;
+        let top = Vec3::new(32532.875, 16045.987, 147.925);
+        let local = top - ac_world::landblock_origin(cell);
+        let mut c = crate::testkit::standing_in_the_field(123, cell, local);
+        c.world.player_guid = Some(ME_GUID);
+        let flags = ac_world::object_desc_flags::PLAYER;
+        let me = c.my_position().unwrap();
+        c.world
+            .objects
+            .insert(ME_GUID, creature(ME_GUID, "Blargerton", flags, me));
+        for _ in 0..100 {
+            if c.standable_near(me, 1.0).is_some() {
+                break;
+            }
+            c.pathfinder.settle(Duration::from_secs(5));
+        }
+        assert!(c.standable_near(me, 1.0).is_some(), "the region built");
+        let now = Instant::now();
+        // The Warlock's Whirling Blade as the log saw it, 0.3 s on: where it was, how it moved.
+        let (warlock, shot) = (0x8000_0002, 0x8000_0009);
+        let v = Vec3::new(9.9, 0.6, -11.2);
+        let at = Vec3::new(32516.6, 16043.9, 167.7) + v * 0.3;
+        let caster = creature(
+            warlock,
+            "Warlock of the Blood",
+            0,
+            Vec3::new(32516.6, 16043.9, 166.0),
+        );
+        c.world.objects.insert(warlock, caster);
+        let mut blade = bolt(shot, at, me, 15.0);
+        blade.velocity = v;
+        blade.position = Some(ac_world::object::Position::new_flat(
+            HOLTBURG,
+            at - ac_world::landblock_origin(HOLTBURG),
+        ));
+        c.world.objects.insert(shot, blade);
+        assert!(c.autoplay_dodge(now), "no dodge at all");
+        for i in 1..=30 {
+            let at = now + Duration::from_millis(50 * i);
+            c.tick_player(crate::player::Input::default(), 0.05, at);
+        }
+        let z = c.my_position().unwrap().z;
+        assert!(z > top.z - 1.0, "stepped off the edge: down to {z:.1}");
     }
 
     #[test]
