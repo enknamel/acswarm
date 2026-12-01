@@ -69,7 +69,13 @@ impl Client {
     fn is_escort_fighting(&self, now: Instant) -> bool {
         let target = self.attack_target.or(self.autoplay.casting_at());
         let duty = self.duty(now);
-        target.is_some() && duty.allows("fight") && duty != Duty::EscortStanding
+        // The escort row due has him (standing for one behind, going on): a target he holds then
+        // is not fought, and a squad held for it waited on him as he waited on it
+        // (an_escort_waiting_for_one_behind_never_tells_it_he_is_fighting).
+        target.is_some()
+            && duty.allows("fight")
+            && duty != Duty::EscortStanding
+            && !self.escort_due(now)
     }
 
     /// Sworn to a patron: by the process's fealty roster (`Autoplay::roster_sworn`), or by the

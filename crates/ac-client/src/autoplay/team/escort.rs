@@ -502,6 +502,8 @@ impl Client {
             },
         };
         if let Some(next) = next {
+            // A way back heard missing is the stage's it was heard in.
+            self.autoplay.no_way_back = None;
             let said = format!("escort: {} {:?}", next.quest, next.stage);
             tracing::info!("{said}");
             if let JobStage::Halt { why, .. } = &next.stage {
@@ -683,6 +685,16 @@ impl Client {
         }
         let near = |m: &Mate| m.health > 0.0 && m.world.distance(me) <= crate::plan::ESCORT_BEHIND;
         match &job.stage {
+            // One that cannot be gone back for is a human's to see to.
+            JobStage::Fetch { who } if self.autoplay.no_way_back.as_ref() == Some(who) => {
+                let why = format!("no way back to {who}");
+                let stone = town_lifestone(map.truncate())?;
+                with(JobStage::Halt {
+                    cell: stone.cell,
+                    at: stone.at,
+                    why,
+                })
+            }
             JobStage::Fetch { who } => {
                 // Back with him and saying it has its way again: a word still lost would send
                 // Work straight back to Fetch.
@@ -929,19 +941,9 @@ impl Client {
         }
         if !here && !self.go_to_spot(goal, now) {
             self.autoplay.note(format!("no way: {said}"), now);
-            // One that cannot be gone back for is a human's to see to.
+            // Heard, not decided here: the job's stage is moved on by its own step (`job_goes_on`).
             if let JobStage::Fetch { who } = &job.stage {
-                let why = format!("no way back to {who}");
-                let stone = (self.autoplay.on_map).and_then(|at| town_lifestone(at.truncate()));
-                if let Some(stone) = stone {
-                    tracing::warn!("escort halted: {why}");
-                    let stage = JobStage::Halt {
-                        cell: stone.cell,
-                        at: stone.at,
-                        why,
-                    };
-                    self.autoplay.job = Some(EscortJob { stage, ..job });
-                }
+                self.autoplay.no_way_back = Some(who.clone());
             }
             return false;
         }

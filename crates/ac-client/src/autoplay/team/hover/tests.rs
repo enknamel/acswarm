@@ -921,3 +921,34 @@ fn an_escort_clearing_his_errand_loots_only_bodies_within_five_metres_of_it() {
         "a body 24 m off the errand"
     );
 }
+
+#[test]
+fn an_escort_waiting_for_one_behind_never_tells_it_he_is_fighting() {
+    // A target still held while he stood for a straggler told the squad "fighting", and it held
+    // where it was: each waited on the other for ever (the decider's catalogue, 2026-11-30).
+    let (mut c, _) = escort_with_pickup(0.0);
+    c.autoplay.team.leader = true;
+    let me = c.my_position().expect("on its feet");
+    let a = &mut c.autoplay.team.mates[0];
+    a.squad.hovering = false;
+    a.world = me + Vec3::new(150.0, 0.0, 0.0);
+    // A hunt errand: the squad follows him to it, none sent to hover (`assignments`).
+    let errand = a.squad.errand.as_mut().expect("an errand");
+    errand.hunt = vec![20633];
+    let it = warlock(&mut c, 0x8000_0007, 30.0);
+    c.attack_target = Some(it);
+    let now = Instant::now();
+    c.tick_autoplay(now);
+    assert!(
+        !c.squad_behind(now).is_empty(),
+        "Squad A is not behind: {:?} {:?} {:?}",
+        c.autoplay.job,
+        c.autoplay.team.mates[0].squad,
+        c.assignments()
+    );
+    assert!(
+        !c.squad_word().fighting,
+        "fighting while he stands for the squad: {}",
+        c.autoplay.status
+    );
+}
