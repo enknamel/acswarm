@@ -44,8 +44,9 @@ fn a_follower_on_its_own_town_run_is_not_pulled_back_to_its_leader() {
     // follower keeps to its own walk.
     for (tick, metres) in [12.0, 3.0, 12.0, 3.0, 30.0, 3.0].into_iter().enumerate() {
         c.autoplay.team.mates = vec![leader_off(metres)];
-        assert!(!c.autoplay_follow(now, true), "caught up at tick {tick}");
-        assert!(!c.autoplay_follow(now, false), "followed at tick {tick}");
+        let plan = c.plan_now(now);
+        assert!(!plan.has_goal("catch up"), "caught up at tick {tick}");
+        assert!(!plan.has_goal("follow"), "followed at tick {tick}");
         assert!(
             c.traveling(),
             "its walk to the counter ended at tick {tick}"

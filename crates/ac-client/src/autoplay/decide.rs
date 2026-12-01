@@ -34,6 +34,12 @@ pub struct Facts {
     pub under_way: UnderWay,
     /// Following a leader, who walks for it (`is_led`).
     pub led: bool,
+    /// A body held open or being opened (`Autoplay.corpse`).
+    pub looting: bool,
+    /// Its own gives under way (`Client.giving`).
+    pub giving: bool,
+    /// Dead.
+    pub dead: bool,
     /// An escort with a job: his walks are the job's (`escort_job`).
     pub escort_job: bool,
     /// The pursued quest as the rows weigh it.
@@ -92,6 +98,12 @@ pub struct FightFacts {
     pub nearest: Option<f32>,
     /// A target held, swung at or cast at, alive or not.
     pub targeted: bool,
+    /// A target swung at, alive or not (`attack_target`).
+    pub swinging: bool,
+    /// A target held that is alive, or unknown to the world (still being fought).
+    pub engaged: bool,
+    /// Hit, or the creature fought alive within the fight radius (`in_a_fight`).
+    pub in_a_fight: bool,
 }
 
 /// The town run's facts.
@@ -104,6 +116,10 @@ pub struct RunFacts {
     pub under_way: bool,
     /// The creature in hand is finished first (`fight_in_hand`).
     pub fight_in_hand: bool,
+    /// A journey the growth rules did not plan (a leader's, a script's) holds a new run back; a
+    /// walk to a ground, back to the area or to a quest's chest is dropped for it
+    /// (a_due_run_leaves_the_walk_to_a_ground_for_town, a_due_run_leaves_a_quests_walk_for_town).
+    pub others_journey: bool,
 }
 
 /// The mule row's facts.
@@ -328,6 +344,31 @@ fn allowed(name: &str, f: &Facts) -> bool {
         "grow" => !f.run.under_way && !f.led && !f.escort_job,
         // A follower's way is its leader's. Its own journey taken up walks on; another waits for
         // no journey and no target (the fight's own walk took it off the road).
+        // Between fights, as a use of a giver or a counter while the server reads is dropped: no
+        // target alive, nothing hitting, no body open, no visit or run, alive.
+        "read scrolls" => {
+            !f.fight.engaged
+                && !f.fight.under_attack
+                && !f.looting
+                && u.visit.is_none()
+                && !f.run.under_way
+                && !f.dead
+        }
+        // Between fights, as the scroll reader reads it, and no body open.
+        "salvage" => !f.fight.in_a_fight && !f.looting,
+        // Its own gives go on; a new one waits for no target, no blows and no body open.
+        "give" => f.giving || (!f.fight.swinging && !f.fight.under_attack && !f.looting),
+        // The creature joins a fight, never starts one.
+        "summon" => f.fight.in_a_fight,
+        // On a journey the top-ups wait: every cast roots the character where it stands, and one
+        // with a hundred buffs to put back would never leave town. What is about to run out still
+        // goes back up on the way (the urgent reflex).
+        "buffs" => !u.traveling,
+        // A run under way that its duty lets act has the legs; the journey is the run's, not one
+        // after the leader (a follower's walk to its own counter was ended each time it closed to
+        // the following distance). Under an escort's word it would hold the member nowhere
+        // (a_member_with_its_own_town_run_under_way_still_hovers_where_its_escort_sends_it).
+        "catch up" | "follow" => !(f.run.under_way && f.duty.allows("town run")),
         "resume the journey" => {
             !f.led
                 && (u.journey_row == Some("resume the journey")
@@ -386,7 +427,7 @@ fn run_rank(f: &Facts) -> f32 {
     if f.run.under_way {
         return RUN_UNDER_WAY;
     }
-    if f.run.fight_in_hand {
+    if f.run.fight_in_hand || f.run.others_journey {
         return 0.0;
     }
     town_run_worth(loot_rank(&f.bodies))
@@ -487,6 +528,10 @@ impl Client {
         if led {
             self.autoplay.resume_trip = None;
         }
+        // A run under way that its duty lets act has the legs: the way after the leader goes.
+        if self.autoplay.growth.town_run_under_way() && self.duty(now).allows("town run") {
+            self.autoplay.follow_trip = None;
+        }
     }
 
     /// What its intent allows now, anywhere (`Limits`): asked when needed, so it is never a tick
@@ -519,6 +564,12 @@ impl Client {
                 waits_for_corpse: self.waits_for_a_corpse(),
                 nearest: self.autoplay.nearest_fight,
                 targeted: self.attack_target.is_some() || self.autoplay.casting_at().is_some(),
+                swinging: self.attack_target.is_some(),
+                engaged: [self.autoplay.casting_at(), self.attack_target]
+                    .into_iter()
+                    .flatten()
+                    .any(|g| (self.world.objects.get(&g)).is_none_or(|o| o.alive_or_unknown())),
+                in_a_fight: self.in_a_fight(),
             },
             escort_due: self.escort_due(now),
             run: self.run_facts(now),
@@ -535,6 +586,9 @@ impl Client {
             },
             led: self.is_led(),
             escort_job: self.escort_job().is_some(),
+            looting: self.autoplay.corpse.is_some(),
+            giving: self.giving.is_some(),
+            dead: self.is_dead(),
             pursuit: self.pursuit_facts(),
             place: self.place_facts(),
         };
@@ -595,10 +649,14 @@ impl Client {
         let on_errand = !for_quest && self.duty(now) == Duty::MemberOnErrand;
         // A mule met first: the two took the journey from each other every few seconds
         // (a_run_stands_aside_for_the_mule).
+        let own_walk = growth.bound_landblock().is_some()
+            || self.travel_about_the_ground()
+            || matches!(self.journey_row(), Some("grow" | "keep to the area"));
         RunFacts {
             allowed: switched && !on_errand && !self.is_muling(),
             under_way: growth.town_run_under_way(),
             fight_in_hand: self.fight_in_hand(),
+            others_journey: self.traveling() && !own_walk,
         }
     }
 

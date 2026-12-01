@@ -97,7 +97,7 @@ fn a_town_run_under_way_holds_the_legs_from_exploring_and_grow() {
         run: RunFacts {
             allowed: true,
             under_way: true,
-            fight_in_hand: false,
+            ..Default::default()
         },
         ..quiet()
     });

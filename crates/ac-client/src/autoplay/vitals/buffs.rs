@@ -388,13 +388,6 @@ impl Client {
         if !urgent && cfg.out_of_combat_only && fighting {
             return false;
         }
-        // On a journey the top-ups wait: every cast roots the character
-        // where it stands, and a character with a hundred buffs to put
-        // back would never leave town. What is about to run out still
-        // goes back up on the way.
-        if !urgent && self.traveling() {
-            return false;
-        }
         if self
             .autoplay
             .last_buff

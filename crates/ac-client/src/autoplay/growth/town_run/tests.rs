@@ -467,8 +467,10 @@ fn a_due_run_leaves_the_walk_to_a_ground_for_town() {
 
     let it = crate::testkit::standing_by(&mut c, 0x8000_0001, "Drudge Skulker", 3.0);
     c.attack_target = Some(it.guid);
-    assert!(!c.grow_town_run(now, &cfg));
-    assert_eq!(c.autoplay.growth.held_back, "in a fight");
+    assert!(
+        !c.plan_now(now).has_goal("town run"),
+        "a run planned in a fight"
+    );
 
     c.attack_target = None;
     assert!(

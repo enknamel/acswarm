@@ -331,7 +331,8 @@ impl Client {
                 );
             }
         }
-        if out || self.autoplay.summoning.pending.is_some() || !self.in_a_fight() {
+        // Only in a fight (`decide::allowed`).
+        if out || self.autoplay.summoning.pending.is_some() {
             return false;
         }
         // A use while a spell is in the air is turned away as too busy.

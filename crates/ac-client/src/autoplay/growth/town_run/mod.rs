@@ -411,18 +411,8 @@ impl Client {
             self.autoplay
                 .note("something to spend again: shopping", now);
         }
-        // Only a fight in hand or a journey the growth rules did not plan (a leader's, a
-        // script's) holds a run back: a walk to a ground, back to the area or to a quest's chest is
-        // dropped for it (a_due_run_leaves_the_walk_to_a_ground_for_town, a_due_run_leaves_a_quests_walk_for_town).
-        let own_walk = self.autoplay.growth.bound.is_some()
-            || self.travel_about_the_ground()
-            || matches!(self.journey_row(), Some("grow" | "keep to the area"));
-        if self.fight_in_hand() {
-            return self.held_back("in a fight");
-        }
-        if self.traveling() && !own_walk {
-            return self.held_back("on a journey growth did not plan");
-        }
+        // A fight in hand, or a journey the growth rules did not plan, holds a new run back
+        // (`decide::run_rank`).
         // A pursued quest's giver is called on at once, ahead of the waits between runs, once the
         // server's quest log has had its say: from the board before it, a stipend on cooldown was
         // set off for at every login (a_quest_call_waits_for_the_servers_quest_log).

@@ -281,7 +281,7 @@ fn nothing_is_salvaged_while_the_character_is_hit() {
     let now = Instant::now();
     c.autoplay.attacked_by("Drudge Skulker", now);
     assert!(c.under_attack() && c.attack_target.is_none());
-    assert!(!c.autoplay_salvage(now), "salvaged under blows");
+    assert!(!c.plan_now(now).has_goal("salvage"), "salvaged under blows");
     assert_eq!(salvage_on_its_way(&c), None);
 }
 

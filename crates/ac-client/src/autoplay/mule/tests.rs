@@ -67,7 +67,7 @@ fn a_mule_is_given_its_items_only_in_view_and_in_reach() {
     assert!(c.autoplay_give(now));
     c.giving = None;
     c.attack_target = Some(0x7000_0009);
-    assert!(!c.autoplay_give(now));
+    assert!(!c.plan_now(now).has_goal("give"));
 }
 
 #[test]

@@ -158,26 +158,7 @@ impl Client {
         if !every && asked.is_empty() {
             return false;
         }
-        // A target unknown to the world counts as alive: it is still being fought.
-        let engaged = [self.autoplay.casting_at(), self.attack_target]
-            .into_iter()
-            .flatten()
-            .any(|g| {
-                self.world
-                    .objects
-                    .get(&g)
-                    .is_none_or(|o| o.alive_or_unknown())
-            });
-        // A use of a giver or a counter while the server reads is dropped, so not on those calls.
-        let between_fights = !engaged
-            && !self.under_attack()
-            && self.autoplay.corpse.is_none()
-            && self.visits.current.is_none()
-            && !self.autoplay.growth.town_run_under_way()
-            && !self.is_dead();
-        if !between_fights {
-            return false;
-        }
+        // Between fights or not is the decider's (`decide::allowed`).
         if self.autoplay.learnable.is_reading(now) {
             return true;
         }

@@ -39,7 +39,7 @@ fn a_scroll_the_character_can_learn_is_kept_and_read_once_nothing_is_fought() {
 
     c.attack_target = Some(0x5000_0001);
     c.autoplay_learn_scrolls(now);
-    assert!(!c.autoplay_read_scrolls(now));
+    assert!(!c.plan_now(now).has_goal("read scrolls"));
     assert_eq!(c.last_used, None, "read mid-fight");
     let me = c.wielder();
     assert!(me.learnable.contains(&bolt) && !me.learnable.contains(&heal));
@@ -72,8 +72,10 @@ fn a_scroll_the_character_can_learn_is_kept_and_read_once_nothing_is_fought() {
         at: glam::Vec3::ZERO,
     };
     c.visits.current = Some(crate::visit::Visit::landmark(&giver));
-    c.autoplay_read_scrolls(now);
-    assert_eq!(c.last_used, None, "read on the way to a giver");
+    assert!(
+        !c.plan_now(now).has_goal("read scrolls"),
+        "read on the way to a giver"
+    );
     c.visits.current = None;
 
     // A spell in the air: a read sent behind it is turned away busy.
@@ -105,7 +107,7 @@ fn a_scroll_the_character_can_learn_is_kept_and_read_once_nothing_is_fought() {
     assert_eq!(c.last_used, None);
     // Hit meanwhile, it stands aside for the fight.
     c.autoplay.last_hit_us = Some(Instant::now());
-    assert!(!c.autoplay_read_scrolls(now));
+    assert!(!c.plan_now(now).has_goal("read scrolls"));
     c.autoplay.last_hit_us = None;
     // Blargerton's login buffs went out in the tick he began reading and were turned away (0x1D).
     assert!(c.autoplay.cast_in_flight(now), "a cast waits on the read");

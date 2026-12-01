@@ -31,9 +31,6 @@ impl Client {
                     .get(&g.to)
                     .is_some_and(|o| o.is_character());
         }
-        if self.attack_target.is_some() || self.under_attack() || self.autoplay.corpse.is_some() {
-            return false;
-        }
         let gifts = self.gifts_tagged(|t| matches!(t, GiveTo::Player(_)));
         let Some(me) = self.my_position() else {
             return false;

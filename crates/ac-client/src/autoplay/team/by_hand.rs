@@ -60,6 +60,11 @@ impl Client {
 
     /// [`Client::autoplay_follow`] as the STEPS row `row` (its walk's owner, ended when not asked).
     fn follow_as(&mut self, row: &'static str, now: Instant, urgent: bool) -> bool {
+        // A run by hand at the vendoring panel has the legs.
+        if self.autoplay.growth.town_run_under_way() {
+            self.autoplay.follow_trip = None;
+            return false;
+        }
         self.autoplay.running = Some(row);
         let on = self.autoplay_follow(now, urgent);
         self.autoplay.running = None;

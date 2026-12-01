@@ -282,17 +282,7 @@ impl Client {
         if !team.enabled || !team.follow || team.lead || self.autoplay.team.leader {
             return false;
         }
-        // Not while on a town run of its own. A party that restocks with
-        // everyone going shops each for itself, and a follower pulled back
-        // to its leader had its walk to its own counter ended each time it
-        // closed to the following distance. The journey under way is the
-        // run's, not one after the leader. Only a run its duty lets act: under an escort's word
-        // it would hold the member nowhere (a_member_with_its_own_town_run_under_way_still_hovers_where_its_escort_sends_it).
-        let run_may_act = self.duty(now).allows("town run");
-        if self.autoplay.growth.town_run_under_way() && run_may_act {
-            self.autoplay.follow_trip = None;
-            return false;
-        }
+        // A run under way that its duty lets act leaves it out (`decide::allowed`).
         let Some(leader) = self
             .autoplay
             .team
