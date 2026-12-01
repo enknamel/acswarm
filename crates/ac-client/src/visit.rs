@@ -101,7 +101,7 @@ pub struct Visit {
     /// someone else's.
     walking: Option<Vec3>,
     /// Whose journey it sets off: the STEPS row that asked for the visit, else `Owner::Visit`.
-    owner: Owner,
+    pub(crate) owner: Owner,
     /// Its last walk had no way on foot and is flown (`fly_visit`): the flight, not a walk,
     /// takes it there while under way.
     flown: bool,

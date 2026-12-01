@@ -231,45 +231,8 @@ impl Client {
         if !self.autoplay.config.fight.enabled {
             return false;
         }
-        // Nor for a follower: it goes with its leader, and the area limits only what it fights. Save
-        // into the area's dungeon after a leader already in it: following waits outside, this goes in.
-        let leader_inside = match &area.shape {
-            Shape::Dungeon { landblock, .. } => self.followed_leader().is_some_and(|m| {
-                m.cell & 0xFFFF >= 0x100 && m.cell & 0xFFFF_0000 == landblock & 0xFFFF_0000
-            }),
-            Shape::Outline { .. } => false,
-        };
-        if self.is_led() && !leader_inside {
-            return false;
-        }
-        // Nor on a run to town or to a mule, which leave the area on purpose. At the
-        // counter, or between journeys once a corpse or a fight on the way
-        // has ended one, a walk back to the area would take the character
-        // off its run, and the run's own step, ranked below this one, would
-        // never see it again. Nor on another row's visit.
-        // A pursued quest's journeys leave it too, the player's word: back once it is done or
-        // passed over (a_pursued_quest_leaves_the_area).
-        if self.autoplay.growth.town_run_under_way()
-            || self.working_pursuit().is_some()
-            || self.kept_waiting().is_some()
-            || self.is_muling()
-            || (self.visiting().is_some() && !self.is_own_visit())
-        {
-            return false;
-        }
-        // Never in the middle of a fight: something hitting the character
-        // is fought where it stands, and so is what it has taken on.
-        if self.under_attack()
-            || self.attack_target.is_some()
-            || self.autoplay.casting_at().is_some()
-        {
-            return false;
-        }
-        // Nor while its own bodies wait: one fresh body (57) is under this row (70), so a body just
-        // outside the area walked him in and out by turns (a_body_outside_the_area_is_looted_first).
-        if !self.autoplay.facts.bodies.is_empty() {
-            return false;
-        }
+        // Whether it may (a leader, a run, a mule, a quest, a visit, a fight, its bodies) is the
+        // decider's (`decide::allowed`); this is the way back in.
         let Some((me, cell)) = self.player.as_ref().map(|p| (p.world_position(), p.cell)) else {
             return false;
         };

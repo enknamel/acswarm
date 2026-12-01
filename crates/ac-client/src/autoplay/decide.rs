@@ -30,6 +30,53 @@ pub struct Facts {
     pub run: RunFacts,
     /// A mule to load or fetch from.
     pub mule: MuleFacts,
+    /// What is under way that a row leaves to its owner.
+    pub under_way: UnderWay,
+    /// Following a leader, who walks for it (`is_led`).
+    pub led: bool,
+    /// An escort with a job: his walks are the job's (`escort_job`).
+    pub escort_job: bool,
+    /// The pursued quest as the rows weigh it.
+    pub pursuit: PursuitFacts,
+    /// Where it stands against its ground and its area.
+    pub place: PlaceFacts,
+}
+
+/// What is under way, and whose.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct UnderWay {
+    /// A journey (`traveling`).
+    pub traveling: bool,
+    /// The row whose journey it is (`journey_row`).
+    pub journey_row: Option<&'static str>,
+    /// A visit's owner (`Visits.current`).
+    pub visit: Option<crate::body::going::Owner>,
+}
+
+/// The pursued quest's facts.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PursuitFacts {
+    /// A quest is worked (`is_pursuing`).
+    pub pursuing: bool,
+    /// It is a hunt, and this landblock is one of its grounds.
+    pub hunting_here: bool,
+    /// The hunted creature's spawn spots here are known: grow goes round them.
+    pub spawn_spots_here: bool,
+    /// A line is being worked (`working_pursuit`).
+    pub working: bool,
+    /// Quests kept, and a stuck one waited on (`kept_waiting`).
+    pub kept_waiting: bool,
+}
+
+/// Where it stands against its ground and area.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PlaceFacts {
+    /// Bound for a ground on another landblock (`growth.bound`).
+    pub ground_elsewhere: bool,
+    /// Its hunting area is an outline, or another landblock's dungeon: keeping to it takes over.
+    pub area_elsewhere: bool,
+    /// The leader it follows is inside its hunting area's dungeon: keeping to it goes in after.
+    pub leader_in_area: bool,
 }
 
 /// The fight's facts: what `worth_fighting` read.
@@ -43,6 +90,8 @@ pub struct FightFacts {
     pub waits_for_corpse: bool,
     /// Metres to the nearest creature it would fight (`Autoplay.nearest_fight`).
     pub nearest: Option<f32>,
+    /// A target held, swung at or cast at, alive or not.
+    pub targeted: bool,
 }
 
 /// The town run's facts.
@@ -66,6 +115,17 @@ pub struct MuleFacts {
     pub under_way: bool,
     /// The creature in hand is finished first.
     pub fight_in_hand: bool,
+}
+
+/// What the character's intent allows anywhere, whichever row acts: the one place each limit is
+/// decided (`Client::limits`), read by the pickers (target, body, step) and the casts.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Limits {
+    /// An escort clearing his errand outdoors (section 11): every step he takes for a shot, a
+    /// stand or a body stays within `ON_ERRAND` of it, and what he fights within `CLEAR_RADIUS`.
+    pub errand: Option<glam::Vec3>,
+    /// A counter at hand outside a fight: every cast waits, a journey's buffs too; its name.
+    pub no_cast: Option<String>,
 }
 
 /// What the decider says this tick: the rows to try, in order; the first that acts has the tick.
@@ -191,6 +251,9 @@ pub fn decide(facts: &Facts) -> Plan {
 /// How pressing the goal `step` is: its place in the table unless a rule below says otherwise;
 /// nothing (left out) at zero or below.
 fn rank(step: &Step, f: &Facts) -> f32 {
+    if !allowed(step.name, f) {
+        return 0.0;
+    }
     let said = match step.name {
         "loot" => loot_rank(&f.bodies),
         "escort" => {
@@ -209,6 +272,68 @@ fn rank(step: &Step, f: &Facts) -> f32 {
         step.base
     } else {
         said.max(0.0)
+    }
+}
+
+/// Whether the goal row `name` may act at all now, whatever it would find to do: what another
+/// row has under way, and what the intent leaves to someone else.
+fn allowed(name: &str, f: &Facts) -> bool {
+    use crate::body::going::Owner;
+    let u = &f.under_way;
+    let others_visit = u
+        .visit
+        .is_some_and(|o| !matches!(o, Owner::Step(n) if n == name));
+    match name {
+        // Not on a journey (the hub, a dungeon crossed), another row's visit or a town run: a room
+        // takes that row's tick (grows_visit_across_the_facility_hub_is_not_taken_exploring). Nor
+        // for a follower: its leader walks the rooms. Nor while a quest step is worked but a hunt
+        // here: the stone for the Vortex was carried round the Mines
+        // (a_quest_step_elsewhere_is_not_taken_exploring); nor in a hunted creature's dungeon,
+        // whose spawn rooms grow goes round
+        // (a_pursued_creatures_spawn_rooms_are_gone_round_not_the_dungeon). Nor a dungeon crossed
+        // on the way to a ground elsewhere
+        // (a_dungeon_crossed_on_the_way_to_a_ground_is_not_explored_in_its_place), nor outside
+        // the area: keeping to it takes it back.
+        "explore" => {
+            let p = &f.pursuit;
+            !u.traveling
+                && !others_visit
+                && !f.run.under_way
+                && !f.led
+                && !(p.pursuing && !p.hunting_here)
+                && !(p.hunting_here && p.spawn_spots_here)
+                && !f.place.ground_elsewhere
+                && !f.place.area_elsewhere
+        }
+        // Back to the area, never for a follower outside it (it goes with its leader; into the
+        // area's dungeon after one already in it), a run to town or a mule (they leave on purpose:
+        // a walk back took the character off its run), a pursued quest (back once done or passed
+        // over: a_pursued_quest_leaves_the_area), another row's visit, a fight (fought where it
+        // stands) or its own bodies (a body just outside walked him in and out by turns:
+        // a_body_outside_the_area_is_looted_first).
+        "keep to the area" => {
+            let p = &f.pursuit;
+            !(f.led && !f.place.leader_in_area)
+                && !f.run.under_way
+                && !p.working
+                && !p.kept_waiting
+                && !f.mule.wanted
+                && !others_visit
+                && !f.fight.under_attack
+                && !f.fight.targeted
+                && f.bodies.is_empty()
+        }
+        // A run holds the legs, even on a tick it gave a fight. A follower goes with its leader,
+        // and an escort on a job walks to no ground of its own.
+        "grow" => !f.run.under_way && !f.led && !f.escort_job,
+        // A follower's way is its leader's. Its own journey taken up walks on; another waits for
+        // no journey and no target (the fight's own walk took it off the road).
+        "resume the journey" => {
+            !f.led
+                && (u.journey_row == Some("resume the journey")
+                    || (!u.traveling && !f.fight.targeted))
+        }
+        _ => true,
     }
 }
 
@@ -353,6 +478,30 @@ impl Client {
         self.grow_settle(now, &cfg);
         // What the buy list is short of (`supplies_seen`): the town run's alone.
         self.count_supplies(now);
+        // A follower's way is its leader's and an escort's is his job's: a ground walk set
+        // meanwhile, as a town run's end sets one, is let go, and a follower's kept journey too.
+        let led = self.is_led();
+        if led || self.escort_job().is_some() {
+            self.autoplay.growth.drop_ground_walk();
+        }
+        if led {
+            self.autoplay.resume_trip = None;
+        }
+    }
+
+    /// What its intent allows now, anywhere (`Limits`): asked when needed, so it is never a tick
+    /// behind the job or the counter.
+    pub(crate) fn limits(&self) -> Limits {
+        // The errand an escort clears, a pickup or hand-in outdoors (the user: stick to the note,
+        // not fight everything around the area).
+        let errand = (self.job_errand())
+            .filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)
+            .map(|e| e.at);
+        // A cast at a counter has it turn us away; in a fight the casts go on.
+        let no_cast = (!self.in_a_fight())
+            .then(|| self.counter_at_hand())
+            .flatten();
+        Limits { errand, no_cast }
     }
 
     /// This tick's facts, gathered once before any row runs and kept for the rows to read
@@ -369,6 +518,7 @@ impl Client {
                 under_attack: self.under_attack(),
                 waits_for_corpse: self.waits_for_a_corpse(),
                 nearest: self.autoplay.nearest_fight,
+                targeted: self.attack_target.is_some() || self.autoplay.casting_at().is_some(),
             },
             escort_due: self.escort_due(now),
             run: self.run_facts(now),
@@ -378,9 +528,60 @@ impl Client {
                 under_way: self.journey_row() == Some("mule"),
                 fight_in_hand: self.fight_in_hand(),
             },
+            under_way: UnderWay {
+                traveling: self.traveling(),
+                journey_row: self.journey_row(),
+                visit: self.visits.current.as_ref().map(|v| v.owner),
+            },
+            led: self.is_led(),
+            escort_job: self.escort_job().is_some(),
+            pursuit: self.pursuit_facts(),
+            place: self.place_facts(),
         };
         self.autoplay.facts = facts.clone();
         facts
+    }
+
+    /// The pursued quest's facts (`PursuitFacts`).
+    fn pursuit_facts(&self) -> PursuitFacts {
+        let here = self.player.as_ref().map_or(0, |p| p.cell >> 16);
+        let hunting_here = self.is_pursued_hunt() && self.pursued_place(here).is_some();
+        PursuitFacts {
+            pursuing: self.is_pursuing(),
+            hunting_here,
+            spawn_spots_here: hunting_here && self.hunts_spawn_spots(here),
+            working: self.working_pursuit().is_some(),
+            kept_waiting: self.kept_waiting().is_some(),
+        }
+    }
+
+    /// Where it stands against its ground and area (`PlaceFacts`).
+    fn place_facts(&self) -> PlaceFacts {
+        let Some(cell) = self.player.as_ref().map(|p| p.cell) else {
+            return PlaceFacts::default();
+        };
+        let ground_elsewhere =
+            (self.autoplay.growth.bound_landblock()).is_some_and(|lb| lb != cell >> 16);
+        let area_elsewhere = match self.hunting_area().map(|a| &a.shape) {
+            None => false,
+            Some(crate::hunt::Shape::Dungeon { landblock, .. }) => {
+                cell & 0xFFFF_0000 != landblock & 0xFFFF_0000
+            }
+            Some(crate::hunt::Shape::Outline { .. }) => true,
+        };
+        let leader_in_area = match self.hunting_area().map(|a| &a.shape) {
+            Some(crate::hunt::Shape::Dungeon { landblock, .. }) => {
+                self.followed_leader().is_some_and(|m| {
+                    m.cell & 0xFFFF >= 0x100 && m.cell & 0xFFFF_0000 == landblock & 0xFFFF_0000
+                })
+            }
+            _ => false,
+        };
+        PlaceFacts {
+            ground_elsewhere,
+            area_elsewhere,
+            leader_in_area,
+        }
     }
 
     /// The town run's facts (`RunFacts`).
@@ -451,7 +652,8 @@ impl Client {
     /// The plan the decider makes from this tick's facts.
     pub(crate) fn plan_now(&mut self, now: Instant) -> Plan {
         let facts = self.gather_facts(now);
-        decide(&facts)
+        self.autoplay.plan = decide(&facts);
+        self.autoplay.plan.clone()
     }
 }
 

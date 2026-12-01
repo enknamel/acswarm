@@ -476,8 +476,7 @@ impl Client {
     /// fights stays within [`CLEAR_RADIUS`] of it, and every step he takes for it within
     /// [`ON_ERRAND`] (the user: stick to the note, not fight everything around the area).
     pub(crate) fn errand_held_to(&self) -> Option<Vec3> {
-        let e = self.job_errand()?;
-        (e.hunt.is_empty() && e.cell & 0xFFFF < 0x100).then_some(e.at)
+        self.limits().errand
     }
 
     /// Whether a step to `p` takes him past [`ON_ERRAND`] of the errand he clears (`errand_held_to`).

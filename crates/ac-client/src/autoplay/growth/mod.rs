@@ -504,18 +504,8 @@ impl Client {
             return false;
         }
         let mode = self.grow_settle(now, &cfg);
-        // A run holds the legs even on a tick its step gave to a fight.
-        if self.autoplay.growth.run.is_some() {
-            return false;
-        }
-        // A follower goes with its leader, not to a ground of its own (`grow_hunt`): a walk there
-        // set meanwhile, as a town run's end sets one, is let go whatever the party's mode.
-        // An escort on a job with the squad walks to no ground of its own: a tick the escort row
-        // gives the fight row at the source is not one to set off for its own pursuit.
-        if self.is_led() || self.escort_job().is_some() {
-            self.autoplay.growth.drop_ground_walk();
-            return false;
-        }
+        // A run, a leader or an escort's job leaves it out (`decide::allowed`); their ground
+        // walks are let go as the tick perceives (`Client::perceive`).
         // A party that has stopped to restock does not wander off to a
         // new hunting ground in the middle of it, and nor does one that
         // has given up and stopped in town.

@@ -59,6 +59,7 @@ fn a_kept_quest_waited_on_is_not_walked_back_to_the_area() {
                 points: vec![[x, y], [x + 30.0, y], [x + 30.0, y + 30.0], [x, y + 30.0]],
             },
         });
-        assert_eq!(c.autoplay_keep_to_area(now), !keep, "kept {keep}");
+        let back = c.plan_now(now).has_goal("keep to the area") && c.autoplay_keep_to_area(now);
+        assert_eq!(back, !keep, "kept {keep}");
     }
 }

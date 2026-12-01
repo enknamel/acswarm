@@ -92,7 +92,7 @@ fn a_body_about_to_rot_comes_before_everything_but_the_reflexes() {
 }
 
 #[test]
-fn a_town_run_under_way_sits_under_exploring_and_over_grow() {
+fn a_town_run_under_way_holds_the_legs_from_exploring_and_grow() {
     let plan = decide(&Facts {
         run: RunFacts {
             allowed: true,
@@ -102,8 +102,9 @@ fn a_town_run_under_way_sits_under_exploring_and_over_grow() {
         ..quiet()
     });
     let order = goals(&plan);
-    let at = |n: &str| order.iter().position(|o| *o == n).expect(n);
-    assert!(at("explore") < at("town run") && at("town run") < at("grow"));
+    assert!(order.contains(&"town run"));
+    assert!(!order.contains(&"explore"), "a room takes the run's tick");
+    assert!(!order.contains(&"grow"), "a run holds the legs");
 }
 
 #[test]

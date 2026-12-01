@@ -557,7 +557,7 @@ fn a_body_outside_the_area_is_looted_first() {
     assert!(c.rank_of("loot", now) > 0.0, "the body is not his");
     c.autoplay.running = Some("keep to the area");
     assert!(
-        !c.autoplay_keep_to_area(now),
+        !c.plan_now(now).has_goal("keep to the area"),
         "walked back to the area from a body of his"
     );
     // Once it is emptied, back he goes.

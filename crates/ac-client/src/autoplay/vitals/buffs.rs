@@ -550,10 +550,7 @@ impl Client {
     /// protection that lapsed in it, held for a window nobody is
     /// trading at, would not go back up until the fight was over.
     pub(crate) fn counter_holding_casts(&self) -> Option<String> {
-        if self.in_a_fight() {
-            return None;
-        }
-        self.counter_at_hand()
+        self.limits().no_cast
     }
 
     /// A stronger spell than `spell` that we know, do the same thing

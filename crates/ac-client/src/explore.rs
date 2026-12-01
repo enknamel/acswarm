@@ -171,30 +171,8 @@ impl Client {
     /// Underground with nothing to fight or loot: walk into a room not yet stood in. Claims the
     /// tick while it has somewhere to go.
     pub fn autoplay_explore(&mut self, now: Instant) -> bool {
-        // Not on a journey (the hub, a dungeon crossed), another row's visit or a town run: a
-        // room takes that row's tick (grows_visit_across_the_facility_hub_is_not_taken_exploring).
-        if self.traveling()
-            || (self.visiting().is_some() && !self.is_own_visit())
-            || self.autoplay.growth.town_run_under_way()
-        {
-            return false;
-        }
-        // Nor for a follower: its leader walks the rooms, and it keeps up.
-        if self.is_led() {
-            return false;
-        }
-        // Nor while a quest step is worked but a hunt on this ground: the stone for the Vortex
-        // was carried round the Mines (a_quest_step_elsewhere_is_not_taken_exploring).
-        let here = self.player.as_ref().map_or(0, |p| p.cell >> 16);
-        let hunting_here = self.is_pursued_hunt() && self.pursued_place(here).is_some();
-        if self.is_pursuing() && !hunting_here {
-            return false;
-        }
-        // Nor in a hunted creature's dungeon: grow goes round the rooms it spawns in
-        // (a_pursued_creatures_spawn_rooms_are_gone_round_not_the_dungeon).
-        if hunting_here && self.hunts_spawn_spots(here) {
-            return false;
-        }
+        // Whether it may (a journey, a visit, a run, a leader, a quest, a ground or area
+        // elsewhere) is the decider's (`decide::allowed`); this is what there is to explore.
         let assets = self.assets.clone();
         let Some(pl) = self.player.as_mut() else {
             return false;
@@ -205,30 +183,8 @@ impl Client {
         if cell & 0xFFFF < 0x100 || !pl.in_dungeon(&assets) {
             return false;
         }
-        // Nor a dungeon crossed on the way to a ground elsewhere: the ground's walk, a step below,
-        // is taken up again (a_dungeon_crossed_on_the_way_to_a_ground_is_not_explored_in_its_place).
-        if self
-            .autoplay
-            .growth
-            .bound_landblock()
-            .is_some_and(|lb| lb != cell >> 16)
-        {
-            return false;
-        }
         let me = pl.world_position();
         let facing = facing(pl.heading);
-        // Outside the area's dungeon, keeping to the area takes it back; inside, a room not the
-        // area's own is walked through to one that is (stopping there went back and round again).
-        let elsewhere = match self.hunting_area().map(|a| &a.shape) {
-            None => false,
-            Some(crate::hunt::Shape::Dungeon { landblock, .. }) => {
-                cell & 0xFFFF_0000 != landblock & 0xFFFF_0000
-            }
-            Some(crate::hunt::Shape::Outline { .. }) => true,
-        };
-        if elsewhere {
-            return false;
-        }
         let Ok(scene) = ac_scene::landblock::load(&assets, cell & 0xFFFF_0000) else {
             return false;
         };
@@ -590,7 +546,7 @@ mod tests {
             via: None,
         }];
         assert!(
-            !c.autoplay_explore(Instant::now()),
+            !c.plan_now(Instant::now()).has_goal("explore"),
             "explored with a hand-in to make"
         );
     }

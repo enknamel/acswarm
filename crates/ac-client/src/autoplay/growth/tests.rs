@@ -251,7 +251,9 @@ fn an_escort_on_a_job_walks_to_no_ground_of_its_own() {
         squad: vec!["A".into()],
         stage: JobStage::Work,
     });
-    c.autoplay_grow(Instant::now());
+    let now = Instant::now();
+    c.perceive(now);
+    assert!(!c.plan_now(now).has_goal("grow"), "grow planned on a job");
     assert!(!c.traveling(), "he set off for his own ground");
     assert_eq!(
         c.autoplay.growth.bound, None,

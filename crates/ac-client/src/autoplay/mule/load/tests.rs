@@ -274,7 +274,7 @@ fn a_trip_to_the_mule_is_not_taken_back_to_the_area() {
         shelf: None,
     });
     assert!(
-        !c.autoplay_keep_to_area(now),
+        !c.plan_now(now).has_goal("keep to the area"),
         "walked back to the area on the way to the mule"
     );
     c.autoplay.muling.loading = false;
