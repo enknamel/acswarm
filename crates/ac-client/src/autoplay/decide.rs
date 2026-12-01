@@ -46,6 +46,22 @@ pub struct Facts {
     pub pursuit: PursuitFacts,
     /// Where it stands against its ground and its area.
     pub place: PlaceFacts,
+    /// What the recovery from a death has it do this tick (`Client::recovery_step`).
+    pub recovery: RecoveryNeed,
+}
+
+/// What a recovery from a death asks of the plan.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RecoveryNeed {
+    /// Nothing of the plan's: none under way, or its own reflex does the step.
+    #[default]
+    Own,
+    /// The buffs back before the walk back: the buffs row, nothing else.
+    Buffs,
+    /// Its body emptied: the loot row, nothing else.
+    Empty,
+    /// Walking back with a buff down: the urgent pass goes ahead of the recovery's reflex.
+    TravelUnbuffed,
 }
 
 /// What is under way, and whose.
@@ -250,11 +266,20 @@ impl Duty {
 
 /// The plan for `facts`: a pure function, so a test runs it with no client, clock or server.
 pub fn decide(facts: &Facts) -> Plan {
-    let reflexes: Vec<&'static Step> = STEPS
+    let mut reflexes: Vec<&'static Step> = STEPS
         .iter()
         .filter(|s| s.layer == Layer::Reflex)
         .filter(|s| !facts.mule_holding || super::mule::MULE_REFLEXES.contains(&s.name))
         .collect();
+    // A buff gone down on the walk back goes up first: the urgent pass ahead of the recovery,
+    // which would otherwise never let it have the tick.
+    if facts.recovery == RecoveryNeed::TravelUnbuffed {
+        let at = |n: &str| reflexes.iter().position(|s| s.name == n);
+        if let (Some(rec), Some(urgent)) = (at("recover"), at("urgent buffs")) {
+            let step = reflexes.remove(urgent);
+            reflexes.insert(rec, step);
+        }
+    }
     let held = if facts.mule_holding {
         Some("a mule holds what it is given")
     } else if facts.hand_on_keys {
@@ -269,6 +294,19 @@ pub fn decide(facts: &Facts) -> Plan {
             reflexes,
             goals: Vec::new(),
             held,
+        };
+    }
+    // A recovery from a death holds every goal but the one row its step needs, whatever the duty.
+    let only = match facts.recovery {
+        RecoveryNeed::Buffs => Some("buffs"),
+        RecoveryNeed::Empty => Some("loot"),
+        _ => None,
+    };
+    if let Some(row) = only.and_then(crate::steps::named) {
+        return Plan {
+            reflexes,
+            goals: vec![(row, row.base)],
+            held: None,
         };
     }
     let mut goals: Vec<(usize, &'static Step, f32)> = STEPS
@@ -634,9 +672,26 @@ impl Client {
             dead: self.is_dead(),
             pursuit: self.pursuit_facts(),
             place: self.place_facts(),
+            recovery: self.recovery_need(now),
         };
         self.autoplay.facts = facts.clone();
         facts
+    }
+
+    /// What the recovery's step this tick asks of the plan (`RecoveryNeed`).
+    fn recovery_need(&mut self, now: Instant) -> RecoveryNeed {
+        use crate::recovery::Action;
+        if !self.autoplay.config.enabled {
+            return RecoveryNeed::Own;
+        }
+        match self.recovery_step(now).map(|(a, _)| a) {
+            Some(Action::Buff) => RecoveryNeed::Buffs,
+            Some(Action::Empty(_)) => RecoveryNeed::Empty,
+            Some(Action::Travel(_)) if self.buff_down(now).is_some() => {
+                RecoveryNeed::TravelUnbuffed
+            }
+            _ => RecoveryNeed::Own,
+        }
     }
 
     /// The pursued quest's facts (`PursuitFacts`).

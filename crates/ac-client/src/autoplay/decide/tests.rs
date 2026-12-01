@@ -165,3 +165,33 @@ fn a_town_run_with_nothing_due_is_never_tried() {
     });
     assert!(!plan.has_goal("town run"));
 }
+
+#[test]
+fn a_recovery_from_a_death_holds_every_goal_but_the_row_its_step_needs() {
+    // Recovery called the buff, vitals and loot rows itself; the plan runs them now, whatever
+    // the duty, and nothing else meanwhile.
+    let rebuff = decide(&Facts {
+        recovery: RecoveryNeed::Buffs,
+        duty: Duty::MemberFollowing,
+        ..quiet()
+    });
+    assert_eq!(goals(&rebuff), ["buffs"]);
+    let empty = decide(&Facts {
+        recovery: RecoveryNeed::Empty,
+        duty: Duty::MemberFollowing,
+        ..quiet()
+    });
+    assert_eq!(goals(&empty), ["loot"]);
+    // Walking back with a buff down: the urgent pass goes ahead of the recovery's reflex.
+    let back = decide(&Facts {
+        recovery: RecoveryNeed::TravelUnbuffed,
+        ..quiet()
+    });
+    let reflexes: Vec<_> = back.reflexes.iter().map(|s| s.name).collect();
+    let at = |n: &str| reflexes.iter().position(|r| *r == n).expect(n);
+    assert!(at("urgent buffs") < at("recover"), "{reflexes:?}");
+    let own = decide(&quiet());
+    let reflexes: Vec<_> = own.reflexes.iter().map(|s| s.name).collect();
+    let at = |n: &str| reflexes.iter().position(|r| *r == n).expect(n);
+    assert!(at("recover") < at("urgent buffs"), "{reflexes:?}");
+}

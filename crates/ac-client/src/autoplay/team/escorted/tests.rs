@@ -473,8 +473,12 @@ fn an_escorted_member_goes_for_no_body_of_its_own_till_he_has_it_safe() {
     let down = Assignment::Errand { errand: e };
     assign(&mut c, &name, down);
     assert!(c.is_released(), "not let down to its body");
-    assert!(c.autoplay_recover(now), "let down to it, it held back");
-    assert_ne!(c.autoplay.recovery.phase, crate::recovery::Phase::None);
+    c.autoplay_recover(now);
+    assert_ne!(
+        c.autoplay.recovery.phase,
+        crate::recovery::Phase::None,
+        "let down to it, it held back"
+    );
 }
 
 #[test]
@@ -518,8 +522,12 @@ fn a_character_with_no_escort_goes_back_for_its_body_alone() {
     c.autoplay.team = Default::default();
     body_out(&mut c);
     assert!(!c.is_corpse_run_held());
-    assert!(c.autoplay_recover(now), "held with no escort");
-    assert_ne!(c.autoplay.recovery.phase, crate::recovery::Phase::None);
+    c.autoplay_recover(now);
+    assert_ne!(
+        c.autoplay.recovery.phase,
+        crate::recovery::Phase::None,
+        "held with no escort"
+    );
 }
 
 #[test]

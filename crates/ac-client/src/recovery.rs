@@ -712,7 +712,7 @@ impl Client {
                 && self
                     .going
                     .as_ref()
-                    .is_some_and(|g| g.owner == self.step_owner()),
+                    .is_some_and(|g| g.owner == crate::body::going::Owner::Step("recover")),
             open: self.world.open_container.as_ref().map(|c| c.0),
             emptying: corpse.is_some_and(|(g, _)| self.autoplay.is_at_corpse(g)),
             emptied: corpse.is_some_and(|(g, _)| self.autoplay.looted.contains(&g)),
@@ -737,9 +737,22 @@ impl Client {
     /// rest of the rules wait. A reflex, after "stay alive", the sidestep
     /// and leaving a trap.
     pub fn autoplay_recover(&mut self, now: Instant) -> bool {
-        let Some(view) = self.recovery_view(now) else {
+        // The step the tick's facts decided, else (a row called on its own) decided now.
+        let decided = match self.autoplay.recovery_action.take() {
+            Some((at, action, spot)) if at == now => Some((action, spot)),
+            _ => self.recovery_step(now),
+        };
+        let Some((action, corpse_spot)) = decided else {
             return false;
         };
+        self.recovery_act(action, corpse_spot, now)
+    }
+
+    /// The recovery's step this tick: decided once (as the facts are gathered, `Client::perceive`
+    /// before the plan), with the upkeep of a death just died. The action and where the body lay.
+    pub(crate) fn recovery_step(&mut self, now: Instant) -> Option<(Action, Option<Vec2>)> {
+        self.autoplay.recovery_action = None;
+        let view = self.recovery_view(now)?;
         let was = self.autoplay.recovery.phase;
         let corpse_spot = self.autoplay.recovery.death.map(|d| d.at.truncate());
         let action = self.autoplay.recovery.step(&view);
@@ -777,6 +790,13 @@ impl Client {
                 self.autoplay.recovery.wielded.len()
             );
         }
+        self.autoplay.recovery_action = Some((now, action.clone(), corpse_spot));
+        Some((action, corpse_spot))
+    }
+
+    /// Do the recovery's step. The buffs and the emptying of its body are the plan's buffs and
+    /// loot rows (`decide`), which hold every other goal meanwhile: this only says so.
+    fn recovery_act(&mut self, action: Action, corpse_spot: Option<Vec2>, now: Instant) -> bool {
         let status = |c: &Client| {
             let vitae = c.vitae_penalty() * 100.0;
             if vitae > 0.0 {
@@ -795,24 +815,16 @@ impl Client {
             Action::Buff => {
                 let s = status(self);
                 self.autoplay.say(Doing::Recovering, s);
-                let cast = self.autoplay_buff(now, false) || self.autoplay_vitals(now);
-                // The buff rule said what it is doing; the rest of the
-                // recovery keeps its own status.
-                if !cast && self.autoplay.recovery.phase == Phase::Rebuff {
-                    // Nothing due, or nothing castable (the wand may be
-                    // on the corpse): off we go.
-                    if self.autoplay_buffs_settled(now) {
-                        self.autoplay.recovery.buffs_done();
-                    }
+                // Nothing due, or nothing castable (the wand may be on the corpse): off we go.
+                if self.autoplay.recovery.phase == Phase::Rebuff && self.autoplay_buffs_settled(now)
+                {
+                    self.autoplay.recovery.buffs_done();
                 }
-                true
+                false
             }
             Action::Travel(death) => {
-                // A buff gone down on the way goes back up first: this reflex runs ahead of
-                // the urgent pass, which would otherwise never get the tick.
-                if self.buff_down(now).is_some() && self.autoplay_buff(now, true) {
-                    return true;
-                }
+                // A buff gone down on the way went back up first: the plan put the urgent pass
+                // ahead of this reflex (`decide`).
                 let s = status(self);
                 self.autoplay.say(Doing::Recovering, s);
                 if self.combat {
@@ -870,12 +882,11 @@ impl Client {
                 true
             }
             Action::Empty(_) => {
-                // Every item comes back (`corpse_now` on our own body); the run closes it.
-                if !self.autoplay_loot(now) {
-                    self.autoplay
-                        .say(Doing::Recovering, "emptying the corpse".to_string());
-                }
-                true
+                // Every item comes back (`corpse_now` on our own body); the plan's loot row runs it
+                // and closes it.
+                self.autoplay
+                    .say(Doing::Recovering, "emptying the corpse".to_string());
+                false
             }
             Action::Wield(guid) => {
                 let name = self.world.name_of(guid).unwrap_or_default().to_string();

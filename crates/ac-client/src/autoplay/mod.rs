@@ -223,6 +223,9 @@ pub struct Autoplay {
     pub(crate) armed_for: Option<u32>,
     /// Coming back from a death (see `crate::recovery`).
     pub recovery: crate::recovery::Recovery,
+    /// The recovery's step this tick, decided as the facts are gathered (`Client::recovery_step`):
+    /// when, what, and where the body lay before it.
+    pub(crate) recovery_action: Option<(Instant, crate::recovery::Action, Option<glam::Vec2>)>,
     /// Targets whose vulnerability is dealt with, and the one cast (element, multiplier) if any.
     vulned: Vec<(u32, Option<(ac_world::elements::Element, f32)>)>,
     last_vuln: Option<Instant>,
