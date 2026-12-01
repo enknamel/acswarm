@@ -64,7 +64,7 @@ Each tick, after the housekeeping:
   fought (an escort's road, standing, errand; a follower's leader radius).
 - The escort row no longer moves the job's stage (Halt is the job step's), and an escort standing
   for one behind never tells the squad he fights (the two waited on each other).
-- One list of the bodies to open (`bodies_for_us`), read by the decider and the loot chooser
+- One list of the bodies to open (`corpses_to_open`), read by the decider and the loot chooser
   alike: on the road a sought body planned the loot and the chooser opened another.
 
 - The town run's own holds (the waits between runs, no slot for the money, a quest under way,

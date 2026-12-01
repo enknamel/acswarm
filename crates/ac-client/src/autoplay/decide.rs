@@ -781,7 +781,7 @@ impl Client {
         // pursued quest creature's, whose drop is the quest's (8 Diamond Golems, none opened).
         let hit = self.under_attack() && self.world.open_container.is_none();
         let pressed = hit || self.is_fight_joined();
-        (self.bodies_for_us(me, now).into_iter())
+        (self.corpses_to_open(me, now).into_iter())
             .map(|o| {
                 // A corpse we never saw appear is taken as fresh, as the looting assumes too.
                 let seen = self.autoplay.corpse_seen.since(&o.guid).unwrap_or(now);

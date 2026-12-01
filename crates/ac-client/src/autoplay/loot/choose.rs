@@ -906,9 +906,9 @@ impl Client {
     fn corpse_to_open(&self, me: glam::Vec3, now: Instant) -> Option<(Duration, f32, u32, String)> {
         let seen_at = &self.autoplay.corpse_seen;
         let sought = self.sought_body();
-        // The decider's list (`bodies_for_us`): what the looting goes to and what the next fight
+        // The decider's list (`corpses_to_open`): what the looting goes to and what the next fight
         // waits on cannot come apart (see [`Client::corpse_for_us`]).
-        (self.bodies_for_us(me, now).into_iter())
+        (self.corpses_to_open(me, now).into_iter())
             .filter_map(|o| Some((o.world_pos()?.distance(me), o)))
             .map(|(d, o)| {
                 let seen = seen_at.since(&o.guid).unwrap_or(now);

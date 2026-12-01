@@ -347,7 +347,7 @@ impl Client {
     /// (`bodies_waiting`) and the chooser (`corpse_to_open`) read, so what is planned and what is
     /// opened cannot come apart. Hit lately, only one opened under blows; on the way somewhere
     /// with road looting off, only the body in hand and a pursued one (the player's choice).
-    pub(crate) fn bodies_for_us(
+    pub(crate) fn corpses_to_open(
         &self,
         me: glam::Vec3,
         now: Instant,
