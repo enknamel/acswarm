@@ -974,3 +974,87 @@ fn what_an_escort_may_fight_is_decided_by_his_place_on_the_job() {
     errand.cell = 0xABB4_0019;
     assert_eq!(c.limits().fight, FightScope::Nothing);
 }
+
+/// Blargerton restocked at Master Celdiseth's counter, his job at Gather by the squad's stone
+/// 4.5 km off, played `secs` at 200 ms frames (ten sessions, as live) with his body held where it
+/// stands for the first `pinned` seconds; how far he got.
+fn escort_from_the_master_mage(secs: u32, pinned: f32) -> (f32, String) {
+    const COUNTER: u32 = 0x9AEB_0102;
+    let stone = Vec3::new(28706.2, 41187.0, 100.0);
+    let mut c = testkit::character_of_level(testkit::game_data(), 120);
+    let inside = Vec3::new(29652.8, 45251.4, 19.2);
+    testkit::stand(
+        &mut c,
+        COUNTER,
+        inside - ac_world::landblock_origin(COUNTER),
+    );
+    let (inside, cell) = crate::walk_trial::on_floor(&mut c, inside);
+    testkit::stand(&mut c, cell, inside - ac_world::landblock_origin(cell));
+    c.world.player_guid = Some(0x5000_0001);
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = stone;
+    a.cell = 0x95D6_0000;
+    a.squad.sworn = true;
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(EscortJob {
+        quest: "gottamiannote4award".into(),
+        squad: vec!["Squad A".into()],
+        stage: JobStage::Gather {
+            cell: 0x95D6_0000,
+            at: stone,
+        },
+    });
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(200);
+    let mut furthest = 0.0f32;
+    let mut held: Option<(u32, Vec3)> = None;
+    for tick in 0..secs * 5 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(Duration::from_secs(5));
+        if (tick as f32) * 0.2 < pinned {
+            // Held where it stood (out of the door), as live: the flight never rose.
+            let (cell, at) = *held.get_or_insert_with(|| {
+                let pl = c.player.as_ref().unwrap();
+                (pl.cell, pl.world_position())
+            });
+            testkit::stand(&mut c, cell, at - ac_world::landblock_origin(cell));
+        }
+        let p = c.my_position().unwrap();
+        furthest = furthest.max(p.truncate().distance(inside.truncate()));
+    }
+    (furthest, c.autoplay.status.clone())
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_at_the_master_mages_counter_sets_off_for_his_gathering() {
+    // Live (2026-12-01): restocked at Master Celdiseth's, the job moved to Gather at the squad's
+    // stone 4.5 km off.
+    let (furthest, status) = escort_from_the_master_mage(60, 0.0);
+    assert!(furthest > 100.0, "never got going: {furthest} m, {status}");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_stalled_flight_is_flown_again_never_refused() {
+    // Live: his flight out stalled, the journey was refused and the refusal kept while he stood,
+    // so he stood "waiting" on "no way" for good. Nothing is out of a flight's reach.
+    let (furthest, status) = escort_from_the_master_mage(60, 4.0);
+    assert!(
+        furthest > 100.0,
+        "stood after a stalled flight: {furthest} m, {status}"
+    );
+}

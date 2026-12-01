@@ -202,14 +202,21 @@ impl Client {
     }
 
     /// The journey to `goal` set off flown, `owner`'s refusals forgotten; blocked when
-    /// the body may not fly, it is flown already, or the trip planner still has no way. A flight
-    /// to the same goal before a hop is no bar: the ruins flown, the catacombs are flown afresh.
+    /// the body may not fly or the trip planner still has no way. Nothing is out of a flight's
+    /// reach: one flown already that stalled is flown again from here, never kept refused
+    /// (Blargerton stood at the Master Mage's for good on one stalled takeoff:
+    /// a_stalled_flight_is_flown_again_never_refused).
     pub(crate) fn fly_journey(&mut self, owner: Owner, goal: Goal, now: Instant) -> Did {
         let Some(to) = goal.place().map(|p| p.at.truncate()) else {
             return Did::blocked("no place to fly to");
         };
-        if !self.movement_rules.limits().noclip || self.is_journey_flown() {
+        if !self.movement_rules.limits().noclip {
             return Did::blocked("no way left, and no flying it");
+        }
+        if self.is_journey_flown() {
+            tracing::info!("travel: the flight stalled; flown again from here");
+            self.cancel_travel();
+            self.travel.state.flown = false;
         }
         tracing::info!("travel: no way left on foot; the journey is flown");
         // One under way stands till its flight is planned (`plan_again`): cancelled first, its
