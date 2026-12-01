@@ -168,6 +168,9 @@ fn sample(client: &Client) -> Value {
         "status": client.autoplay.status,
         // The character's path down the intent tree (docs/intent-tree.md).
         "intent": client.intent_path().to_string(),
+        // Flying (noclip) and whether a route's flown leg has it: a flight that never rose is
+        // told from a walk that stood.
+        "fly": [client.noclip(), client.steering.flying],
         // The decider's plan this tick: the goals tried, in order (docs/decider.md).
         "plan": client.autoplay.plan.ranking().iter().map(|(n, _)| *n).collect::<Vec<_>>(),
         "target": target,
