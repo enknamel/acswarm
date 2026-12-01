@@ -343,6 +343,32 @@ impl Client {
         on_the_floor || self.own_body_still_falling(now)
     }
 
+    /// The bodies the looting goes to now, `me` where it stands: the one list both the decider
+    /// (`bodies_waiting`) and the chooser (`corpse_to_open`) read, so what is planned and what is
+    /// opened cannot come apart. Hit lately, only one opened under blows; on the way somewhere
+    /// with road looting off, only the body in hand and a pursued one (the player's choice).
+    pub(crate) fn bodies_for_us(
+        &self,
+        me: glam::Vec3,
+        now: Instant,
+    ) -> Vec<&ac_world::WorldObject> {
+        let room = self.room_for_loot();
+        let sought = self.sought_body();
+        let hit = self.under_attack() && self.world.open_container.is_none();
+        // The body held open, or being opened: only the looting closes it. One walked to is ours
+        // while `corpse_for_us` says so: a better claim heard meanwhile lets the walk go
+        // (a_walk_to_a_body_this_character_has_given_up_on_is_let_go_of).
+        let in_hand = self.autoplay.corpse.map(|(guid, ..)| guid);
+        let passing = !self.autoplay.config.loot.on_the_road && self.on_its_way();
+        self.world
+            .objects
+            .values()
+            .filter(|o| !passing || in_hand == Some(o.guid) || sought == Some(o.guid))
+            .filter(|o| !hit || self.can_open_under_blows(o, me))
+            .filter(|o| in_hand == Some(o.guid) || self.corpse_for_us(o, me, now, room))
+            .collect()
+    }
+
     /// Whether the body `o` is one this character would walk to and
     /// empty from where it stands (`me`): a corpse, waiting and its own
     /// ([`Autoplay::corpse_owed`]), not a mate's to open

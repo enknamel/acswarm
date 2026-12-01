@@ -704,30 +704,14 @@ impl Client {
     /// casts: exactly the ones `autoplay_loot` chooses among.
     fn bodies_waiting(&self, now: Instant) -> Vec<(Duration, bool)> {
         use crate::autoplay::CORPSE_LIFE;
-        let room = self.room_for_loot();
         let Some(me) = self.my_position() else {
             return Vec::new();
         };
-        // Hit lately, nothing is picked up but a body already open: the fight that came first, a
-        // pile of bodies or one about to rot. The player's exceptions, each opened between casts
-        // over the fight (`Client::can_open_under_blows`): a body close by, and a pursued quest
-        // creature's, whose drop is the quest's (8 Diamond Golems, none opened).
-        let sought = self.sought_body();
+        // Between casts over the fight (`Client::can_open_under_blows`): a body close by, and a
+        // pursued quest creature's, whose drop is the quest's (8 Diamond Golems, none opened).
         let hit = self.under_attack() && self.world.open_container.is_none();
         let pressed = hit || self.is_fight_joined();
-        // The body in hand, or the one being walked to: this character has it open on the
-        // server or is most of the way there, and only the looting closes it.
-        let in_hand = self.autoplay.corpse_claim(now).map(|(guid, _)| guid);
-        // The player's choice: on the way somewhere, no new body but a pursued one.
-        let passing = !self.autoplay.config.loot.on_the_road && self.on_its_way();
-        self.world
-            .objects
-            .values()
-            .filter(|o| !passing || in_hand == Some(o.guid) || sought == Some(o.guid))
-            // Exactly the bodies the looting would go to: nine characters once stopped fighting
-            // for a floor of bodies that were all somebody else's.
-            .filter(|o| !hit || self.can_open_under_blows(o, me))
-            .filter(|o| in_hand == Some(o.guid) || self.corpse_for_us(o, me, now, room))
+        (self.bodies_for_us(me, now).into_iter())
             .map(|o| {
                 // A corpse we never saw appear is taken as fresh, as the looting assumes too.
                 let seen = self.autoplay.corpse_seen.since(&o.guid).unwrap_or(now);

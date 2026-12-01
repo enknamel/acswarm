@@ -905,21 +905,10 @@ impl Client {
     /// the one closest to rotting, then the nearest; hit lately, only one opened under blows.
     fn corpse_to_open(&self, me: glam::Vec3, now: Instant) -> Option<(Duration, f32, u32, String)> {
         let seen_at = &self.autoplay.corpse_seen;
-        let room = self.room_for_loot();
         let sought = self.sought_body();
-        // Hit lately, only a body opened under blows (`can_open_under_blows`), as the worth says.
-        let hit = self.under_attack() && self.world.open_container.is_none();
-        self.world
-            .objects
-            .values()
-            .filter(|o| !hit || self.can_open_under_blows(o, me))
-            // Not emptied, not set aside, something there is room for,
-            // close by on this floor or where one of this character's
-            // kills fell, not one of the others' to open, and not another
-            // player's remains. The one rule every part of this asks, so
-            // what the looting goes to and what the next fight waits on
-            // cannot come apart (see [`Client::corpse_for_us`]).
-            .filter(|o| self.corpse_for_us(o, me, now, room))
+        // The decider's list (`bodies_for_us`): what the looting goes to and what the next fight
+        // waits on cannot come apart (see [`Client::corpse_for_us`]).
+        (self.bodies_for_us(me, now).into_iter())
             .filter_map(|o| Some((o.world_pos()?.distance(me), o)))
             .map(|(d, o)| {
                 let seen = seen_at.since(&o.guid).unwrap_or(now);
