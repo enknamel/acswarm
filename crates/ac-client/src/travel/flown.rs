@@ -56,7 +56,7 @@ impl Client {
     }
 
     /// Whether the journey's walk under way is flown high out of every creature's reach: the body
-    /// and its party may fly (`can_party_fly`), its intent wants it (`is_job_flown_high`), and it
+    /// may fly (every one of its party always may), its intent wants it (`is_job_flown_high`), and it
     /// stands outdoors, as the walk's end does (a portal's mouth, an NPC, the goal). The trip stays
     /// the planner's (the user's rule).
     pub(crate) fn is_walk_flown_high(&self) -> bool {
@@ -66,7 +66,7 @@ impl Client {
         // One shorter than `SHORT_LEG` from where the step began is walked (the user's choice).
         let from = self.travel.state.from;
         let long = end.is_some_and(|e| from.is_none_or(|f| f.distance(e.at) >= SHORT_LEG));
-        self.can_party_fly()
+        self.movement_rules.limits().noclip
             && self.is_job_flown_high()
             && outdoors(mine)
             && end.is_some_and(|e| outdoors(e.cell))
@@ -144,7 +144,7 @@ impl Client {
             .fly_to
             .is_some_and(|f| to.is_some_and(|g| g.distance(f) <= 1.0));
         let flies = flown || self.is_dungeon_portal_step();
-        if !self.can_party_fly() || !flies || self.travel.state.flown {
+        if !self.movement_rules.limits().noclip || !flies || self.travel.state.flown {
             return false;
         }
         tracing::info!("travel: step {}: {why}; flown", self.travel.step);
@@ -158,7 +158,7 @@ impl Client {
     /// the Halls of Metos portal: a_corridor_stretch_with_no_way_on_foot_is_flown). `false` when
     /// the body may not fly or the step is flown already.
     pub(super) fn fly_stretch(&mut self, why: &str) -> bool {
-        if !self.can_party_fly() || self.travel.state.flown {
+        if !self.movement_rules.limits().noclip || self.travel.state.flown {
             return false;
         }
         tracing::info!(
@@ -211,7 +211,7 @@ impl Client {
         let Some(to) = goal.place().map(|p| p.at.truncate()) else {
             return Did::blocked("no place to fly to");
         };
-        if !self.can_party_fly() {
+        if !self.movement_rules.limits().noclip {
             return Did::blocked("no way left, and no flying it");
         }
         if self.is_journey_flown() {

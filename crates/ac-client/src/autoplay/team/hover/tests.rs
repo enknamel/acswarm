@@ -1101,7 +1101,6 @@ fn member_aloft_with_escort_here(kind: ac_scene::nav::EdgeKind, off: f32) -> (Cl
             waypoints: vec![point(him.world), point(far)],
             next: 1,
         }),
-        can_fly: true,
         ..Default::default()
     });
     c.autoplay.team = testkit::view_of(vec![him]);

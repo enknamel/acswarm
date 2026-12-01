@@ -21,8 +21,6 @@ pub(crate) struct PartyMeans {
     pub quests: Vec<String>,
     /// Every one of it, as a portal's bitmask reads them.
     pub who: Traveller,
-    /// Every one of it may fly.
-    pub can_fly: bool,
 }
 
 impl PartyMeans {
@@ -65,7 +63,6 @@ impl Client {
             high: 0,
             quests: self.travel.quests_done.clone(),
             who: self.traveller(),
-            can_fly: self.movement_rules.limits().noclip,
         };
         let mates = self.party_mates();
         if mates.is_empty() {
@@ -85,15 +82,7 @@ impl Client {
                 .who
                 .with(live.map(|l| l.traveller).unwrap_or_default());
         }
-        means.can_fly = self.can_party_fly();
         means
-    }
-
-    /// Whether its journeys may be flown: it and its whole party may fly, one heard only on the
-    /// board not. Asked every frame, so nothing is copied.
-    pub(crate) fn can_party_fly(&self) -> bool {
-        let theirs = |m: &&Mate| m.live.as_ref().is_some_and(|l| l.can_fly);
-        self.movement_rules.limits().noclip && self.party_mates().iter().all(theirs)
     }
 }
 

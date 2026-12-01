@@ -163,11 +163,10 @@ pub struct Live {
     pub teleported_at: Option<std::time::Instant>,
     /// Walking its leader's route, how far behind him along it (metres; a portal counts nothing).
     pub behind: Option<f32>,
-    /// Read for a follower only: the quest flags it holds, its portal bars and whether it may fly,
-    /// what its leader's journey may use (`Client::party_means`).
+    /// Read for a follower only: the quest flags it holds and its portal bars, what its leader's
+    /// journey may use (`Client::party_means`). Flying every one always may.
     pub quests_done: Vec<String>,
     pub traveller: ac_world::portals::Traveller,
-    pub can_fly: bool,
     /// Flying now (no-clip), on a route's flown leg or held in the air: its route there is flown.
     pub aloft: bool,
 }
@@ -490,7 +489,6 @@ impl Client {
                 Vec::new()
             },
             traveller: self.traveller(),
-            can_fly: self.movement_rules.limits().noclip,
             aloft: self.noclip(),
         }
     }

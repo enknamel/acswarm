@@ -132,13 +132,10 @@ pub fn mate(guid: u32, name: &str) -> Mate {
     }
 }
 
-/// A mate played in this process, flying allowed: seen live, as a squad is.
+/// A mate played in this process: seen live, as a squad is.
 pub fn mate_played_here(guid: u32, name: &str) -> Mate {
     Mate {
-        live: Some(crate::autoplay::Live {
-            can_fly: true,
-            ..Default::default()
-        }),
+        live: Some(crate::autoplay::Live::default()),
         ..mate(guid, name)
     }
 }

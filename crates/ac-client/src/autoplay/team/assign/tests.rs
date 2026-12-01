@@ -114,10 +114,10 @@ fn at_work_the_squad_hovers_over_his_errand_and_only_its_owner_is_sent_down() {
         Assignment::Errand { errand: note },
         "at its errand, clear: down to it"
     );
-    // One of the party heard only on the board, whose flying is unknown: none goes up, all walk
-    // his route (the party's one journey, `can_party_fly`).
+    // One of the party heard only on the board flies as any (the user, 2026-12-01: "all can
+    // always fly").
     c.autoplay.team.mates[1].live = None;
-    assert_eq!(of(&c, "Squad A"), Assignment::Follow, "one may not fly");
+    assert_eq!(of(&c, "Squad A"), hover, "one heard only on the board");
     c.autoplay.team.mates[1].live = c.autoplay.team.mates[0].live.clone();
     // Flying refused: nobody is sent out of reach, they walk his route.
     c.movement_rules = crate::player::MovementRules::ServerSafe;

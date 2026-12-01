@@ -479,7 +479,7 @@ impl Client {
     /// highest level, and whether the journey is flown over any cliff (`flown::fly_journey`).
     pub fn travel_prefs(&self) -> Prefs {
         let party = self.party_means();
-        let flies = party.can_fly && self.travel.fly_to.is_some();
+        let flies = self.movement_rules.limits().noclip && self.travel.fly_to.is_some();
         Prefs {
             flies,
             top_level: party.high,
