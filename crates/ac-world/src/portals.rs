@@ -47,13 +47,24 @@ pub const NO_NPK: u32 = 0x08;
 pub const ONLY_OLTHOI: u32 = 0x40;
 pub const NO_VITAE: u32 = 0x100;
 
-/// The character asking to use a portal, as its bitmask is checked against.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The character asking to use a portal, as its bitmask is checked against; or a party travelling
+/// together, barred where any one of it is (`Traveller::with`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Traveller {
-    /// `PlayerKillerStatus` (`object::pk_status`), 0 unknown: then no PK bar is read into it.
+    /// `PlayerKillerStatus` (`object::pk_status`, a bit each, a party's or'd); 0 unknown.
     pub pk_status: u32,
-    /// Weakened by vitae now.
+    /// Weakened by vitae now (any one of a party).
     pub vitae: bool,
+}
+
+impl Traveller {
+    /// This traveller and `other` going through together: a portal barring either bars both.
+    pub fn with(self, other: Traveller) -> Traveller {
+        Traveller {
+            pk_status: self.pk_status | other.pk_status,
+            vitae: self.vitae || other.vitae,
+        }
+    }
 }
 
 impl Portal {
@@ -98,7 +109,7 @@ impl Portal {
     /// Being a player killer is what the character is, never a way to a route.
     pub fn admits(&self, who: Traveller) -> bool {
         use crate::object::pk_status;
-        let barred = |bit: u32, status: u32| self.bitmask & bit != 0 && who.pk_status == status;
+        let barred = |bit: u32, status: u32| self.bitmask & bit != 0 && who.pk_status & status != 0;
         self.bitmask != 0
             && self.bitmask & ONLY_OLTHOI == 0
             && !barred(NO_PK, pk_status::PK)

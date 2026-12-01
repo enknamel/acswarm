@@ -343,6 +343,8 @@ pub struct Prefs {
     pub in_dungeon: bool,
     /// Who travels: a portal whose bitmask bars them is left out (`Portal::admits`).
     pub who: portals::Traveller,
+    /// A party's highest level (planned at its lowest): a portal's range takes both; 0 alone.
+    pub top_level: u32,
     /// A portal asking a flag not held is taken at this many seconds more; `None` leaves it out.
     /// A figure past any journey's finds the way that needs the fewest flags.
     pub flag_seconds: Option<f32>,
@@ -367,6 +369,7 @@ impl Prefs {
             use_recalls: true,
             in_dungeon: false,
             who: portals::Traveller::default(),
+            top_level: 0,
             flag_seconds: None,
             flies: false,
         }
@@ -583,10 +586,13 @@ pub fn plan_with_ways(
     for n in portals::npc_ways().iter().chain(&ways.npcs) {
         has_portal.insert(n.cell & 0xFFFF_0000);
     }
-    let flags_held = |p: &&Portal| level == 0 || p.usable_by(level, quests_done);
-    let flag_asked = |p: &&Portal| {
-        prefs.flag_seconds.is_some() && p.usable_by(level, std::slice::from_ref(&p.quest))
+    // A party's whole level range: its lowest (`level`) and its highest (`Prefs::top_level`).
+    let in_range = |p: &Portal, quests: &[String]| {
+        p.usable_by(level, quests) && (prefs.top_level == 0 || p.usable_by(prefs.top_level, quests))
     };
+    let flags_held = |p: &&Portal| level == 0 || in_range(p, quests_done);
+    let flag_asked =
+        |p: &&Portal| prefs.flag_seconds.is_some() && in_range(p, std::slice::from_ref(&p.quest));
     let npc_portals: Vec<Portal> = ways.npcs.iter().map(portals::NpcWay::as_portal).collect();
     let usable: Vec<&Portal> = portals::all()
         .iter()
@@ -967,6 +973,84 @@ mod tests {
                 assert!(p.admits(npk), "{name} bars a non-PK");
             }
         }
+    }
+
+    #[test]
+    fn a_party_is_planned_only_through_portals_every_one_of_it_may_take() {
+        // A level 120 escort and his level 5 squad travel one journey (the user, 2026-12-01):
+        // planned for him alone it took portals that turn them away.
+        let from = holtburg();
+        let party = Prefs {
+            top_level: 120,
+            ..Prefs::quick()
+        };
+        let takes = |p: &Portal, level: u32| p.usable_by(level, &[]);
+        let ways = |t: &Trip| -> Vec<&'static Portal> {
+            (t.steps.iter())
+                .filter_map(|s| match s {
+                    Step::Portal { name, mouth, .. } => crate::portals::all()
+                        .iter()
+                        .find(|p| p.name == *name && p.from.distance(mouth.at) < 1.0),
+                    _ => None,
+                })
+                .collect()
+        };
+        // Past a portal capping the level (theirs alone) or asking one (his alone): its exit.
+        let open = || (crate::portals::all().iter()).filter(|p| p.quest.is_empty());
+        let capped = open().filter(|p| (5..120).contains(&p.max_level));
+        let asking = open()
+            .filter(|p| p.min_level > 5 && p.min_level <= 120)
+            .take(15);
+        let goals: Vec<&Portal> = capped.chain(asking).collect();
+        let (mut his_bar_them, mut theirs_bar_him) = (0, 0);
+        for p in goals {
+            let goal = Place {
+                at: p.to,
+                cell: p.to_cell,
+            };
+            let barring = |level: u32, other: u32| {
+                let t = plan_with(from, goal, level, &[], &[], Prefs::quick());
+                t.as_ref()
+                    .is_some_and(|t| ways(t).iter().any(|w| !takes(w, other)))
+            };
+            his_bar_them += barring(120, 5) as u32;
+            theirs_bar_him += barring(5, 120) as u32;
+            for w in plan_with(from, goal, 5, &[], &[], party)
+                .iter()
+                .flat_map(ways)
+            {
+                assert!(
+                    takes(w, 5) && takes(w, 120),
+                    "{} turns one of the party away",
+                    w.name
+                );
+            }
+        }
+        assert!(
+            his_bar_them > 0 && theirs_bar_him > 0,
+            "{his_bar_them} {theirs_bar_him}"
+        );
+        // Bars too: a portal barring any one of a party bars it.
+        use crate::object::pk_status;
+        let npk = crate::portals::Traveller {
+            pk_status: pk_status::NPK,
+            vitae: false,
+        };
+        let pk = crate::portals::Traveller {
+            pk_status: pk_status::PK,
+            vitae: false,
+        };
+        let both = npk.with(pk);
+        let no_npk = (crate::portals::all().iter())
+            .find(|p| p.bitmask & crate::portals::NO_NPK != 0 && p.admits(pk));
+        let no_npk = no_npk.expect("a portal barring non-PKs only");
+        assert!(
+            !no_npk.admits(both),
+            "{} lets a party with a non-PK through",
+            no_npk.name
+        );
+        let weak = crate::portals::Traveller { vitae: true, ..pk };
+        assert!(pk.with(weak).vitae, "one with vitae is the party's");
     }
 
     #[test]
