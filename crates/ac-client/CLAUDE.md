@@ -19,9 +19,9 @@ One `Client` per game session: connection, `World`, body, the manual actions a U
   for a leader played by hand, and a squad's founder (`is_squad_founder`) always; always `autoplay_close_unwanted_window()`
 - with autoplay off, `autoplay_by_hand()`: the team rules a player keeps, and then it returns, as
   it does with no character in the world
-- `autoplay_watch_the_ground()`, whose clocks are wound before any step can claim the tick
-- every `steps::HOUSEKEEPING` row; `steps::reflexes()` in table order, each once and only from the
-  table; then `gather_facts()` once and `decide()` (`autoplay/decide.rs`, docs/decider.md): the plan's reflexes, then its goals. No row runs that the plan leaves out; the first that acts sets `Autoplay.step`.
+- `autoplay_watch_the_ground()`, then `perceive()`: what any row reads, kept current every tick
+- every `steps::HOUSEKEEPING` row; `gather_facts()` once, `decide()` (`autoplay/decide.rs`): the plan's
+  reflexes, then its goals; no row runs unplanned, and `limits()` says what any may fight or cast
 - then `settle_going()`: a row's walk it did not ask for ends, and `settle_journey()` holds a row's
   journey while another row acts and puts it down (broken off) once its row stands aside
 

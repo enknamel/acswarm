@@ -41,14 +41,16 @@ scoring. A reflex is paid for by every tick it claims, so it has to be
 worth the tick: a projectile that cannot hurt the character is stepped
 out of the way of only when the moment is going spare (`dodge`).
 
-**Goals: utility.** The goal rows of `steps::STEPS` are scored from the
-world each tick and the best one that acts takes the tick. A goal with
-no curve of its own is worth its place in the table, so the order holds
-until a curve is written on purpose. Looting has one: a body is worth
-more every second it waits and each body still on the floor adds to it,
-so past about a third of its life a body outranks starting another
-fight. Scoring stays cheap, a few sums per goal and no allocation,
-because it runs per session per tick.
+**Goals: the decider.** Which goal rows run, and in what order, is decided once a tick by
+`decide()` (`autoplay/decide.rs`, docs/decider.md) from facts gathered once (`gather_facts`),
+never by a row asking another row's state. Its stage tables are the intent's (which rows its
+duty allows), its `allowed` rules say when a row may act at all (a journey, a visit, a run, a
+leader, a fight, a body open), and its ranks order the rest: a goal is worth its place in the
+table unless a rule says otherwise. Looting has one: a body is worth more every second it waits
+and each body still on the floor adds to it, so past about a third of its life a body outranks
+starting another fight. What any row may fight, step to or cast is `limits()`, read by the
+pickers. The perception every row reads (tags, needs, the party's mode) is refreshed each tick
+first (`perceive`), so none goes stale while the row that once kept it stands aside.
 
 **Housekeeping: every tick, never claiming it.** `steps::HOUSEKEEPING`
 holds what the server does on the spot with no walk, no animation and

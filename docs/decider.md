@@ -51,6 +51,25 @@ Each tick, after the housekeeping:
 - **The intent tree** (docs/intent-tree.md) names the intent; the stage tables
   (docs/squad-design.md section 12) are `decide`'s tables.
 
-## Built
+## Built (2026-11-30)
 
-See the commits; each phase is on main with tests that fail without it.
+- The tick perceives, gathers its facts and plans; `steps::weigh`, the `worth_*` scorers and
+  `weigh_duties` are gone, and telemetry carries the plan.
+- `perceive`: tags and salvage bags (were the salvage row's), the party's mode (the town run's and
+  grow's), the buy list's shortfall (the town run's), and the walks a follower or escort lets go.
+- `allowed` holds the stand-aside rules of explore, keep to the area, grow, resume the journey,
+  read scrolls, salvage, give, summon, the buff top-ups, catch up and follow; `run_rank` the town
+  run's fight and journey holds. Those rows no longer read another row's state.
+- `limits`: the errand leash, the counter's hold on casts (a journey's buffs too), what may be
+  fought (an escort's road, standing, errand; a follower's leader radius).
+- The escort row no longer moves the job's stage (Halt is the job step's), and an escort standing
+  for one behind never tells the squad he fights (the two waited on each other).
+- One list of the bodies to open (`bodies_for_us`), read by the decider and the loot chooser
+  alike: on the road a sought body planned the loot and the chooser opened another.
+
+## Left
+
+- The town run's own holds (the pursuit hold, the party's mode, the quest buy wait) are still
+  inside `grow_town_run`; they read its own state and the quest's, not another row's.
+- Recovery still calls the buff, vitals and loot rows itself while it rebuffs and empties its
+  body: a death's recovery is a small plan of its own, run as one reflex.
