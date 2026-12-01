@@ -525,7 +525,7 @@ fn an_escort_waits_for_one_of_its_squad_more_than_twenty_metres_behind() {
         c.autoplay.status
     );
     let row = crate::steps::named("escort").expect("a STEPS row");
-    assert!(row.worth(&c, now) > 0.0);
+    assert!(c.rank_of(row.name, now) > 0.0);
     c.autoplay.job.as_mut().unwrap().stage = crate::autoplay::JobStage::Park {
         cell: 0xA9B4_0019,
         at: me,

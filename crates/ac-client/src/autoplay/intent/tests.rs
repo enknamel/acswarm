@@ -136,12 +136,12 @@ fn escort_on_the_road() -> Client {
 #[test]
 fn an_escort_leading_his_squad_weighs_no_row_of_a_hunters_own() {
     let now = std::time::Instant::now();
-    let alone = named("Fletch");
-    let goals = alone.weigh_duties(now);
-    assert!(goals.has_row("grow") && goals.has_row("read scrolls"));
-    let c = escort_on_the_road();
+    let mut alone = named("Fletch");
+    let goals = alone.plan_now(now);
+    assert!(goals.has_goal("grow") && goals.has_goal("read scrolls"));
+    let mut c = escort_on_the_road();
     assert_eq!(c.duty(now), Duty::EscortLeading);
-    let goals = c.weigh_duties(now);
+    let goals = c.plan_now(now);
     for row in [
         "grow",
         "explore",
@@ -151,7 +151,7 @@ fn an_escort_leading_his_squad_weighs_no_row_of_a_hunters_own() {
         "keep to the area",
     ] {
         assert!(
-            !goals.has_row(row),
+            !goals.has_goal(row),
             "{row} weighed for an escort on the road"
         );
     }
@@ -172,14 +172,14 @@ fn a_squad_member_runs_its_pursuit_only_once_let_go_to_its_errand() {
     him.squad.job = Some(working());
     c.autoplay.team = testkit::view_of(vec![him]);
     assert_eq!(c.duty(now), Duty::MemberFollowing);
-    let goals = c.weigh_duties(now);
-    assert!(!goals.has_row("grow") && !goals.has_row("read scrolls"));
+    let goals = c.plan_now(now);
+    assert!(!goals.has_goal("grow") && !goals.has_goal("read scrolls"));
     c.autoplay.team.mates[0].squad.job.as_mut().unwrap().stage = JobStage::Park {
         cell: HOLTBURG,
         at: Vec3::ZERO,
     };
     assert_eq!(c.duty(now), Duty::MemberStanding);
-    assert!(!c.weigh_duties(now).has_row("grow"));
+    assert!(!c.plan_now(now).has_goal("grow"));
 }
 
 #[test]

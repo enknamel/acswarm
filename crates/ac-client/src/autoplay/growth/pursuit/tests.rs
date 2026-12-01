@@ -3264,7 +3264,7 @@ fn a_sought_kill_s_body_is_opened_under_blows() {
     c.autoplay.attacked_by("Chomu Sclavus", now);
     let cfg = c.autoplay.config.fight.clone();
     assert!(c.passing_by(&chomu, &cfg), "hitting us by the body: fought");
-    let weighed = crate::steps::weigh(&c, now).ranking();
+    let weighed = c.plan_now(now).ranking();
     assert!(
         weighed.iter().any(|r| r.0 == "loot"),
         "the body waits for the blows to stop: {weighed:?}"
@@ -5850,27 +5850,23 @@ fn under_blows_a_close_body_and_a_sought_one_are_opened_and_a_far_one_waits() {
         body.position = crate::testkit::placed(cell, me + off);
         c.world.objects.insert(guid, body);
     };
-    let place_of = |c: &Client, name: &str| {
-        crate::steps::weigh(c, now)
-            .ranking()
-            .iter()
-            .position(|r| r.0 == name)
-    };
+    let place_of =
+        |c: &mut Client, name: &str| c.plan_now(now).ranking().iter().position(|r| r.0 == name);
 
     // An ordinary kill's body 15 m off waits for a lull.
     let far = glam::Vec3::new(15.0, 0.0, 0.0);
     c.autoplay.kill_spots.push((me + far, now));
     lies(&mut c, 0x5000_0911, far);
-    assert_eq!(place_of(&c, "loot"), None, "a far body under blows");
+    assert_eq!(place_of(&mut c, "loot"), None, "a far body under blows");
     assert!(!c.autoplay_loot(now));
 
     // One 3 m off is gone to over the fight.
     lies(&mut c, 0x5000_0912, glam::Vec3::new(3.0, 0.0, 0.0));
-    let (loot, fight) = (place_of(&c, "loot"), place_of(&c, "fight"));
+    let (loot, fight) = (place_of(&mut c, "loot"), place_of(&mut c, "fight"));
     assert!(
         loot.is_some() && loot < fight,
         "{:?}",
-        crate::steps::weigh(&c, now).ranking()
+        c.plan_now(now).ranking()
     );
     assert!(c.autoplay_loot(now));
     assert!(c.autoplay.status.contains("(3 m)"), "{}", c.autoplay.status);

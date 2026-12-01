@@ -1,4 +1,5 @@
 use super::*;
+use crate::autoplay::decide::*;
 
 #[test]
 fn the_order_says_what_the_character_cares_about() {
@@ -295,7 +296,7 @@ fn a_caster_s_fight_in_hand_keeps_its_place_over_follow() {
     c.attack_target = None;
     c.autoplay.casting_at = Some(it.guid);
     let row = named("fight").expect("row");
-    assert_eq!(row.worth(&c, now), row.base, "a fight in hand");
+    assert_eq!(c.rank_of(row.name, now), row.base, "a fight in hand");
     assert!(row.base > named("follow").expect("row").base);
 }
 
@@ -305,18 +306,22 @@ fn a_town_run_gives_way_to_a_fight_in_hand() {
     c.autoplay.config.growth.town_runs = true;
     let now = Instant::now();
     let row = named("town run").expect("row");
-    assert_eq!(row.worth(&c, now), TOWN_RUN);
+    assert_eq!(c.rank_of(row.name, now), TOWN_RUN);
     let it = crate::testkit::standing_by(&mut c, 0x8000_0001, "Drudge Skulker", 3.0);
     c.attack_target = Some(it.guid);
-    assert_eq!(row.worth(&c, now), 0.0, "the fight is finished first");
+    assert_eq!(c.rank_of(row.name, now), 0.0, "the fight is finished first");
     c.attack_target = None;
     // Hit by the next one before the run sets off: where spawns outpace kills that never ends,
     // and Blargerton stood among the Tusker Guards with the quest done. The run goes.
     c.autoplay.attacked_by("Tusker Guard", Instant::now());
     assert!(c.under_attack());
-    assert_eq!(row.worth(&c, now), TOWN_RUN, "what hits us is walked past");
+    assert_eq!(
+        c.rank_of(row.name, now),
+        TOWN_RUN,
+        "what hits us is walked past"
+    );
     c.autoplay.config.growth.town_runs = false;
-    assert_eq!(row.worth(&c, now), 0.0, "town runs off");
+    assert_eq!(c.rank_of(row.name, now), 0.0, "town runs off");
 }
 
 #[test]
@@ -338,10 +343,13 @@ fn a_character_being_hit_fights_back_before_any_body_is_looted() {
         c.world.objects.insert(guid, body);
     }
     let loot = named("loot").expect("row");
-    assert!(loot.worth(&c, now) > 0.0, "the bodies are worth going to");
+    assert!(
+        c.rank_of(loot.name, now) > 0.0,
+        "the bodies are worth going to"
+    );
     c.autoplay.attacked_by("Tusker Guard", now);
     assert!(c.under_attack());
-    assert_eq!(loot.worth(&c, now), 0.0, "looting while hit");
+    assert_eq!(c.rank_of(loot.name, now), 0.0, "looting while hit");
 }
 
 #[test]
@@ -350,7 +358,7 @@ fn a_due_quest_call_is_worth_a_run_with_town_runs_off() {
     c.autoplay.config.growth.town_runs = false;
     let now = Instant::now();
     let row = named("town run").expect("row");
-    assert_eq!(row.worth(&c, now), 0.0, "town runs off");
+    assert_eq!(c.rank_of(row.name, now), 0.0, "town runs off");
     let jaw = ac_world::quests::rows_of("engorgedeaterjaw")
         .next()
         .unwrap();
@@ -365,13 +373,13 @@ fn a_due_quest_call_is_worth_a_run_with_town_runs_off() {
         via: None,
     }];
     assert_eq!(
-        row.worth(&c, now),
+        c.rank_of(row.name, now),
         TOWN_RUN,
         "the giver is called on at once"
     );
     let it = crate::testkit::standing_by(&mut c, 0x8000_0001, "Drudge Skulker", 3.0);
     c.attack_target = Some(it.guid);
-    assert_eq!(row.worth(&c, now), 0.0, "the fight is finished first");
+    assert_eq!(c.rank_of(row.name, now), 0.0, "the fight is finished first");
 }
 
 /// A character on its feet in the Holtburg field, level 20, with the
@@ -390,7 +398,7 @@ fn in_the_field() -> Client {
 /// it weighs anything (`Client::autoplay_watch_the_ground`).
 fn fighting_is_worth(c: &mut Client, now: Instant) -> f32 {
     c.autoplay_watch_the_ground(now);
-    named("fight").expect("the fight step").worth(c, now)
+    c.rank_of("fight", now)
 }
 
 #[test]
@@ -546,7 +554,7 @@ fn a_body_outside_the_area_is_looted_first() {
             ..crate::testkit::corpse(body, "Corpse of Hellion")
         },
     );
-    assert!(worth_looting(&c, now) > 0.0, "the body is not his");
+    assert!(c.rank_of("loot", now) > 0.0, "the body is not his");
     c.autoplay.running = Some("keep to the area");
     assert!(
         !c.autoplay_keep_to_area(now),
@@ -554,7 +562,7 @@ fn a_body_outside_the_area_is_looted_first() {
     );
     // Once it is emptied, back he goes.
     c.autoplay.looted.push(body, now);
-    assert_eq!(worth_looting(&c, now), 0.0);
+    assert_eq!(c.rank_of("loot", now), 0.0);
     assert!(c.autoplay_keep_to_area(now), "stayed outside the area");
 }
 
@@ -621,14 +629,14 @@ fn looting_is_worth_only_the_bodies_this_character_would_go_to() {
     );
     // So the score is one body's, which is under the fight's.
     let one = worth_of_bodies([crate::autoplay::CORPSE_LIFE].into_iter());
-    assert_eq!(worth_looting(&c, now), one);
+    assert_eq!(c.rank_of("loot", now), one);
     let fight = STEPS
         .iter()
         .find(|s| s.name == "fight")
         .map(|s| s.base)
         .expect("the fight is in the table");
     assert!(
-        worth_looting(&c, now) < fight,
+        c.rank_of("loot", now) < fight,
         "a body somebody else is opening outranked the fight"
     );
 
@@ -646,10 +654,10 @@ fn looting_is_worth_only_the_bodies_this_character_would_go_to() {
         ..Default::default()
     });
     assert!(!c.corpse_for_us(&body(mine, me), me, now, room));
-    assert_eq!(worth_looting(&c, now), 0.0, "nothing to go to");
+    assert_eq!(c.rank_of("loot", now), 0.0, "nothing to go to");
     c.autoplay
         .take_up_corpse(mine, now, std::time::Duration::from_secs(10));
-    assert_eq!(worth_looting(&c, now), one, "let go of a body in hand");
+    assert_eq!(c.rank_of("loot", now), one, "let go of a body in hand");
 }
 
 #[test]
@@ -714,12 +722,12 @@ fn with_road_looting_off_a_body_on_the_way_somewhere_is_left() {
     assert!(c.travel_to(me.truncate() + glam::Vec2::new(150.0, 0.0)));
     assert!(c.on_its_way());
     assert!(
-        worth_looting(&c, now) > 0.0,
+        c.rank_of("loot", now) > 0.0,
         "looted on the road by default"
     );
     c.autoplay.config.loot.on_the_road = false;
-    assert_eq!(worth_looting(&c, now), 0.0, "a body on the road was looted");
+    assert_eq!(c.rank_of("loot", now), 0.0, "a body on the road was looted");
     // Arrived, or no journey: looted again.
     c.cancel_travel();
-    assert!(worth_looting(&c, now) > 0.0);
+    assert!(c.rank_of("loot", now) > 0.0);
 }

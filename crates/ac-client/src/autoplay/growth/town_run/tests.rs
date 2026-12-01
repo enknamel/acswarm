@@ -753,13 +753,12 @@ fn a_run_whose_recall_is_still_going_up_waits_for_it_not_crossing_the_counter_of
 fn a_run_stands_aside_for_the_mule() {
     // A run under way and a mule to load took the journey from each other every few seconds, and
     // the recall each planned never went up.
-    use crate::autoplay::steps::{worth_muling, worth_town_run};
     let holtburg = 0xA9B4_0019;
     let now = Instant::now();
     let mut c = standing_at(holtburg, glam::Vec3::new(84.0, 7.1, 94.0));
     let renald = Vec2::new(32_587.2, 34_578.3);
     c.autoplay.growth.run = Some(run_to(renald, now));
-    assert!(worth_town_run(&c, now) > 0.0, "a run under way goes on");
+    assert!(c.rank_of("town run", now) > 0.0, "a run under way goes on");
     let me = c.player.as_ref().unwrap().world_position();
     c.autoplay.muling.loading = true;
     c.autoplay.muling.meet = Some(crate::autoplay::Meet {
@@ -771,11 +770,11 @@ fn a_run_stands_aside_for_the_mule() {
         shelf: None,
     });
     assert_eq!(
-        worth_town_run(&c, now),
+        c.rank_of("town run", now),
         0.0,
         "the run took the journey from the mule"
     );
-    assert!(worth_muling(&c, now) > 0.0);
+    assert!(c.rank_of("mule", now) > 0.0);
 }
 
 #[test]
@@ -1041,6 +1040,7 @@ fn an_escort_with_a_supply_at_its_urgent_level_parks_his_job_for_a_town_run() {
         via: None,
     }];
     thing_in_the_pack(&mut c, 0x8000_0040, "Prismatic Taper", 150);
+    c.perceive(now);
     c.autoplay_escort_job(now);
     let job = c.autoplay.job.clone().unwrap();
     assert!(
@@ -1062,6 +1062,7 @@ fn an_escort_with_a_supply_at_its_urgent_level_parks_his_job_for_a_town_run() {
         squad: vec!["Squad A".into()],
         stage: crate::autoplay::JobStage::Work,
     });
+    c.perceive(now);
     c.autoplay_escort_job(now);
     let job = c.autoplay.job.clone().unwrap();
     assert!(
@@ -1071,6 +1072,7 @@ fn an_escort_with_a_supply_at_its_urgent_level_parks_his_job_for_a_town_run() {
     // Restocked, the job is taken up again.
     c.world.objects.get_mut(&0x8000_0040).unwrap().stack_size = 1000;
     let later = now + Duration::from_secs(60);
+    c.perceive(later);
     c.autoplay_escort_job(later);
     let job = c.autoplay.job.clone().unwrap();
     assert_eq!(job.quest, quest);
@@ -1134,6 +1136,7 @@ fn an_escort_with_loot_to_sell_and_his_pack_low_takes_up_no_job_till_a_town_run(
     c.world.objects.get_mut(&0x8000_0043).unwrap().value = 500;
     let cfg = c.autoplay.config.growth.clone();
     assert!(c.pack_low_on_room() && !c.salables(&cfg).is_empty());
+    c.perceive(now);
     c.autoplay_escort_job(now);
     let job = c.autoplay.job.clone().unwrap();
     assert!(
@@ -1141,6 +1144,7 @@ fn an_escort_with_loot_to_sell_and_his_pack_low_takes_up_no_job_till_a_town_run(
         "{job:?}"
     );
     c.world.objects.remove(&0x8000_0043);
+    c.perceive(now);
     c.autoplay_escort_job(now);
     let job = c.autoplay.job.clone().unwrap();
     assert_eq!(job.quest, quest);
@@ -1185,6 +1189,7 @@ fn an_escort_parked_for_a_supply_at_its_urgent_level_runs_to_town_before_going_t
         squad: vec!["Squad A".into()],
         stage: crate::autoplay::JobStage::Work,
     });
+    c.perceive(now);
     c.autoplay_escort_job(now);
     let job = c.autoplay.job.clone().unwrap();
     let crate::autoplay::JobStage::Park { at: stone, .. } = job.stage else {

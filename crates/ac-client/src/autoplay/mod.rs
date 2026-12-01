@@ -48,6 +48,7 @@ pub use ac_loot::profile::LootAction;
 mod aetheria;
 pub(crate) mod cast;
 mod config;
+pub mod decide;
 mod fight;
 pub mod growth;
 mod hands;
@@ -542,6 +543,10 @@ pub struct Autoplay {
     /// When each corpse was first seen, so the ones about to rot can be
     /// emptied first. A corpse we never saw appear is taken as fresh.
     pub(crate) corpse_seen: Recent<u32>,
+    /// This tick's facts, gathered once before any row runs (`Client::gather_facts`).
+    pub(crate) facts: decide::Facts,
+    /// This tick's plan (`decide::decide`): the rows tried, in order.
+    pub plan: decide::Plan,
     /// How far off the nearest fight on offer is, as
     /// [`Client::nearest_fight`] last measured it; `None` for none
     /// within the fight radius. Wound with the clocks above it, and for
@@ -754,34 +759,28 @@ impl Client {
         // while it was busy stayed for ever newly fallen (see
         // [`Client::autoplay_watch_the_ground`]).
         self.autoplay_watch_the_ground(now);
-        // A mule holds what it is given: beside staying alive nothing runs, so nothing on it is
-        // ever sold, salvaged, given away, drained or dropped.
-        if self.is_mule_holding() {
-            let rows = crate::steps::reflexes().filter(|s| mule::MULE_REFLEXES.contains(&s.name));
-            for step in rows {
-                self.autoplay.running = Some(step.name);
-                let did = step.run(self, now);
-                self.autoplay.running = None;
-                if did.acting() {
-                    self.autoplay.step = Some(step.name);
-                    return;
-                }
-            }
-            self.autoplay.step = None;
-            self.autoplay_mule_hold(now);
-            return;
-        }
+        // What the rows read off the world, current before the housekeeping and the plan.
+        self.perceive(now);
         // Everything from here is a table rather than a chain, so the
         // order can be read, logged and tested rather than only obeyed
         // (see `crate::steps` and `docs/agent.md`).
-        for chore in crate::steps::HOUSEKEEPING {
-            chore.run(self, now);
+        // A mule standing to be given things keeps no housekeeping: nothing on it is poured,
+        // wielded or spent.
+        if !self.is_mule_holding() {
+            for chore in crate::steps::HOUSEKEEPING {
+                chore.run(self, now);
+            }
         }
+        // The decider (docs/decider.md): this tick's facts, gathered once, and the plan made from
+        // them alone. No row runs that the plan does not list.
+        let facts = self.gather_facts(now);
+        let plan = decide::decide(&facts);
+        self.autoplay.plan = plan.clone();
         // The reflexes run in their order, always, and only from here:
         // a rule called ahead of the table would run twice and in an
         // order the table does not say. Nothing is weighed against a
         // spell already in the air.
-        for step in crate::steps::reflexes() {
+        for step in plan.reflexes.iter().copied() {
             self.autoplay.running = Some(step.name);
             let did = step.run(self, now);
             self.autoplay.running = None;
@@ -792,30 +791,32 @@ impl Client {
             self.journey_row_aside(step.name);
             self.aside(step.name, &did, now);
         }
+        // A mule holds what it is given: beside staying alive nothing runs, so nothing on it is
+        // ever sold, salvaged, given away, drained or dropped.
+        if facts.mule_holding {
+            self.autoplay.step = None;
+            self.autoplay_mule_hold(now);
+            return;
+        }
         // A hand on the movement keys steers: no goal sets a walk off under it.
-        if self.hand_on_keys {
+        if facts.hand_on_keys {
             self.autoplay.step = None;
             self.autoplay.say(Doing::Idle, "the player is steering");
             return;
         }
         // Nothing is planned from the air (docs/movement-plan.md), and every no way a goal heard
         // there would be kept: the goals wait for the landing.
-        if self.is_aloft() {
+        if facts.aloft {
             self.autoplay.step = None;
             return;
         }
-        // The goals are weighed. Most say nothing and take their place
-        // in the table, which is the order they had; the ones with an
-        // opinion can say that a corpse about to rot is worth more than
-        // the next fight (see `crate::steps`).
-        let mut goals = self.weigh_duties(now);
-        // A goal weighed worth nothing is passed over: its journey is put down as if it stood aside.
-        if let Some(row) = self.journey_row().filter(|r| !goals.has_row(r)) {
+        // A goal left out of the plan: its journey is put down as if it stood aside.
+        if let Some(row) = self.journey_row().filter(|r| !plan.has_goal(r)) {
             if crate::steps::named(row).is_some_and(|s| s.layer == crate::steps::Layer::Goal) {
                 self.journey_row_aside(row);
             }
         }
-        while let Some((step, _)) = goals.next(self, now) {
+        for (step, _) in plan.goals.iter().copied() {
             self.autoplay.running = Some(step.name);
             let did = step.run(self, now);
             self.autoplay.running = None;

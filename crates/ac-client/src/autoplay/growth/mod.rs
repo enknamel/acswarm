@@ -545,7 +545,7 @@ impl Client {
     /// What the growth rules read off the world once a tick, whichever of their steps runs first:
     /// whether it is underground, the errands whose setting was turned off, and the party's mode,
     /// which it answers.
-    pub(super) fn grow_settle(
+    pub(crate) fn grow_settle(
         &mut self,
         now: Instant,
         cfg: &Growth,

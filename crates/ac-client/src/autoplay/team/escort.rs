@@ -483,8 +483,6 @@ impl Client {
             return;
         };
         let unix = crate::holdings::unix_now();
-        // Counted on a job too: only the town run rule counted, and it never runs on one.
-        self.count_supplies(now);
         self.watch_squad(&squad, me, now);
         self.watch_own_death(&squad, me);
         let job = self.autoplay.job.clone();

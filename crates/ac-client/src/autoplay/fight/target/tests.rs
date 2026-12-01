@@ -793,10 +793,7 @@ fn an_escort_standing_idle_fights_back() {
     assert_eq!(c.pick_target(&cfg, now), None, "nothing attacks him");
     c.autoplay.attacked_by("Lich Lord", now);
     assert_eq!(c.duty(now), crate::autoplay::Duty::EscortStanding);
-    assert!(
-        c.weigh_duties(now).has_row("fight"),
-        "the fight row may act"
-    );
+    assert!(c.plan_now(now).has_goal("fight"), "the fight row may act");
     assert_eq!(
         c.pick_target(&cfg, now),
         Some(lich),

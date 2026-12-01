@@ -250,7 +250,7 @@ impl Client {
     /// Write down which call made each salvage bag that has turned up since it went: the new bags of
     /// its material, for its rule and band, the oldest call first. A call answered with none is
     /// forgotten after [`MAKING_WAIT`].
-    fn note_bags_made(&mut self, now: Instant) {
+    pub(crate) fn note_bags_made(&mut self, now: Instant) {
         let me = self.world.player_guid;
         let mut making = std::mem::take(&mut self.autoplay.making);
         making.retain(|m| {
@@ -313,8 +313,6 @@ impl Client {
         if self.world.player_guid.is_none() {
             return false;
         }
-        self.autoplay_tag_arrivals(now);
-        self.note_bags_made(now);
         let Some(profile) = self.loot_profile() else {
             return false;
         };

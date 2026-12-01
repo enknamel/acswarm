@@ -276,9 +276,9 @@ fn a_member_let_go_to_its_errand_weighs_no_town_run_but_its_givers_call() {
     assign(&mut c, &name, Assignment::Errand { errand });
     let now = Instant::now();
     assert_eq!(c.duty(now), crate::autoplay::Duty::MemberOnErrand);
-    let goals = c.weigh_duties(now);
-    assert!(goals.has_row("grow"), "its pursuit does the errand");
-    assert!(!goals.has_row("town run"), "no sale or restock on a job");
+    let goals = c.plan_now(now);
+    assert!(goals.has_goal("grow"), "its pursuit does the errand");
+    assert!(!goals.has_goal("town run"), "no sale or restock on a job");
 }
 
 #[test]

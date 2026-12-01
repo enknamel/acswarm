@@ -488,11 +488,11 @@ fn a_run_under_way_walks_on_while_hit() {
     assert!(c.in_a_fight(), "hit");
     // Hit with nothing in hand, a run sets off too: spawns can outpace kills.
     assert!(
-        row.worth(&c, now) > 0.0,
+        c.rank_of(row.name, now) > 0.0,
         "a new run is not held by what hits us"
     );
     c.autoplay.growth.run = Some(run_to(Vec2::new(32_500.0, 34_500.0), now));
-    assert!(row.worth(&c, now) > 0.0, "the run under way walks on");
+    assert!(c.rank_of(row.name, now) > 0.0, "the run under way walks on");
 }
 
 #[test]

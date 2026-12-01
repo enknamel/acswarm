@@ -1,0 +1,150 @@
+use super::*;
+
+/// The goals' names, in the plan's order.
+fn goals(plan: &Plan) -> Vec<&'static str> {
+    plan.goals.iter().map(|(s, _)| s.name).collect()
+}
+
+/// A free character with nothing about: every row at its place.
+fn quiet() -> Facts {
+    Facts {
+        run: RunFacts {
+            allowed: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_quiet_character_tries_every_goal_in_the_tables_order_less_what_has_nothing_to_do() {
+    let plan = decide(&quiet());
+    let order = goals(&plan);
+    // No body, no mule, the escort not due: those rows are left out, not tried.
+    for out in ["loot", "mule", "escort"] {
+        assert!(!order.contains(&out), "{out} planned: {order:?}");
+    }
+    assert_eq!(order.first(), Some(&"catch up"));
+    assert_eq!(order.last(), Some(&"grow"));
+    assert!(plan.reflexes.iter().any(|s| s.name == "survive"));
+}
+
+#[test]
+fn a_mule_standing_to_be_given_things_keeps_only_staying_alive() {
+    let plan = decide(&Facts {
+        mule_holding: true,
+        ..quiet()
+    });
+    let reflexes: Vec<_> = plan.reflexes.iter().map(|s| s.name).collect();
+    assert_eq!(reflexes, ["survive", "recover"]);
+    assert!(plan.goals.is_empty());
+    assert!(plan.held.is_some());
+}
+
+#[test]
+fn no_goal_is_tried_under_the_players_hand_or_in_the_air() {
+    for facts in [
+        Facts {
+            hand_on_keys: true,
+            ..quiet()
+        },
+        Facts {
+            aloft: true,
+            ..quiet()
+        },
+    ] {
+        let plan = decide(&facts);
+        assert!(plan.goals.is_empty(), "{:?}", goals(&plan));
+        assert!(plan.reflexes.len() > 2, "the reflexes run still");
+    }
+}
+
+#[test]
+fn an_escort_leading_his_squad_tries_only_his_stages_rows() {
+    let plan = decide(&Facts {
+        duty: Duty::EscortLeading,
+        escort_due: true,
+        ..quiet()
+    });
+    assert_eq!(goals(&plan), ["team", "escort", "buffs"]);
+}
+
+#[test]
+fn an_escort_parked_for_his_town_run_has_it_over_the_walk_to_the_stone() {
+    // Live (2026-11-30): out of tapers at the Master Mage he walked for the stone 4 km off and
+    // the run never had a tick. Parked for an urgent supply the escort is not due: free.
+    let plan = decide(&Facts {
+        duty: Duty::Free,
+        escort_due: false,
+        ..quiet()
+    });
+    let order = goals(&plan);
+    assert!(order.contains(&"town run") && !order.contains(&"escort"));
+}
+
+#[test]
+fn a_body_about_to_rot_comes_before_everything_but_the_reflexes() {
+    let plan = decide(&Facts {
+        bodies: vec![(Duration::from_secs(10), false)],
+        ..quiet()
+    });
+    assert_eq!(goals(&plan).first(), Some(&"loot"));
+}
+
+#[test]
+fn a_town_run_under_way_sits_under_exploring_and_over_grow() {
+    let plan = decide(&Facts {
+        run: RunFacts {
+            allowed: true,
+            under_way: true,
+            fight_in_hand: false,
+        },
+        ..quiet()
+    });
+    let order = goals(&plan);
+    let at = |n: &str| order.iter().position(|o| *o == n).expect(n);
+    assert!(at("explore") < at("town run") && at("town run") < at("grow"));
+}
+
+#[test]
+fn a_town_run_that_may_not_happen_is_never_tried() {
+    let plan = decide(&Facts {
+        run: RunFacts::default(),
+        ..quiet()
+    });
+    assert!(!plan.has_goal("town run"));
+}
+
+#[test]
+fn a_fight_to_walk_to_waits_behind_a_body_at_rest() {
+    let plan = decide(&Facts {
+        bodies: vec![(crate::autoplay::CORPSE_LIFE, false)],
+        fight: FightFacts {
+            nearest: Some(40.0),
+            ..Default::default()
+        },
+        ..quiet()
+    });
+    let order = goals(&plan);
+    let at = |n: &str| order.iter().position(|o| *o == n).expect(n);
+    assert!(at("loot") < at("fight"), "{order:?}");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_squad_members_supplies_are_counted_every_tick_with_no_town_run_row_to_count_them() {
+    // Only the town run row counted supplies, and a duty that leaves it out left the count stale:
+    // on a job the tapers ran out unseen (2026-11-30).
+    let now = Instant::now();
+    let mut c =
+        crate::testkit::standing_in_the_field(120, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    crate::testkit::with_a_pack(&mut c, 20);
+    crate::testkit::with_a_buy_list(&mut c, &[("Prismatic Taper", 1000, 200)]);
+    crate::testkit::thing_in_the_pack(&mut c, 0x8000_0040, "Prismatic Taper", 2);
+    c.autoplay.config.enabled = true;
+    c.autoplay.config.growth.town_runs = false;
+    assert!(c.supplies_seen(now).is_none());
+    c.tick_autoplay(now);
+    let (_, lines) = c.supplies_seen(now).expect("counted on the tick");
+    assert!(lines.iter().any(|l| l.urgent), "{lines:?}");
+}

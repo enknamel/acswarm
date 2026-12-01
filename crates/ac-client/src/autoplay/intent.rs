@@ -119,46 +119,12 @@ fn job_stage(stage: &JobStage) -> String {
     }
 }
 
-/// The goal rows an escort may run leading his squad: gathering, on the road, fetching, halted
-/// (docs/squad-design.md 12.2); his journey is the intent's, never resumed by another row.
-const ESCORT_LEADING: &[&str] = &["escort", "team", "buffs"];
-/// The goal rows an escort may run standing idle at his stage's place: the fight row, of what
-/// attacks him only (`is_escort_standing`).
-const ESCORT_STANDING: &[&str] = &["escort", "fight", "team", "buffs"];
-/// The goal rows an escort may run on the errand's landblock, clearing it or standing by it.
-const ESCORT_AT_ERRAND: &[&str] = &["escort", "fight", "summon", "loot", "team", "buffs"];
-/// The goal rows a squad member may run standing at the stone, parked or halted (12.3): the follow
-/// rows stand it there, and a town run between jobs when needed.
-const MEMBER_STANDING: &[&str] = &[
-    "catch up",
-    "follow",
-    "team",
-    "buffs",
-    "read scrolls",
-    "town run",
-];
-/// The goal rows a squad member may run waiting, following or hovering; the follow rows do each.
-const MEMBER_FOLLOWING: &[&str] = &["catch up", "follow", "team", "buffs"];
-/// The goal rows a squad member may run at a hunt errand: it loots the bodies he opens.
-const MEMBER_AT_HUNT: &[&str] = &["catch up", "follow", "loot", "team", "buffs"];
-/// The goal rows a squad member may run let go to its own errand: its pursuit (`grow`) and the
-/// giver's call (`town run`) do it; a visit to a giver, no row's, is resumed after a corpse.
-const MEMBER_ON_ERRAND: &[&str] = &[
-    "catch up",
-    "follow",
-    "loot",
-    "grow",
-    "town run",
-    "resume the journey",
-    "team",
-    "buffs",
-];
-
 /// What a character's intent lets it do now: the goal rows that may act (the reflexes and
 /// housekeeping always run). A row left out never falls to another intent's work.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Duty {
     /// Nothing narrows the rows: a hunt, a follow, a quest, an escort hunting alone while parked.
+    #[default]
     Free,
     /// An escort with his squad: going to the stone, gathering, on the road, fetching, halted.
     EscortLeading,
@@ -176,36 +142,7 @@ pub enum Duty {
     MemberOnErrand,
 }
 
-impl Duty {
-    /// The goal rows this duty lets act, `None` for every one.
-    pub fn rows(self) -> Option<&'static [&'static str]> {
-        match self {
-            Duty::Free => None,
-            Duty::EscortLeading => Some(ESCORT_LEADING),
-            Duty::EscortStanding => Some(ESCORT_STANDING),
-            Duty::EscortAtErrand => Some(ESCORT_AT_ERRAND),
-            Duty::MemberStanding => Some(MEMBER_STANDING),
-            Duty::MemberFollowing => Some(MEMBER_FOLLOWING),
-            Duty::MemberAtHunt => Some(MEMBER_AT_HUNT),
-            Duty::MemberOnErrand => Some(MEMBER_ON_ERRAND),
-        }
-    }
-
-    /// Whether the goal row called `row` may act under this duty.
-    pub fn allows(self, row: &str) -> bool {
-        self.rows().is_none_or(|rows| rows.contains(&row))
-    }
-}
-
 impl Client {
-    /// The goals of this tick, worth most first, less the rows its duty leaves out.
-    pub(crate) fn weigh_duties(&self, now: Instant) -> crate::steps::Weighed {
-        let duty = self.duty(now);
-        let mut goals = crate::steps::weigh(self, now);
-        goals.retain(|row| duty.allows(row));
-        goals
-    }
-
     /// Whether the journey `row` set off is its intent's: a row the character's duty allows, under
     /// a duty; it walks on when no row acts (docs/movement-plan.md, a journey under a duty).
     pub(crate) fn is_intent_journey(&self, row: &str) -> bool {

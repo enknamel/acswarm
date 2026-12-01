@@ -434,6 +434,7 @@ fn a_bag_a_salvage_made_is_topped_up_by_the_next_of_its_band_only() {
         },
     );
     now += Duration::from_millis(100);
+    c.perceive(now);
     assert!(!c.autoplay_salvage(now), "nothing else to salvage");
     let st = c.stats_of(bag).unwrap();
     assert_eq!(
