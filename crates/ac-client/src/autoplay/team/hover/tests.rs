@@ -50,14 +50,14 @@ fn an_escort_at_a_pickup_fights_only_what_is_on_him_and_it_is_clear_once_none_fi
     let cfg = c.autoplay.config.fight.clone();
     assert_eq!(c.pick_target(&cfg, Instant::now()), None, "fought one idle");
     // On him: his to fight, and the squad waits for it.
-    c.world.objects.get_mut(&warlock).unwrap().turned_to = c.world.player_guid;
+    c.world.objects.get_mut(&warlock).unwrap().pursuing = c.world.player_guid;
     assert!(
         c.squad_word().clearing.is_some(),
         "one on him let them down"
     );
     assert_eq!(c.pick_target(&cfg, Instant::now()), Some(warlock));
     // On a member: the same.
-    c.world.objects.get_mut(&warlock).unwrap().turned_to = Some(0x5000_0002);
+    c.world.objects.get_mut(&warlock).unwrap().pursuing = Some(0x5000_0002);
     assert!(
         c.squad_word().clearing.is_some(),
         "one on Squad A let them down"
@@ -285,13 +285,13 @@ fn a_members_body_is_let_down_to_only_once_nothing_fights_us_about_it() {
     c.autoplay.team.mates[0].squad.errand = Some(body.clone());
     assert_eq!(c.job_errand(), Some(body), "led elsewhere");
     let w = warlock(&mut c, 0x8000_0002, 15.0);
-    c.world.objects.get_mut(&w).unwrap().turned_to = c.world.player_guid;
+    c.world.objects.get_mut(&w).unwrap().pursuing = c.world.player_guid;
     assert!(
         c.errand_to_clear().is_some(),
         "a Warlock on him 10 m off it"
     );
     assert_eq!(c.member_let_down(), None, "let down while one is on him");
-    c.world.objects.get_mut(&w).unwrap().turned_to = None;
+    c.world.objects.get_mut(&w).unwrap().pursuing = None;
     assert_eq!(
         c.member_let_down().as_deref(),
         Some("Squad A"),
@@ -309,7 +309,7 @@ fn an_escort_off_the_errand_he_clears_flies_back_to_it_and_lands() {
     let beside = errand.at + Vec3::new(0.0, 15.0, 0.0) - ac_world::landblock_origin(HOLTBURG);
     c.world.objects.get_mut(&warlock).unwrap().position =
         Some(ac_world::object::Position::new_flat(HOLTBURG, beside));
-    c.world.objects.get_mut(&warlock).unwrap().turned_to = c.world.player_guid;
+    c.world.objects.get_mut(&warlock).unwrap().pursuing = c.world.player_guid;
     // His spells reach it from there (Shock Arc VII reached 70 m at the note).
     c.autoplay.config.fight.radius = 100.0;
     let mut now = Instant::now();
@@ -353,7 +353,7 @@ fn a_dangerous_errand_is_judged_from_the_gathering_and_a_squad_hovering_over_it_
     let beside = errand.at + Vec3::new(15.0, 0.0, 0.0) - ac_world::landblock_origin(HOLTBURG);
     c.world.objects.get_mut(&warlock).unwrap().position =
         Some(ac_world::object::Position::new_flat(HOLTBURG, beside));
-    c.world.objects.get_mut(&warlock).unwrap().turned_to = c.world.player_guid;
+    c.world.objects.get_mut(&warlock).unwrap().pursuing = c.world.player_guid;
     assert_eq!(
         c.squad_word().clearing,
         Some(errand),
@@ -619,9 +619,52 @@ fn a_clear_errand_takes_its_squad_down_one_at_a_time_and_clear_is_nothing_fighti
     c.world.objects.get_mut(&w).unwrap().position =
         Some(ac_world::object::Position::new_flat(HOLTBURG, ridge));
     assert_eq!(c.squad_word().let_down.as_deref(), Some("Squad B"), "idle");
-    c.world.objects.get_mut(&w).unwrap().walked_at = Some(0x5000_0002);
+    c.world.objects.get_mut(&w).unwrap().pursuing = Some(0x5000_0002);
     assert!(c.errand_to_clear().is_some(), "one on Squad A");
     assert_eq!(c.squad_word().let_down, None);
+}
+
+/// ACE's UpdateMotion for creature `guid` in combat stance (0x3C): `kind` 7 a move to a position,
+/// 8 a turn to the object `rest` starts with.
+fn monster_motion(guid: u32, kind: u8, rest: &[u8]) -> Vec<u8> {
+    let mut w = ac_net::wire::Writer::new();
+    w.u32(ac_net::messages::opcode::MOVEMENT_EVENT)
+        .u32(guid)
+        .u16(1)
+        .u16(2)
+        .u16(3)
+        .u8(0);
+    w.align4().u8(kind).u8(0).u16(0x3C).bytes(rest);
+    w.finish()
+}
+
+#[test]
+fn a_monster_the_server_sent_home_no_longer_holds_the_squad_off_the_errand() {
+    // Live 2026-12-01 at the Tamian note: 17 min "clearing" it, quiet spells and all, the squad
+    // hovering; a Warlock that once faced him counted as on him for as long as it lived.
+    let (mut c, errand) = escort_with_pickup(5.0);
+    let w = warlock(&mut c, 0x8000_0002, 25.0);
+    let me = c.world.player_guid.expect("in the world");
+    let mut turn = ac_net::wire::Writer::new();
+    turn.u32(me).f32(0.0).u32(0).f32(1.0).f32(90.0);
+    c.world.apply(&monster_motion(w, 8, &turn.finish()));
+    assert!(c.errand_to_clear().is_some(), "it turned to cast at him");
+    assert_eq!(c.squad_word().let_down, None);
+    // ACE gives up on him and walks it home (MoveToHome, Monster_Navigation.cs:467).
+    let home = errand.at + Vec3::new(40.0, 0.0, 0.0) - ac_world::landblock_origin(HOLTBURG);
+    let mut walk = ac_net::wire::Writer::new();
+    walk.u32(HOLTBURG).f32(home.x).f32(home.y).f32(home.z);
+    walk.u32(0)
+        .f32(0.6)
+        .f32(0.0)
+        .f32(f32::MAX)
+        .f32(1.0)
+        .f32(15.0)
+        .f32(0.0)
+        .f32(1.0);
+    c.world.apply(&monster_motion(w, 7, &walk.finish()));
+    assert_eq!(c.errand_to_clear(), None, "gone home, after no one");
+    assert_eq!(c.squad_word().let_down.as_deref(), Some("Squad A"));
 }
 
 #[test]
@@ -717,7 +760,7 @@ fn an_escort_flown_down_onto_the_tamian_notes_tower_stays_on_its_top() {
     let rise = Vec3::new(32548.3, 16037.6, 152.5) - ac_world::landblock_origin(TOWER);
     c.world.objects.get_mut(&w).unwrap().position =
         Some(ac_world::object::Position::new_flat(TOWER, rise));
-    c.world.objects.get_mut(&w).unwrap().turned_to = c.world.player_guid;
+    c.world.objects.get_mut(&w).unwrap().pursuing = c.world.player_guid;
     c.autoplay.config.fight.radius = 5.0;
     let (mut on_top, mut low) = (false, f32::MAX);
     let mut now = Instant::now();
@@ -798,7 +841,7 @@ fn an_escort_inside_the_tower_under_the_note_gets_back_onto_it() {
     let rise = Vec3::new(32548.3, 16037.6, 152.5) - ac_world::landblock_origin(TOWER);
     c.world.objects.get_mut(&w).unwrap().position =
         Some(ac_world::object::Position::new_flat(TOWER, rise));
-    c.world.objects.get_mut(&w).unwrap().turned_to = c.world.player_guid;
+    c.world.objects.get_mut(&w).unwrap().pursuing = c.world.player_guid;
     c.autoplay.config.fight.radius = 5.0;
     let mut on_top = false;
     let mut now = Instant::now();
@@ -862,7 +905,7 @@ fn a_fights_walk_in_the_slot_is_steered_while_the_held_journey_is_aloft() {
     let top = Vec3::new(32529.775, 16048.347, 137.79) - ac_world::landblock_origin(TOP);
     c.world.objects.get_mut(&up).unwrap().position =
         Some(ac_world::object::Position::new_flat(TOP, top));
-    c.world.objects.get_mut(&up).unwrap().turned_to = c.world.player_guid;
+    c.world.objects.get_mut(&up).unwrap().pursuing = c.world.player_guid;
     let (mut still, mut longest) = (0u32, 0u32);
     let mut was = c.my_position().unwrap();
     let mut now = Instant::now();

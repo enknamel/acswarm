@@ -760,7 +760,7 @@ fn an_escort_at_a_floor_pickup_kills_what_is_after_its_squad() {
     assert_eq!(c.pick_target(&cfg, now), None, "fought what stood idle");
     // ...till it is on him.
     let mine = c.world.player_guid;
-    c.world.objects.get_mut(&skulker).unwrap().walked_at = mine;
+    c.world.objects.get_mut(&skulker).unwrap().pursuing = mine;
     assert_eq!(c.pick_target(&cfg, now), Some(skulker), "what is on him");
 }
 
@@ -849,7 +849,7 @@ fn an_escort_clearing_an_errand_fights_nothing_past_forty_metres_of_it() {
     });
     let w = testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 60.0).guid;
     let mine = c.world.player_guid;
-    c.world.objects.get_mut(&w).unwrap().walked_at = mine;
+    c.world.objects.get_mut(&w).unwrap().pursuing = mine;
     let cfg = Fight {
         radius: 200.0,
         ..Fight::default()

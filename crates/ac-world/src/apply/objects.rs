@@ -80,6 +80,7 @@ impl World {
                     target: None,
                     walked_at: None,
                     turned_to: None,
+                    pursuing: None,
                     velocity: oc.velocity,
                     physics_state: oc.physics_state,
                     locked: previous.as_ref().and_then(|o| o.locked),

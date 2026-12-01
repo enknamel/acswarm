@@ -352,6 +352,9 @@ pub struct WorldObject {
     /// The last object the server turned this one to face (TurnToObject), kept like `walked_at`: a
     /// ranged or casting monster in reach only turns to its target (Monster_Navigation.cs:89).
     pub turned_to: Option<u32>,
+    /// The object the server has this one after now: the last it walked it at or turned it to,
+    /// none once sent to a position or at rest out of combat (ACE MoveToHome, Sleep).
+    pub pursuing: Option<u32>,
     /// The velocity the server last sent, in metres a second (world
     /// axes). A spell projectile is created with the one it flies at
     /// and gets no position updates on the way: `position` and this
@@ -1457,6 +1460,65 @@ mod tests {
         let drudge = &world.objects[&DRUDGE];
         assert!(matches!(drudge.target, Some(MoveTarget::Position { .. })));
         assert_eq!(drudge.walked_at, Some(ME));
+    }
+
+    #[test]
+    fn a_monster_sent_home_or_put_to_rest_is_after_no_one_while_it_faces_its_last_target() {
+        const WARLOCK: u32 = 0x8000_0002;
+        const MATE: u32 = 0x5000_0002;
+        const CELL: u32 = 0xA953_001D;
+        let mut world = World {
+            player_guid: Some(ME),
+            ..Default::default()
+        };
+        world.objects.insert(
+            WARLOCK,
+            WorldObject {
+                guid: WARLOCK,
+                ..Default::default()
+            },
+        );
+        let pursuing = |w: &World| w.objects[&WARLOCK].pursuing;
+        let turn = |at: u32| {
+            let mut t = Writer::new();
+            t.u32(at).f32(0.0).u32(0).f32(1.0).f32(90.0);
+            movement_event(WARLOCK, 8, &t.finish())
+        };
+        let walk = |w: &mut Writer| {
+            w.u32(CELL)
+                .f32(50.0)
+                .f32(-18.0)
+                .f32(0.0)
+                .u32(0)
+                .f32(0.6)
+                .f32(0.0)
+                .f32(f32::MAX)
+                .f32(1.0)
+                .f32(15.0)
+                .f32(0.0)
+                .f32(1.5);
+        };
+        // A caster in reach only turns to its target; turned to a mate next, it is after the mate.
+        world.apply(&turn(ME));
+        assert_eq!(pursuing(&world), Some(ME));
+        world.apply(&turn(MATE));
+        assert_eq!(pursuing(&world), Some(MATE));
+        assert_eq!(world.objects[&WARLOCK].turned_to, Some(MATE));
+        // A swing in combat stance says nothing of its target: still after the mate.
+        let mut swing = movement_event(WARLOCK, 0, &0u32.to_le_bytes());
+        swing[18..20].copy_from_slice(&0x3Cu16.to_le_bytes());
+        world.apply(&swing);
+        assert_eq!(pursuing(&world), Some(MATE));
+        // Sent home (MoveToPosition): after no one, though it last faced the mate.
+        let mut home = Writer::new();
+        walk(&mut home);
+        world.apply(&movement_event(WARLOCK, 7, &home.finish()));
+        assert_eq!(pursuing(&world), None);
+        assert_eq!(world.objects[&WARLOCK].turned_to, Some(MATE));
+        // Woken onto us, then put to rest out of combat (Sleep): after no one.
+        world.apply(&turn(ME));
+        world.apply(&movement_event(WARLOCK, 0, &0u32.to_le_bytes()));
+        assert_eq!(pursuing(&world), None);
     }
 
     /// A whole GameEvent message: opcode, our guid, sequence, event, body.

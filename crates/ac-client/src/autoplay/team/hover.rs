@@ -54,10 +54,10 @@ fn is_same_errand(a: &JobPlace, b: &JobPlace) -> bool {
     a.cell == b.cell && reached(a.at, b.at, crate::travel::ARRIVE)
 }
 
-/// Whether creature `o` is on `guid`: the server walked it at, or turned it to face, that one
-/// (on ACE only a monster after its target does either, Monster_Navigation.cs:89).
+/// Whether creature `o` is on `guid`: the server has it after that one now (`pursuing`), not one
+/// it has since let go home or to rest (on ACE only a monster after its target walks or turns at it).
 pub(crate) fn is_on(o: &ac_world::WorldObject, guid: Option<u32>) -> bool {
-    guid.is_some() && (o.walked_at == guid || o.turned_to == guid)
+    guid.is_some() && o.pursuing == guid
 }
 
 impl Client {

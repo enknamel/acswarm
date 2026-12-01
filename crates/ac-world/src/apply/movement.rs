@@ -2,6 +2,7 @@ use crate::{
     heading_quat, landblock_origin, object, reconcile, Applied, Motion, MoveTarget, MovementEvent,
     World, SAME_REPORT,
 };
+use ac_net::messages::motion::STANCE_NON_COMBAT as NON_COMBAT;
 
 impl World {
     pub(super) fn apply_update_position(&mut self, body: &[u8]) -> Applied {
@@ -120,6 +121,16 @@ impl World {
                 if ev.turn_to.is_some() {
                     o.turned_to = ev.turn_to;
                 }
+                // ACE lets a target go by walking it home or putting it to rest out of combat
+                // (Monster_Navigation.cs:467-498, Monster_Awareness.cs:45-54).
+                let at_rest = ev.movement_type == 0 && u32::from(ev.style) == NON_COMBAT & 0xFFFF;
+                o.pursuing = match ev.target {
+                    Some(MoveTarget::Object(at)) => Some(at),
+                    Some(MoveTarget::Position { .. }) => None,
+                    None if ev.turn_to.is_some() => ev.turn_to,
+                    None if at_rest => None,
+                    None => o.pursuing,
+                };
                 for &(cmd, seq, speed) in &ev.commands {
                     if o.commands.push(cmd, seq, speed) {
                         tracing::debug!(
