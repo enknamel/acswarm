@@ -363,7 +363,8 @@ The user's rule: the squad flies out of the monsters' range but close by, Blarge
 spot, then the squad flies in and loots.
 
 - He clears a job's pickup or hand-in outdoors of what fights him or a member there: a monster
-  walked at or turned to him or a member (`hover::is_on`); one idle about it does not count, however
+  the server has after him or a member (`WorldObject::pursuing`, `hover::is_on`), never one it
+  has since walked home or put to rest; one idle about it does not count, however
   near (the user's choice, 2026-11-29, after Bloods respawning 19-24 m off the Tamian note held
   everyone up for 7 minutes; earlier, 2026-11-22 and 11-28, one idle within its VisualAwarenessRange
   held them up and one on him did not). While one fights us he says the errand he clears
