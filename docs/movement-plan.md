@@ -148,8 +148,8 @@ graph scope, and one meaning of "walkable".
 - This replaces legs (`leg_end`), `steering_block`, `leg_height`, `step_z`, `step_cell`,
   `floor_in_cell`, the waypoint skip and the ring of points around a target.
 - **On an escort job a walk outdoors is flown high** (the user, 2026-11-25: "always use the route
-  planner ... fly above ground for safety when following a route"), when the whole party may fly
-  (`can_party_fly`). The trip is the planner's,
+  planner ... fly above ground for safety when following a route"); every one may always fly (the
+  user, 2026-12-01: "all can always fly. its always fine to fly"). The trip is the planner's,
   portals and all; each walk step between outdoor places is flown as one route (`Route::flown_at`):
   up to its cruise, `HOVER_ABOVE` (80 m) over the highest ground under the line, across, and down
   only at the step's end, level into a portal's mouth. Never a straight flight in place of the trip.
@@ -199,9 +199,9 @@ graph scope, and one meaning of "walkable".
   planning once the squad and escorts have gathered ... one travel plan for all of them"). A
   leader with followers, an escort only once his squad is gathered (Work, Fetch), plans with what
   every one of it can use (`party_means`): a portal's level range must take its lowest and its
-  highest level, its flags those all hold, its bars every one's PK status and vitae; flown only
-  if all may fly. One heard only on the board holds no flags and may not fly. Before they gather
-  each plans with its own.
+  highest level, its flags those all hold, its bars every one's PK status and vitae. Flying is
+  never narrowed: every one always may. One heard only on the board holds no flags. Before they
+  gather each plans with its own.
 - Once on his route a follower keeps to it however far behind (he waits for it), far measured on
   the flat along it: his takeoff's climb is no distance off him. Beside the foot of his flown
   climb, or up already, it takes his flown leg from where it is, with him, not a step and a

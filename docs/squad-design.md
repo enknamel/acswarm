@@ -381,7 +381,7 @@ spot, then the squad flies in and loots.
   and a creature he cannot hit from there is left alone (the user's choice, 2026-11-29); what he
   fights stands within 40 m of it (`CLEAR_RADIUS`). Off it, knocked or fallen off its roof, he goes
   back by the planner's route, flown high (the user's rules, 2026-11-22 and 11-25), and lands on it.
-- The job's road is flown high, out of reach, when the whole party may fly (`can_party_fly`): his
+- The job's road is flown high, out of reach (every one always may fly, the user 2026-12-01): his
   route, the squad on it. Still aloft when he moves on, a member closes on him in the air and flies
   on along his route, or comes down beside him where he walks.
 
