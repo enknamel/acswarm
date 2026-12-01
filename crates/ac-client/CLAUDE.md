@@ -21,16 +21,16 @@ One `Client` per game session: connection, `World`, body, the manual actions a U
   it does with no character in the world
 - `autoplay_watch_the_ground()`, whose clocks are wound before any step can claim the tick
 - every `steps::HOUSEKEEPING` row; `steps::reflexes()` in table order, each once and only from the
-  table; goals from `weigh_duties()`, best first: `steps::weigh()` less the rows the character's `duty()` leaves out. The first step that acts sets `Autoplay.step`.
+  table; then `gather_facts()` once and `decide()` (`autoplay/decide.rs`, docs/decider.md): the plan's reflexes, then its goals. No row runs that the plan leaves out; the first that acts sets `Autoplay.step`.
 - then `settle_going()`: a row's walk it did not ask for ends, and `settle_journey()` holds a row's
   journey while another row acts and puts it down (broken off) once its row stands aside
 
 ## Steps
 
-`steps::STEPS` (`autoplay/steps.rs`): an unscored goal is worth its `base`; `weigh` takes goals, best first, ties to the earlier row; reflexes run in table order, `base` unread.
+`steps::STEPS` (`autoplay/steps.rs`) are the rows. `decide()` ranks a goal its `base` unless its rule says otherwise, drops what its duty's stage table leaves out, and ties to the earlier row.
 `LOOT_AT_REST` (45) is under `follow` (50); `WALK_TO_A_FIGHT` (40) ties `resume the journey`, second.
 
-| # | step | layer | worth | runs |
+| # | step | layer | rank | runs |
 |---|---|---|---|---|
 | 1 | survive | reflex | - | `autoplay_survive` |
 | 2 | dodge | reflex | - | `autoplay_dodge` |
@@ -40,17 +40,17 @@ One `Client` per game session: connection, `World`, body, the manual actions a U
 | 6 | unlock | reflex | - | `autoplay_unlock` |
 | 7 | urgent buffs | reflex | - | `autoplay_buff` (urgent) |
 | 8 | vitals | reflex | - | `autoplay_vitals` |
-| 9 | loot | goal | `worth_looting` | `autoplay_loot` |
+| 9 | loot | goal | `loot_rank` | `autoplay_loot` |
 | 10 | catch up | goal | 120 | `autoplay_follow` (urgent) |
 | 11 | team | goal | 110 | `autoplay_team` |
 | 12 | salvage | goal | 100 | `autoplay_salvage` |
 | 13 | give | goal | 98 | `autoplay_give` |
 | 14 | read scrolls | goal | 97 | `autoplay_read_scrolls` |
-| 15 | escort | goal | `worth_escorting` | `autoplay_escort` |
-| 16 | town run | goal | `worth_town_run` | `autoplay_town_run` |
-| 17 | mule | goal | `worth_muling` | `autoplay_mule` |
-| 18 | summon | goal | `worth_fighting` | `autoplay_summon` |
-| 19 | fight | goal | `worth_fighting` | `autoplay_fight` |
+| 15 | escort | goal | `escort_due` | `autoplay_escort` |
+| 16 | town run | goal | `run_rank` | `autoplay_town_run` |
+| 17 | mule | goal | `mule_rank` | `autoplay_mule` |
+| 18 | summon | goal | `fight_rank` | `autoplay_summon` |
+| 19 | fight | goal | `fight_rank` | `autoplay_fight` |
 | 20 | keep to the area | goal | 70 | `autoplay_keep_to_area` |
 | 21 | buffs | goal | 60 | `autoplay_buff` |
 | 22 | follow | goal | 50 | `autoplay_follow` |
@@ -69,13 +69,13 @@ target covers its submodules, and a rule's own status line (`note`, `say`) comes
 
 | system | entry fns | files | state | tests | log target | term |
 |---|---|---|---|---|---|---|
-| steps and tick, intent tree | `tick_autoplay`, `weigh`, `reflexes`, `intent_path`, `duty`, `weigh_duties` | `autoplay/mod.rs`, `autoplay/steps.rs`, `autoplay/config.rs`, `autoplay/intent.rs` | `Autoplay.step`, `Autoplay.doing`, `Autoplay.status` | steps::, intent | autoplay | step, intent |
+| steps and tick, intent tree, decider | `tick_autoplay`, `gather_facts`, `decide`, `reflexes`, `intent_path`, `duty` | `autoplay/mod.rs`, `autoplay/decide.rs`, `autoplay/steps.rs`, `autoplay/config.rs`, `autoplay/intent.rs` | `Autoplay.facts`, `Autoplay.plan`, `Autoplay.step`, `Autoplay.status` | steps::, intent, decide:: | autoplay | step, intent |
 | target choice | `pick_target`, `can_keep_target`, `a_fight_in_sight`, `nearest_fight`, `would_fight`, `can_take_on`, `ordered_target` | `autoplay/fight/target.rs`, `autoplay/fight/mod.rs`, `autoplay/team/orders.rs` | `Client.attack_target`, `Autoplay.config.fight`, `Autoplay.nearest_fight` | target | autoplay::fight::target | target |
 | melee | `autoplay_fight`, `autoplay_fight_as`, `stalled_on`, `give_up_target`, `let_go`, `autoplay_take_stand` | `autoplay/fight/melee.rs`, `autoplay/fight/target.rs`, `autoplay/fight/stand.rs` | `Client.attack_target`, `Autoplay.engaged`, `Autoplay.given_up`, `Autoplay.stands` | target, stand | autoplay::fight::melee, autoplay::fight::stand | fight, stand |
 | spells in a fight | `autoplay_fight_with_spells`, `autoplay_make_vulnerable` | `autoplay/fight/spells.rs`, `autoplay/fight/soften.rs`, `autoplay/cast.rs`, `aim.rs` | `Autoplay.casting_at`, `Autoplay.softening`, `Autoplay.vulned`, `Autoplay.cast_sent`, `Autoplay.fight_cast` | spell | autoplay::fight::spells | fight |
 | critter | `critter`, `a_critter`, `ask_about_strangers` | `autoplay/fight/critter.rs` | `Fight.skip_critters`, `Client.appraisals` | critter | autoplay::fight::critter | critter |
 | road | `on_its_way`, `passing_by`, `road_fight_over` | `autoplay/growth/road.rs`, `autoplay/fight/mod.rs` | `Fight.walk_past_on_the_way` | road | autoplay::growth::road | road |
-| looting | `autoplay_loot`, `corpse_for_us`, `walk_to_corpse`, `how_to_take`, `room_for_loot`, `worth_looting` | `autoplay/loot/choose.rs`, `autoplay/loot/owed.rs`, `autoplay/loot/walk.rs`, `autoplay/loot/take.rs`, `autoplay/loot/room.rs`, `autoplay/steps.rs`, `crates/ac-loot/src/run.rs` | `Autoplay.corpse`, `Autoplay.looted`, `Autoplay.walking_to`, `Autoplay.loot_run`, `Client.packs_said_full` | corpse | autoplay::loot | corpse |
+| looting | `autoplay_loot`, `corpse_for_us`, `walk_to_corpse`, `how_to_take`, `room_for_loot` | `autoplay/loot/choose.rs`, `autoplay/loot/owed.rs`, `autoplay/loot/walk.rs`, `autoplay/loot/take.rs`, `autoplay/loot/room.rs`, `crates/ac-loot/src/run.rs` | `Autoplay.corpse`, `Autoplay.looted`, `Autoplay.walking_to`, `Autoplay.loot_run`, `Client.packs_said_full` | corpse | autoplay::loot | corpse |
 | corpse turns and shuts | `whose_turn`, `judge_shut`, `take_in_shuts`, `claim_on` | `autoplay/team/turns.rs`, `autoplay/team/shuts.rs`, `autoplay/loot/judge.rs` | `Autoplay.standing_by`, `Autoplay.shut_by`, `Autoplay.whose` | body | autoplay::team::shuts | turn, shut |
 | ledger | `tick_retag`, `autoplay_tag_arrivals`, `judge_loot`, `loot_action` | `autoplay/ledger/retag.rs`, `autoplay/ledger/store.rs`, `autoplay/loot/judge.rs`, `crates/ac-loot/src/ledger.rs` | `Autoplay.ledger`, `Autoplay.pending_tags` | (`-p ac-loot ledger`) | autoplay::ledger | tag |
 | salvage | `autoplay_salvage`, `salvage_tagged`, `next_salvage_batch` | `autoplay/ledger/salvage.rs` | `Autoplay.salvaging`, `Autoplay.last_salvage` | salvage | autoplay::ledger::salvage | salvage |
