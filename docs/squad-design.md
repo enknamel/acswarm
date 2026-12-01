@@ -369,17 +369,21 @@ spot, then the squad flies in and loots.
   held them up and one on him did not). While one fights us he says the errand he clears
   (`SquadWord::clearing`). There, as on every errand's landblock, rule 1 holds: his saved hunting
   area and his own pursuit do not narrow his fight.
-- A member within 100 m of it (flat, `HOVER_NEAR`) flies straight up, then hovers 80 m above it
-  (`HOVER_ABOVE`). ACE notices a player within a creature's awareness, 18 m by default and 75 m at
-  most, measured in 3D (Monster_Awareness.cs:288, 377, 382). Hovering, it is not behind him
-  (`SquadWord::hovering`).
+- Farther off, the squad walks his route there with him, the party's one journey (the user,
+  2026-12-01; docs/movement-plan.md), flown high where he flies; one whose escort is heard only on
+  the board plans its own. A member within 100 m of it (flat, `HOVER_NEAR`) flies straight up,
+  then hovers 80 m above it (`HOVER_ABOVE`). ACE notices a player within a creature's awareness,
+  18 m by default and 75 m at most, measured in 3D (Monster_Awareness.cs:288, 377, 382).
+  Hovering, it is not behind him (`SquadWord::hovering`).
 - Once nothing fights us, one at a time each flies down to it, never dropped from the height, and is
   let go to its errand. Should one start on us, the rest wait above again.
 - He stands on the errand and fights from it: no step past 5 m of it (3D, `ON_ERRAND`) for a shot,
   and a creature he cannot hit from there is left alone (the user's choice, 2026-11-29); what he
   fights stands within 40 m of it (`CLEAR_RADIUS`). Off it, knocked or fallen off its roof, he goes
   back by the planner's route, flown high (the user's rules, 2026-11-22 and 11-25), and lands on it.
-- Not built yet: flying the job's road itself, out of reach.
+- The job's road is flown high, out of reach, when the whole party may fly (`can_party_fly`): his
+  route, the squad on it. Still aloft when he moves on, a member closes on him in the air and flies
+  on along his route, or comes down beside him where he walks.
 
 ## 12. Stage tables under the intent tree (approved 2026-11-23)
 
