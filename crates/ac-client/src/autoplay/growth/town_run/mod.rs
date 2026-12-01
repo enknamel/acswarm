@@ -250,6 +250,20 @@ fn wait_between_runs(futile: bool) -> Duration {
     }
 }
 
+/// Whether a new town run is wanted now (`Client::run_wanted`), the decider's fact.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) enum RunWanted {
+    /// None: nothing due, or held (the reason said once, `held_back`).
+    #[default]
+    Not,
+    /// A pursued quest's giver to call on.
+    Call,
+    /// The mule first, for room for the pyreal; why the run goes after it.
+    MuleFirst(String),
+    /// A run to set off on, and why.
+    Start(String),
+}
+
 impl Client {
     /// The town-run step: carry on the run under way, or start one that is due (`grow_town_run`).
     /// True when it acted. It outranks starting a fight (`steps::STEPS`), never a fight in hand.
@@ -377,14 +391,23 @@ impl Client {
         false
     }
 
-    /// Start a run when one is due, or carry the current one on. True
-    /// while a run is in progress.
-    pub(super) fn grow_town_run(&mut self, now: Instant, cfg: &Growth) -> bool {
-        if self.autoplay.growth.run.is_some() {
-            // A run the panel is driving never gets here: it keeps the
-            // tick in [`Client::autoplay_grow`] without being stepped.
-            return self.grow_run_step(now, cfg).goes_on();
-        }
+    /// [`Self::held_back`], as a run not wanted.
+    fn not_wanted(&mut self, why: impl Into<String>) -> RunWanted {
+        self.held_back(why);
+        RunWanted::Not
+    }
+
+    /// [`Self::held_back_awhile`], as a run not wanted.
+    fn not_awhile(&mut self, why: impl Into<String>, now: Instant) -> RunWanted {
+        self.held_back_awhile(why, now);
+        RunWanted::Not
+    }
+
+    /// Whether a new run is wanted now, and why (`RunWanted`): the decider's fact, so a run is
+    /// planned only when one would start, and every hold on one is here: the waits between runs,
+    /// a pack with no slot, a quest under way, the party's mode. `with_call` asks a pursued
+    /// quest's giver first.
+    pub(crate) fn run_wanted(&mut self, now: Instant, cfg: &Growth, with_call: bool) -> RunWanted {
         // Stopped in town for want of money: it stays put. Something
         // has to change from outside -- coin or goods handed over, a
         // quartermaster's delivery -- and when it does it picks the
@@ -396,12 +419,12 @@ impl Client {
                 .stopped_looked
                 .is_some_and(|t| now.duration_since(t) < STOPPED_LOOK_EVERY)
             {
-                return false;
+                return RunWanted::Not;
             }
             self.autoplay.growth.stopped_looked = Some(now);
             let needs = self.needs_now(now, cfg);
             if self.stranded(&needs, cfg) {
-                return false;
+                return RunWanted::Not;
             }
             let st = &mut self.autoplay.growth;
             st.stopped_in_town = false;
@@ -418,29 +441,16 @@ impl Client {
         // set off for at every login (a_quest_call_waits_for_the_servers_quest_log).
         // A squad member calls only once its escort stands at the giver with it (section 10).
         // A giver refused lately is not called on again, whatever the pursuit's step still says.
-        let call = self.pursuit_call().filter(|_| self.may_call_on_giver());
-        let call = call.filter(|(row, at)| !self.is_giver_refused(row, at, now));
-        if let Some((row, at)) = call.filter(|_| self.quests_synced(now)) {
-            if self.start_quest_call(row, at, now) {
-                return true;
-            }
-            let line = self.pursuit.iter().find(|l| l.working);
-            let (id, title): (String, String) = line
-                .map(|l| (l.id.clone(), l.title.clone()))
-                .unwrap_or_default();
-            // What opens a way to the giver first, as for a fetch: the Qin Xikit tomb's
-            // Sarcophagus lies past the temple (the_sarcophagus_past_the_temple_is_worked_towards).
-            if !self.want_way_to((&id, &title), row.giver, at, now) {
-                self.hold_pursuit(&id, format!("no way to {}", row.giver), now);
-            }
+        if with_call && self.quest_call(now).is_some() {
+            return RunWanted::Call;
         }
         if !cfg.town_runs {
-            return false;
+            return RunWanted::Not;
         }
         // A pursued quest's buy goes at once, as its giver's call does: no wait between runs.
         let quest_buy = self.pursued_buy();
         if quest_buy.is_some() && !self.is_quest_section_counted() {
-            return self.held_back_awhile("a quest's buy waits for the server's quest log", now);
+            return self.not_awhile("a quest's buy waits for the server's quest log", now);
         }
         // After a run that came back with nothing, a wait: without it a character that cannot buy
         // what it needs walks between counters for ever. More coin than it had then ends the wait.
@@ -462,10 +472,10 @@ impl Client {
         {
             let left = wait.saturating_sub(now.duration_since(t));
             let why = format!("{} s to wait since the last run", left.as_secs());
-            return self.held_back_awhile(why, now);
+            return self.not_awhile(why, now);
         }
         if self.autoplay.growth.next_run.is_some_and(|t| now < t) {
-            return self.held_back_awhile("waiting to try a vendor again", now);
+            return self.not_awhile("waiting to try a vendor again", now);
         }
         // Loot for a counter: what a full or laden pack is sold of, and the only reason either is.
         let salables = self.salables(cfg);
@@ -482,7 +492,7 @@ impl Client {
                  so a slot has to be freed before anything can be sold",
                 now,
             );
-            return self.held_back("no free slot for a counter's money");
+            return self.not_wanted("no free slot for a counter's money");
         }
         // A pack runs out of room two ways, and weight is the one that
         // creeps up unnoticed: slots stay free while the character
@@ -510,7 +520,7 @@ impl Client {
                 && self.autoplay.config.team.role == crate::autoplay::Role::Escort;
             let out = (needs.iter()).any(|n| n.buyable && (n.have == 0 || escort && n.urgent));
             if !packed && !out {
-                return self.held_back("a quest is under way");
+                return self.not_wanted("a quest is under way");
             }
         }
         // On a team that restocks together, the party's mode decides:
@@ -529,7 +539,7 @@ impl Client {
         // stop. Any counter will do, however far: a recall makes the trip.
         let reason = if together {
             match party_mode.stage() {
-                None => return self.held_back("the party is hunting"),
+                None => return self.not_wanted("the party is hunting"),
                 // Only the runner walks to town; the rest hold their
                 // place at the hunting ground and wait for it.
                 Some(Stage::HandOver | Stage::Away | Stage::HandOut)
@@ -537,7 +547,7 @@ impl Client {
                         == crate::logistics::Plan::Quartermaster
                         && !self.is_quartermaster(cfg) =>
                 {
-                    return self.held_back("the quartermaster is doing the shopping")
+                    return self.not_wanted("the quartermaster is doing the shopping")
                 }
                 Some(_) => {
                     let because = self.autoplay.growth.mode_because.clone();
@@ -575,20 +585,79 @@ impl Client {
                 0 => String::new(),
                 n => format!("; {n} thing(s) for a counter, sold on the next run"),
             };
-            match self.autoplay.growth.after_mule.take() {
+            match self.autoplay.growth.after_mule.clone() {
                 // Loaded, the run the mule was called for goes, though the pack reads full no more.
                 Some(why) if !salables.is_empty() => why,
                 _ => {
                     let why = format!("nothing urgent (short of {}{sale})", a_few(&short));
-                    return self.held_back(why);
+                    return self.not_wanted(why);
                 }
             }
         };
         if mule_first {
-            self.autoplay.muling.before_sale = true;
-            self.autoplay.growth.after_mule = Some(reason);
-            return self.held_back("the mule first, for room for the pyreal");
+            return RunWanted::MuleFirst(reason);
         }
+        RunWanted::Start(reason)
+    }
+
+    /// Start a run when one is due, or carry the current one on: the decision is `run_wanted`'s.
+    /// True while a run is in progress.
+    pub(super) fn grow_town_run(&mut self, now: Instant, cfg: &Growth) -> bool {
+        if self.autoplay.growth.run.is_some() {
+            // A run the panel is driving never gets here: it keeps the
+            // tick in [`Client::autoplay_grow`] without being stepped.
+            return self.grow_run_step(now, cfg).goes_on();
+        }
+        let wanted = self.run_wanted(now, cfg, true);
+        self.run_as_wanted(wanted, now, cfg)
+    }
+
+    /// A pursued quest's giver to call on now: once the server's quest log has had its say (from
+    /// the board before it, a stipend on cooldown was set off for at every login:
+    /// a_quest_call_waits_for_the_servers_quest_log); a squad member only once its escort stands at
+    /// the giver with it (section 10); never a giver refused lately.
+    fn quest_call(
+        &self,
+        now: Instant,
+    ) -> Option<(&'static ac_world::quests::Row, ac_world::Place)> {
+        let call = self.pursuit_call().filter(|_| self.may_call_on_giver());
+        let call = call.filter(|(row, at)| !self.is_giver_refused(row, at, now));
+        call.filter(|_| self.quests_synced(now))
+    }
+
+    /// Do what `run_wanted` said: call on the giver, load the mule first, or set off. True while
+    /// acting.
+    fn run_as_wanted(&mut self, wanted: RunWanted, now: Instant, cfg: &Growth) -> bool {
+        let reason = match wanted {
+            RunWanted::Not => return false,
+            RunWanted::Call => {
+                if let Some((row, at)) = self.quest_call(now) {
+                    if self.start_quest_call(row, at, now) {
+                        return true;
+                    }
+                    let line = self.pursuit.iter().find(|l| l.working);
+                    let (id, title): (String, String) = line
+                        .map(|l| (l.id.clone(), l.title.clone()))
+                        .unwrap_or_default();
+                    // What opens a way to the giver first, as for a fetch: the Qin Xikit tomb's
+                    // Sarcophagus lies past the temple
+                    // (the_sarcophagus_past_the_temple_is_worked_towards).
+                    if !self.want_way_to((&id, &title), row.giver, at, now) {
+                        self.hold_pursuit(&id, format!("no way to {}", row.giver), now);
+                    }
+                }
+                let wanted = self.run_wanted(now, cfg, false);
+                return self.run_as_wanted(wanted, now, cfg);
+            }
+            RunWanted::MuleFirst(reason) => {
+                self.autoplay.muling.before_sale = true;
+                self.autoplay.growth.after_mule = Some(reason);
+                return self.held_back("the mule first, for room for the pyreal");
+            }
+            RunWanted::Start(reason) => reason,
+        };
+        let quest_buy = self.pursued_buy();
+        let needs = self.needs_now(now, cfg);
         // Know before setting off whether the trip can achieve anything.
         // A counter with nothing the character needs, or nothing it can
         // pay for, is a walk to town and back for its own sake -- and

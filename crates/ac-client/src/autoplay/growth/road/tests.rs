@@ -483,6 +483,9 @@ fn a_run_under_way_walks_on_while_hit() {
     c.world.player_guid = Some(crate::testkit::ME);
     crate::testkit::stand(&mut c, 0xA9B4_0019, glam::vec3(84.0, 84.0, 94.0));
     c.autoplay.config.growth.town_runs = true;
+    // Short of tapers: a run is due.
+    crate::testkit::with_a_pack(&mut c, 20);
+    crate::testkit::with_a_buy_list(&mut c, &[("Prismatic Taper", 1000, 200)]);
     let row = crate::autoplay::steps::named("town run").expect("row");
     c.autoplay.last_hit_us = Some(now);
     assert!(c.in_a_fight(), "hit");

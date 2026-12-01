@@ -61,6 +61,7 @@ mod road;
 mod sale;
 mod supplies;
 mod town_run;
+pub(crate) use town_run::RunWanted;
 mod xp;
 
 pub use config::Growth;

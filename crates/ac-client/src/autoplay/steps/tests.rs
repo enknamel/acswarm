@@ -304,6 +304,9 @@ fn a_caster_s_fight_in_hand_keeps_its_place_over_follow() {
 fn a_town_run_gives_way_to_a_fight_in_hand() {
     let mut c = in_the_field();
     c.autoplay.config.growth.town_runs = true;
+    // Short of tapers: a run is due.
+    crate::testkit::with_a_pack(&mut c, 20);
+    crate::testkit::with_a_buy_list(&mut c, &[("Prismatic Taper", 1000, 200)]);
     let now = Instant::now();
     let row = named("town run").expect("row");
     assert_eq!(c.rank_of(row.name, now), TOWN_RUN);

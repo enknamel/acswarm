@@ -10,6 +10,7 @@ fn quiet() -> Facts {
     Facts {
         run: RunFacts {
             allowed: true,
+            wanted: true,
             ..Default::default()
         },
         ..Default::default()
@@ -148,4 +149,19 @@ fn a_squad_members_supplies_are_counted_every_tick_with_no_town_run_row_to_count
     c.tick_autoplay(now);
     let (_, lines) = c.supplies_seen(now).expect("counted on the tick");
     assert!(lines.iter().any(|l| l.urgent), "{lines:?}");
+}
+
+#[test]
+fn a_town_run_with_nothing_due_is_never_tried() {
+    // The run's own holds (the waits between runs, a quest under way, the party's mode) are the
+    // decider's fact: a run row tried only to say it is held took ticks for nothing.
+    let plan = decide(&Facts {
+        run: RunFacts {
+            allowed: true,
+            wanted: false,
+            ..Default::default()
+        },
+        ..quiet()
+    });
+    assert!(!plan.has_goal("town run"));
 }

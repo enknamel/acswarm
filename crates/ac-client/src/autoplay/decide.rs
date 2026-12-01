@@ -120,6 +120,9 @@ pub struct RunFacts {
     /// walk to a ground, back to the area or to a quest's chest is dropped for it
     /// (a_due_run_leaves_the_walk_to_a_ground_for_town, a_due_run_leaves_a_quests_walk_for_town).
     pub others_journey: bool,
+    /// A new run would start now (`Client::run_wanted`): every hold on one (the waits between
+    /// runs, a quest under way, the party's mode, no slot for the money) is its.
+    pub wanted: bool,
 }
 
 /// The mule row's facts.
@@ -447,7 +450,7 @@ fn run_rank(f: &Facts) -> f32 {
     if f.run.under_way {
         return RUN_UNDER_WAY;
     }
-    if f.run.fight_in_hand || f.run.others_journey {
+    if f.run.fight_in_hand || f.run.others_journey || !f.run.wanted {
         return 0.0;
     }
     town_run_worth(loot_rank(&f.bodies))
@@ -679,7 +682,7 @@ impl Client {
     }
 
     /// The town run's facts (`RunFacts`).
-    fn run_facts(&self, now: Instant) -> RunFacts {
+    fn run_facts(&mut self, now: Instant) -> RunFacts {
         let growth = &self.autoplay.growth;
         // A pursued quest's call on its giver goes with town runs off.
         let for_quest = self.pursuit_call().is_some() || growth.is_quest_run();
@@ -692,11 +695,23 @@ impl Client {
         let own_walk = growth.bound_landblock().is_some()
             || self.travel_about_the_ground()
             || matches!(self.journey_row(), Some("grow" | "keep to the area"));
+        let allowed = switched && !on_errand && !self.is_muling();
+        let under_way = growth.town_run_under_way();
+        let fight_in_hand = self.fight_in_hand();
+        let others_journey = self.traveling() && !own_walk;
+        // Asked only when a new run could be planned: its holds are said once (`held_back`).
+        let cfg = self.autoplay.config.growth.clone();
+        let wanted = allowed
+            && !under_way
+            && !fight_in_hand
+            && !others_journey
+            && self.run_wanted(now, &cfg, true) != crate::autoplay::growth::RunWanted::Not;
         RunFacts {
-            allowed: switched && !on_errand && !self.is_muling(),
-            under_way: growth.town_run_under_way(),
-            fight_in_hand: self.fight_in_hand(),
-            others_journey: self.traveling() && !own_walk,
+            allowed,
+            under_way,
+            fight_in_hand,
+            others_journey,
+            wanted,
         }
     }
 
