@@ -67,9 +67,9 @@ Each tick, after the housekeeping:
 - One list of the bodies to open (`bodies_for_us`), read by the decider and the loot chooser
   alike: on the road a sought body planned the loot and the chooser opened another.
 
-## Left
-
-- The town run's own holds (the pursuit hold, the party's mode, the quest buy wait) are still
-  inside `grow_town_run`; they read its own state and the quest's, not another row's.
-- Recovery still calls the buff, vitals and loot rows itself while it rebuffs and empties its
-  body: a death's recovery is a small plan of its own, run as one reflex.
+- The town run's own holds (the waits between runs, no slot for the money, a quest under way,
+  the party's mode, the mule first) are `run_wanted`, asked as the facts are gathered: a run is
+  planned only when one would start, and the row only carries it out (`run_as_wanted`).
+- A recovery from a death decides its step as the facts are gathered (`recovery_step`); its
+  buffs and the emptying of its body are the plan's buffs and loot rows, which hold every other
+  goal (`RecoveryNeed`), and a buff down on the walk back puts the urgent pass ahead of it.
