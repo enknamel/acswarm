@@ -125,7 +125,7 @@ pub struct Going {
     refused: Option<String>,
     /// Given up ([`GIVE_UP_AFTER`]): the body stands.
     given_up: bool,
-    /// A leader's route walked as he planned it ([`Client::go_along`]): never planned, never given up.
+    /// A leader's route walked as he planned it (`Client::go_along`): never planned, never given up.
     pub led: bool,
 }
 

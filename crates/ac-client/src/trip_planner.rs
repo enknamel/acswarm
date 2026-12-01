@@ -331,7 +331,7 @@ pub struct TripPlanner {
     replies: (Sender<Reply>, Receiver<Reply>),
     /// Offline runs: each question is planned on the asking thread before it is answered.
     in_place: bool,
-    /// Inside [`Client::planned_now`]: questions are answered at once.
+    /// Inside `Client::planned_now`: questions are answered at once.
     here: std::cell::Cell<bool>,
 }
 
