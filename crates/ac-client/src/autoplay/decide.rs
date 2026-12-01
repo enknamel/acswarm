@@ -142,6 +142,26 @@ pub struct Limits {
     pub errand: Option<glam::Vec3>,
     /// A counter at hand outside a fight: every cast waits, a journey's buffs too; its name.
     pub no_cast: Option<String>,
+    /// What it may pick to fight (`pick_target`).
+    pub fight: FightScope,
+    /// A follower fights beside its leader: what is past this many metres of where he stands is
+    /// not its, bar what hits it.
+    pub near_leader: Option<(glam::Vec3, f32)>,
+}
+
+/// What a character may pick to fight, by its intent (docs/squad-design.md rule 1, section 11).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum FightScope {
+    /// Whatever its fight rules allow.
+    #[default]
+    Any,
+    /// Nothing: an escort on a job's road heals instead.
+    Nothing,
+    /// What attacks it, nothing else: an escort standing idle for his squad.
+    Attackers,
+    /// An escort at his errand: the creatures it seeks (`source`), what is after the squad, and
+    /// what is on him; at a pickup or hand-in (`pickup`), only what is on him or a member there.
+    Errand { source: Vec<u32>, pickup: bool },
 }
 
 /// What the decider says this tick: the rows to try, in order; the first that acts has the tick.
@@ -546,7 +566,27 @@ impl Client {
         let no_cast = (!self.in_a_fight())
             .then(|| self.counter_at_hand())
             .flatten();
-        Limits { errand, no_cast }
+        // An escort on a job fights nothing on the road; standing idle for the squad, what
+        // attacks him; at his errand, its creatures and what is after the party.
+        let fight = match self.escort_job() {
+            None => FightScope::Any,
+            Some(_) if self.is_at_source() => FightScope::Errand {
+                source: self.job_errand().map(|e| e.hunt).unwrap_or_default(),
+                pickup: self.job_errand().is_some_and(|e| e.hunt.is_empty()),
+            },
+            Some(_) if self.is_escort_standing() => FightScope::Attackers,
+            Some(_) => FightScope::Nothing,
+        };
+        // Not in the academy, whose tasks come before following: the task's creature is the fight.
+        let near_leader = (self.followed_leader())
+            .filter(|_| !self.autoplay.academy.active)
+            .map(|m| (m.world, self.autoplay.config.team.fight_radius.max(1.0)));
+        Limits {
+            errand,
+            no_cast,
+            fight,
+            near_leader,
+        }
     }
 
     /// This tick's facts, gathered once before any row runs and kept for the rows to read

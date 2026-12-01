@@ -287,22 +287,12 @@ impl Client {
     /// What `pick_target` chooses between, before ranking; None with nowhere to stand or none.
     fn fight_choices(&self, cfg: &Fight, underground: bool, now: Instant) -> Option<Choices> {
         let me = self.my_position()?;
-        // An escort on a job fights nothing on the road, healing instead (squad-design.md rule 1);
-        // at its source only the sought creatures and what is after the party.
-        let escorting = self.escort_job().is_some();
-        // Standing idle for the squad, he fights back: what attacks him, nothing else.
-        let standing = self.is_escort_standing() && !self.is_at_source();
-        if escorting && !self.is_at_source() && !standing {
+        // What its intent lets it fight is the decider's (`Client::limits`).
+        let limits = self.limits();
+        if limits.fight == crate::autoplay::decide::FightScope::Nothing {
             return None;
         }
         let source: Vec<u32> = self.job_errand().map(|e| e.hunt).unwrap_or_default();
-        // A follower fights beside its leader, not wherever a monster happens to be. Not in the
-        // academy, whose tasks (a reflex) come before following: the task's creature is the fight.
-        let leader_at = self
-            .followed_leader()
-            .filter(|_| !self.autoplay.academy.active)
-            .map(|m| m.world);
-        let fight_radius = self.autoplay.config.team.fight_radius.max(1.0);
         let candidates: Vec<(u32, glam::Vec3)> = self
             .world
             .objects
@@ -315,41 +305,42 @@ impl Client {
                 let at = o.world_pos()?;
                 // Or hitting the character: a fight it is in, not one it chooses, as
                 // `area_allows`, `passing_by` and `a_critter` each carve out too.
-                let near_leader = leader_at.is_none_or(|l| at.distance(l) <= fight_radius)
+                let near_leader = (limits.near_leader).is_none_or(|(l, r)| at.distance(l) <= r)
                     || self.hit_lately_by(&o.name);
                 (at.distance(me) <= cfg.radius && near_leader).then_some((o.guid, at))
             })
             .collect();
         let on_mates = self.after_squad(&candidates);
-        // A pickup or hand-in errand, not a hunt: what is about it is not his to fight.
-        let errand = self.job_errand().is_some_and(|e| e.hunt.is_empty());
-        let candidates: Vec<(u32, glam::Vec3)> = if standing {
-            let attacking =
-                |g: &u32| (self.world.objects.get(g)).is_some_and(|o| self.hit_lately_by(&o.name));
-            candidates
-                .into_iter()
-                .filter(|(g, _)| attacking(g))
-                .collect()
-        } else if escorting {
-            // At an errand he clears, only what is on him or a member, never what stands idle
-            // about it (the user: he barely fights there); a hit by name is any of that name.
-            let mine = self.world.player_guid;
-            let on_me = |o: &ac_world::WorldObject| match errand {
-                true => crate::autoplay::team::hover::is_on(o, mine),
-                false => self.hit_lately_by(&o.name),
-            };
-            let kept = |g: &u32| {
-                self.world.objects.get(g).is_some_and(|o| {
-                    source.contains(&o.weenie_class_id) || on_mates.contains(g) || on_me(o)
-                })
-            };
-            // Clearing a pickup or hand-in, only what stands near it (`errand_held_to`).
-            let near = |at: &glam::Vec3| !self.is_far_from_errand(*at);
-            (candidates.into_iter())
-                .filter(|(g, at)| kept(g) && near(at))
-                .collect()
-        } else {
-            candidates
+        let candidates: Vec<(u32, glam::Vec3)> = match &limits.fight {
+            crate::autoplay::decide::FightScope::Attackers => {
+                let attacking = |g: &u32| {
+                    (self.world.objects.get(g)).is_some_and(|o| self.hit_lately_by(&o.name))
+                };
+                candidates
+                    .into_iter()
+                    .filter(|(g, _)| attacking(g))
+                    .collect()
+            }
+            crate::autoplay::decide::FightScope::Errand { source, pickup } => {
+                // At an errand he clears, only what is on him or a member, never what stands idle
+                // about it (the user: he barely fights there); a hit by name is any of that name.
+                let mine = self.world.player_guid;
+                let on_me = |o: &ac_world::WorldObject| match pickup {
+                    true => crate::autoplay::team::hover::is_on(o, mine),
+                    false => self.hit_lately_by(&o.name),
+                };
+                let kept = |g: &u32| {
+                    self.world.objects.get(g).is_some_and(|o| {
+                        source.contains(&o.weenie_class_id) || on_mates.contains(g) || on_me(o)
+                    })
+                };
+                // Clearing a pickup or hand-in, only what stands near it (`errand_held_to`).
+                let near = |at: &glam::Vec3| !self.is_far_from_errand(*at);
+                (candidates.into_iter())
+                    .filter(|(g, at)| kept(g) && near(at))
+                    .collect()
+            }
+            _ => candidates,
         };
         Some(Choices {
             me,

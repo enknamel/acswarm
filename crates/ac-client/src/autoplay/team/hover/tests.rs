@@ -952,3 +952,25 @@ fn an_escort_waiting_for_one_behind_never_tells_it_he_is_fighting() {
         c.autoplay.status
     );
 }
+
+#[test]
+fn what_an_escort_may_fight_is_decided_by_his_place_on_the_job() {
+    use crate::autoplay::decide::FightScope;
+    // At his pickup: what is on him or a member there, held to the errand.
+    let (c, errand) = escort_with_pickup(0.0);
+    let limits = c.limits();
+    assert_eq!(limits.errand, Some(errand.at));
+    assert!(matches!(
+        limits.fight,
+        FightScope::Errand { pickup: true, .. }
+    ));
+    // On the road to it, a landblock off: nothing (rule 1).
+    let (mut c, _) = escort_with_pickup(400.0);
+    let errand = c.autoplay.team.mates[0]
+        .squad
+        .errand
+        .as_mut()
+        .expect("an errand");
+    errand.cell = 0xABB4_0019;
+    assert_eq!(c.limits().fight, FightScope::Nothing);
+}
