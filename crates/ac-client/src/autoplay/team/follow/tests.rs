@@ -1001,6 +1001,10 @@ fn through_his_portal(may_fly: bool) {
         let him = squad[0].my_position().unwrap().truncate();
         trails[sides[0]].push(him);
         for (i, c) in squad.iter().enumerate().skip(1) {
+            // At the errand: out of reach above it, or sent down to it (docs/squad-design.md 11).
+            if c.autoplay.hover.is_some() || c.is_released() {
+                continue;
+            }
             let me = c.my_position().unwrap().truncate();
             // Through the portal ahead of him, on its own way to the errand he sends it to: on no
             // side of his trail yet.
@@ -1050,8 +1054,8 @@ fn through_his_portal(may_fly: bool) {
             let name = &c.world.stats.name;
             assert!(off < 30.0, "{name} at {at}: {}", c.autoplay.status);
         }
-        return;
     }
+    // One journey for the whole party, flown or not (the user, 2026-12-01): his route, his portal.
     assert_eq!(
         sides,
         vec![1; squad.len()],
@@ -1059,7 +1063,12 @@ fn through_his_portal(may_fly: bool) {
     );
     assert_eq!(waits, 0, "he waited {waits} times; worst {worst_gap:?}");
     let margin = 2.0;
-    assert!(worst_gap.0 <= keep + margin, "{worst_gap:?} behind him");
+    // Flown, its climbs and descents are his within the follow break, never broken off him.
+    let most = match may_fly {
+        true => crate::autoplay::follow_break(keep),
+        false => keep + margin,
+    };
+    assert!(worst_gap.0 <= most, "{worst_gap:?} behind him");
     assert!(worst_off.0 <= margin, "{worst_off:?} off his route");
     assert!(
         joined.iter().skip(1).all(|j| *j),
@@ -1185,4 +1194,133 @@ fn a_follower_beside_its_leader_casts_its_own_recall_with_his_and_waits_where_it
     assert_eq!(track.stretches.len(), 1, "{:?}", track.stretches);
     let first = track.stretches[0].points.first().map(|w| w.place.at);
     assert!(first.is_some_and(|p| p.distance(at) < 1.0), "{first:?}");
+}
+
+#[test]
+fn a_leader_held_in_the_air_ends_his_route_with_a_flown_leg_to_him() {
+    // Waiting for a member up there, he hovers where his course was put down: the route to him is
+    // flown, or a follower walking it is brought down under him and never counts itself with him.
+    let start = Vec3::new(84.0, 84.0, 94.0);
+    let up = start + Vec3::new(0.0, 0.0, 30.0);
+    let mut him = testkit::mate(0x5000_0001, "Escort");
+    him.cell = 0xA9B4_0019;
+    him.world = start;
+    let course = super::super::view::LiveCourse {
+        planned: Instant::now(),
+        start,
+        waypoints: vec![point(
+            Place {
+                at: up,
+                cell: him.cell,
+            },
+            EdgeKind::Fly,
+        )],
+        next: 1,
+    };
+    let mut live = Live {
+        course: Some(course),
+        aloft: true,
+        ..Default::default()
+    };
+    let mut track = LeadTrack::of(&him, &live);
+    track.see(&him, &live);
+    // Up 30 m at its end, his course put down: he hovers there.
+    him.world = up;
+    live.course = None;
+    track.see(&him, &live);
+    let last = track
+        .stretches
+        .back()
+        .and_then(|s| s.points.last())
+        .copied();
+    let last = last.expect("a point where he hovers");
+    assert_eq!(last.place.at, up);
+    assert_eq!(last.kind, EdgeKind::Fly, "walked to him in the air");
+}
+
+#[test]
+fn a_follower_on_its_leaders_route_keeps_to_it_however_far_behind() {
+    // One journey for the party (the user, 2026-12-01): fallen behind on his route, it walks on
+    // along it, never a walk of its own after him (one taken mid-flight let it down off his).
+    let mut c = following(6.0);
+    let me = c.my_position().unwrap();
+    let planned = Instant::now();
+    let course = |next| super::super::view::LiveCourse {
+        planned,
+        start: me,
+        waypoints: [0.0, 20.0, 60.0]
+            .map(|x| {
+                point(
+                    Place {
+                        at: me + Vec3::new(x, 0.0, 0.0),
+                        cell: HOLTBURG,
+                    },
+                    EdgeKind::Walk,
+                )
+            })
+            .to_vec(),
+        next,
+    };
+    c.autoplay.team.mates[0].live = Some(Live {
+        course: Some(course(1)),
+        ..Default::default()
+    });
+    let now = ticks(&mut c, planned, 3);
+    let led = |c: &Client| c.going.as_ref().is_some_and(|g| g.led);
+    assert!(led(&c), "not on his route: {}", c.autoplay.status);
+    // He walks on along it, 36 m ahead of where it stood.
+    c.autoplay.team.mates[0].world = me + Vec3::new(36.0, 0.0, 0.0);
+    c.autoplay.team.mates[0].live.as_mut().unwrap().course = Some(course(2));
+    ticks(&mut c, now, 3);
+    assert!(
+        led(&c),
+        "a walk of its own after him: {}",
+        c.autoplay.status
+    );
+}
+
+#[test]
+fn a_follower_on_its_leaders_route_flies_where_it_does_not_where_he_hovers() {
+    // Waiting up there, he hovers flying free. Following his flight then, it flew straight at him,
+    // off his route: its place on it never moved, it never counted itself with him, he waited on.
+    let mut c = following(6.0);
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let rules = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(rules);
+    let me = c.my_position().unwrap();
+    let planned = Instant::now();
+    let course = super::super::view::LiveCourse {
+        planned,
+        start: me,
+        waypoints: [0.0, 20.0, 60.0]
+            .map(|x| {
+                point(
+                    Place {
+                        at: me + Vec3::new(x, 0.0, 0.0),
+                        cell: HOLTBURG,
+                    },
+                    EdgeKind::Walk,
+                )
+            })
+            .to_vec(),
+        next: 1,
+    };
+    c.autoplay.team.mates[0].live = Some(Live {
+        course: Some(course),
+        ..Default::default()
+    });
+    let now = ticks(&mut c, planned, 3);
+    assert!(c.going.as_ref().is_some_and(|g| g.led), "not on his route");
+    // His course put down, he hovers 8 m ahead and 10 m up, flying free.
+    let him = &mut c.autoplay.team.mates[0];
+    him.world = me + Vec3::new(8.0, 0.0, 10.0);
+    him.flying = true;
+    let live = him.live.as_mut().unwrap();
+    (live.course, live.aloft) = (None, true);
+    ticks(&mut c, now, 3);
+    assert!(
+        !c.flies_freely(),
+        "flying free at him: {}",
+        c.autoplay.status
+    );
 }

@@ -475,13 +475,15 @@ impl Client {
         self.travel.prefs = prefs;
     }
 
-    /// The saved prefs, for the character as it stands now: PK status and vitae, and whether the
-    /// journey is flown, its walks over any cliff (`flown::fly_journey`).
+    /// The saved prefs for the party as it stands now (`party_means`): PK bars and vitae, its
+    /// highest level, and whether the journey is flown over any cliff (`flown::fly_journey`).
     pub fn travel_prefs(&self) -> Prefs {
-        let flies = self.movement_rules.limits().noclip && self.travel.fly_to.is_some();
+        let party = self.party_means();
+        let flies = party.can_fly && self.travel.fly_to.is_some();
         Prefs {
             flies,
-            ..self.travel.prefs.for_traveller(self.traveller())
+            top_level: party.high,
+            ..self.travel.prefs.for_traveller(party.who)
         }
     }
 

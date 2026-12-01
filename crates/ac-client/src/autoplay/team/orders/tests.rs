@@ -490,7 +490,7 @@ fn an_escort_waits_for_one_of_its_squad_more_than_twenty_metres_behind() {
     team.role = crate::autoplay::Role::Escort;
     team.lead = true;
     let me = c.my_position().expect("on its feet");
-    let mut a = crate::testkit::mate(0x5000_0002, "Squad A");
+    let mut a = crate::testkit::mate_played_here(0x5000_0002, "Squad A");
     a.following = true;
     a.health = 1.0;
     a.world = me + glam::Vec3::new(18.0, 0.0, 0.0);
@@ -502,19 +502,27 @@ fn an_escort_waits_for_one_of_its_squad_more_than_twenty_metres_behind() {
         stage: crate::autoplay::JobStage::Work,
     });
     assert!(c.squad_behind(now).is_empty(), "18 m is not behind");
-    // Sent to his errand outdoors (`assign`), however far ahead on its way: with the job, not
-    // behind. Live he stood six minutes waiting for a squad flying ahead to the Tamian note.
+    // Hovering out of reach over the errand he clears, however far: with the job, not behind.
     c.movement_rules = crate::player::MovementRules::Unrestricted;
     let far = me + glam::Vec3::new(300.0, 0.0, 0.0);
     c.autoplay.team.mates[0].world = far;
+    c.autoplay.team.mates[0].squad.hovering = true;
+    assert!(
+        c.squad_behind(now).is_empty(),
+        "waited for one hovering over the errand"
+    );
+    // Sent to his errand (`assign`), it walks his route there, the party's one journey (the user,
+    // 2026-12-01): 300 m back on it, it is behind.
+    c.autoplay.team.mates[0].squad.hovering = false;
     c.autoplay.team.mates[0].squad.errand = Some(crate::autoplay::JobPlace {
         cell: 0xA9B4_0019,
         at: far,
         ..Default::default()
     });
+    assert!(c.is_sent_to_errand("Squad A"));
     assert!(
-        c.squad_behind(now).is_empty(),
-        "waited for one he sent ahead"
+        !c.squad_behind(now).is_empty(),
+        "one on his route left behind"
     );
     c.autoplay.team.mates[0].squad.errand = None;
     c.autoplay.team.mates[0].world = me + glam::Vec3::new(25.0, 0.0, 0.0);

@@ -168,7 +168,9 @@ impl Client {
         let Some((from, underground)) = self.planning_from() else {
             return Ok(None);
         };
-        let level = self.world.stats.level.max(1) as u32;
+        // One journey for the whole party, with what every one of it can use (`party_means`).
+        let party = self.party_means();
+        let level = party.low;
         let (refused, no_walks) = if refusals {
             (
                 self.travel.refused.clone(),
@@ -201,7 +203,7 @@ impl Client {
         };
         // Followed, only the hops its followers can take after it (docs/movement-plan.md).
         let (recalls, gems) = self.followable_hops(recalls, gems);
-        let quests = self.travel.quests_done.clone();
+        let quests = party.quests;
         let to = self.planning_place(place);
         let ways = self.standing_ways();
         let ask = |prefs| TripAsk {
@@ -266,13 +268,13 @@ impl Client {
             .map(|e| e.way.clone())
             .collect();
         let portals = portals.chain(opened);
-        let level = self.world.stats.level.max(1) as u32;
-        // A `fellow:` need is the fellowship's: the Defender's sending into Liazk Itzi's crypt.
-        let mut quests = self.travel.quests_done.clone();
-        quests.extend(self.fellow_quests().iter().map(|q| format!("fellow:{q}")));
+        // The whole party's: a `fellow:` need is the fellowship's (the Defender's sending into
+        // Liazk Itzi's crypt).
+        let mut party = self.party_means();
+        (party.quests).extend(self.fellow_quests().iter().map(|q| format!("fellow:{q}")));
         let npcs = ac_world::portals::npc_ways()
             .iter()
-            .filter(|w| w.usable_by(level, &quests) && !self.is_npc_way_refused(w.npc))
+            .filter(|w| party.takes(w) && !self.is_npc_way_refused(w.npc))
             .filter(|w| w.item.is_none_or(|i| self.carried_count(i) > 0));
         trip::Ways {
             portals: portals.collect(),
@@ -288,13 +290,13 @@ impl Client {
             .any(|o| o.position.is_some())
     }
 
-    /// What the trip planner may use, as one number: level, quest flags, the gems carried and
-    /// the recalls castable. A journey's refusal stands only while it is the same.
+    /// What the trip planner may use, as one number: the party's levels, flags, bars and flight
+    /// (`party_means`), the gems carried and the recalls castable. A journey's refusal stands only
+    /// while it is the same.
     pub(crate) fn journey_means(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        self.world.stats.level.hash(&mut h);
-        self.travel.quests_done.hash(&mut h);
+        self.party_means().hash(&mut h);
         let mut gems: Vec<u32> = self.carried_gems().iter().map(|g| g.guid).collect();
         gems.sort_unstable();
         gems.hash(&mut h);

@@ -5,6 +5,7 @@
 
 use std::time::Instant;
 
+use ac_scene::nav::EdgeKind;
 use glam::Vec3;
 
 use super::assign::Assignment;
@@ -143,8 +144,12 @@ impl Client {
                 return false;
             }
         };
-        // Far off it, the planner's route there, its walks flown high (`is_walk_flown_high`).
+        // Far off it, his route there, the party's one journey (`join_escort_route`); his heard
+        // only on the board, the planner's route of its own, its walks flown high.
         let far = me.truncate().distance(e.at.truncate()) > HOVER_NEAR;
+        if far && self.autoplay.hover.is_none() && leader.live.is_some() {
+            return false;
+        }
         if far && self.autoplay.hover.is_none() {
             if !self.journey_to(e.place(), crate::travel::ARRIVE) {
                 return false;
@@ -173,9 +178,9 @@ impl Client {
         true
     }
 
-    /// To the gathering by the planner's route and wait there for him; else overland on a job, fly
-    /// after the escort `leader` past every creature's awareness ([`HOVER_ABOVE`]), landing beside
-    /// him once he stands and fights nothing, or at the `mouth` of a hop he took. True while going.
+    /// To the gathering, then overland after the escort `leader`: his route if played here
+    /// (`join_escort_route`); else flown after above every creature's awareness ([`HOVER_ABOVE`]),
+    /// landing beside him once he stands, or at the `mouth` of a hop he took. True while going.
     pub(crate) fn fly_over_to_escort(
         &mut self,
         leader: &Mate,
@@ -207,6 +212,9 @@ impl Client {
         let overland = leader.squad.job.is_some() && outdoors(mine) && outdoors(leader.cell);
         if !overland || hopping {
             return false;
+        }
+        if leader.live.is_some() {
+            return self.join_escort_route(leader, mouth, now);
         }
         let (goal, lands) = match mouth {
             Some(m) => (m, true),
@@ -243,6 +251,39 @@ impl Client {
         };
         self.fly_leg(to, now);
         let line = format!("flying out of reach after {}", leader.name);
+        self.autoplay.say(Doing::Following, line);
+        true
+    }
+
+    /// Onto the route of its escort `leader` played here, the party's one journey: aloft, closed on
+    /// him in the air where his leg is flown, else flown down by him or the `mouth`, never dropped.
+    fn join_escort_route(&mut self, leader: &Mate, mouth: Option<Vec3>, now: Instant) -> bool {
+        let Some(me) = self.my_position() else {
+            return false;
+        };
+        if !self.flies_freely() {
+            return false;
+        }
+        let course = leader.live.as_ref().and_then(|l| l.course.as_ref());
+        let his_leg = course.and_then(|c| c.waypoints.get(c.next));
+        let flown = mouth.is_none() && his_leg.is_some_and(|w| w.kind == EdgeKind::Fly);
+        let keep = self.autoplay.config.team.follow_distance.max(1.5);
+        let by_him = me.distance(leader.world) <= crate::autoplay::follow_break(keep);
+        if flown && by_him {
+            // Flown with him: the flight is his route's from here (`steering.flying`).
+            self.steering.flying = true;
+            return false;
+        }
+        let goal = mouth.unwrap_or(leader.world);
+        if !flown && reached(me, goal, crate::travel::ARRIVE) {
+            self.set_noclip(false);
+            return false;
+        }
+        self.fly_leg(goal, now);
+        let line = match flown {
+            true => format!("flying to {} on his route", leader.name),
+            false => format!("coming down after {}", leader.name),
+        };
         self.autoplay.say(Doing::Following, line);
         true
     }

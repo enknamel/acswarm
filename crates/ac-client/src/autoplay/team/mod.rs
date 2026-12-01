@@ -6,6 +6,7 @@ pub(crate) mod fellowship;
 pub(crate) mod follow;
 pub(crate) mod hover;
 pub(crate) mod orders;
+pub(crate) mod party;
 pub(crate) mod quartermaster;
 pub(crate) mod shuts;
 pub(crate) mod turns;

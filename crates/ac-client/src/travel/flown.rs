@@ -56,8 +56,9 @@ impl Client {
     }
 
     /// Whether the journey's walk under way is flown high out of every creature's reach: the body
-    /// may fly, its intent wants it (`is_job_flown_high`), and it stands outdoors, as the walk's
-    /// end does (a portal's mouth, an NPC, the goal). The trip stays the planner's (the user's rule).
+    /// and its party may fly (`can_party_fly`), its intent wants it (`is_job_flown_high`), and it
+    /// stands outdoors, as the walk's end does (a portal's mouth, an NPC, the goal). The trip stays
+    /// the planner's (the user's rule).
     pub(crate) fn is_walk_flown_high(&self) -> bool {
         let outdoors = |cell: u32| cell != 0 && cell & 0xFFFF < 0x100;
         let mine = self.player.as_ref().map_or(0, |p| p.cell);
@@ -65,7 +66,7 @@ impl Client {
         // One shorter than `SHORT_LEG` from where the step began is walked (the user's choice).
         let from = self.travel.state.from;
         let long = end.is_some_and(|e| from.is_none_or(|f| f.distance(e.at) >= SHORT_LEG));
-        self.movement_rules.limits().noclip
+        self.can_party_fly()
             && self.is_job_flown_high()
             && outdoors(mine)
             && end.is_some_and(|e| outdoors(e.cell))
@@ -143,7 +144,7 @@ impl Client {
             .fly_to
             .is_some_and(|f| to.is_some_and(|g| g.distance(f) <= 1.0));
         let flies = flown || self.is_dungeon_portal_step();
-        if !self.movement_rules.limits().noclip || !flies || self.travel.state.flown {
+        if !self.can_party_fly() || !flies || self.travel.state.flown {
             return false;
         }
         tracing::info!("travel: step {}: {why}; flown", self.travel.step);
@@ -157,7 +158,7 @@ impl Client {
     /// the Halls of Metos portal: a_corridor_stretch_with_no_way_on_foot_is_flown). `false` when
     /// the body may not fly or the step is flown already.
     pub(super) fn fly_stretch(&mut self, why: &str) -> bool {
-        if !self.movement_rules.limits().noclip || self.travel.state.flown {
+        if !self.can_party_fly() || self.travel.state.flown {
             return false;
         }
         tracing::info!(
@@ -202,21 +203,27 @@ impl Client {
     }
 
     /// The journey to `goal` set off flown, `owner`'s refusals forgotten; blocked when
-    /// the body may not fly or the trip planner still has no way. Nothing is out of a flight's
-    /// reach: one flown already that stalled is flown again from here, never kept refused
-    /// (Blargerton stood at the Master Mage's for good on one stalled takeoff:
-    /// a_stalled_flight_is_flown_again_never_refused).
+    /// the party may not fly or the trip planner still has no way. One flown already that stalled
+    /// is planned again from here by the planner, on foot first, never kept refused (Blargerton
+    /// stood at the Master Mage's for good on one stalled takeoff:
+    /// a_stalled_flight_is_planned_again_from_here_never_refused).
     pub(crate) fn fly_journey(&mut self, owner: Owner, goal: Goal, now: Instant) -> Did {
         let Some(to) = goal.place().map(|p| p.at.truncate()) else {
             return Did::blocked("no place to fly to");
         };
-        if !self.movement_rules.limits().noclip {
+        if !self.can_party_fly() {
             return Did::blocked("no way left, and no flying it");
         }
         if self.is_journey_flown() {
-            tracing::info!("travel: the flight stalled; flown again from here");
+            tracing::info!("travel: the flight stalled; planned again from here");
             self.cancel_travel();
             self.travel.state.flown = false;
+            self.travel.fly_to = None;
+            self.forget_refusals(owner);
+            let did = self.set_off(owner, goal, now);
+            if !matches!(did, Did::Blocked(_)) {
+                return did;
+            }
         }
         tracing::info!("travel: no way left on foot; the journey is flown");
         // One under way stands till its flight is planned (`plan_again`): cancelled first, its

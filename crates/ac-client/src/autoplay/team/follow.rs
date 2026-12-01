@@ -125,7 +125,7 @@ impl LeadTrack {
                 // Through his hop: the stretch ends where he last stood, then for a portal in its
                 // mouth, which carries off whoever walks into it (`Portal.cs:103`).
                 let last_at = self.last_at;
-                self.cut(last_at);
+                self.cut(last_at, false);
                 if let Some(last) = self.stretches.back_mut() {
                     if let Step::Portal { mouth, .. } = &step {
                         last.points.push(point(*mouth, EdgeKind::Walk));
@@ -153,17 +153,20 @@ impl LeadTrack {
                 // Moved with no course (a server walk, a sidestep): where he stood is on it.
                 let last = self.stretches.back().and_then(|s| s.points.last());
                 if last.is_none_or(|w| w.place.at.distance(here.at) > ac_nav::steering::ARRIVE) {
-                    self.cut(here);
+                    self.cut(here, live.aloft);
                     self.version += 1;
                 }
             }
             (Some(c), _) => {
                 // Planned afresh: what he walked of the old course stands, to where he planned
                 // the new one from, and the new one goes on from there.
-                self.cut(Place {
-                    at: c.start,
-                    cell: here.cell,
-                });
+                self.cut(
+                    Place {
+                        at: c.start,
+                        cell: here.cell,
+                    },
+                    live.aloft,
+                );
                 if let Some(last) = self.stretches.back_mut() {
                     let base = last.points.len();
                     last.points.extend(c.waypoints.iter().copied());
@@ -173,7 +176,7 @@ impl LeadTrack {
             }
             (None, Some(_)) => {
                 // Put down: what he walked of it stands, to where he stopped.
-                self.cut(here);
+                self.cut(here, live.aloft);
                 self.version += 1;
             }
         }
@@ -183,9 +186,9 @@ impl LeadTrack {
         self.ahead &= self.hop.is_some();
     }
 
-    /// End the last stretch where he walked to, at `at`: his course's waypoints still ahead of him
-    /// go, and the spot he stands on mid-leg is its last point.
-    fn cut(&mut self, at: Place) {
+    /// End the last stretch where he walked to, at `at`: his course's waypoints ahead go, the spot
+    /// he stands on mid-leg its last point, flown to when he is `aloft` (never walked off it).
+    fn cut(&mut self, at: Place, aloft: bool) {
         let his = self.his.take();
         let Some(last) = self.stretches.back_mut() else {
             return;
@@ -195,6 +198,9 @@ impl LeadTrack {
             let walked = (base + next).min(last.points.len());
             kind = last.points.get(walked).map_or(kind, |w| w.kind);
             last.points.truncate(walked);
+        }
+        if aloft {
+            kind = EdgeKind::Fly;
         }
         last.points.push(point(at, kind));
     }
@@ -211,6 +217,21 @@ impl LeadTrack {
     /// How far (metres, along his route) the follower at `me`, walking at point `mine` of the
     /// first stretch, is behind the leader at `him`: a portal he took on the way counts nothing.
     pub(crate) fn behind(&self, me: glam::Vec3, him: glam::Vec3) -> f32 {
+        self.along(me, him, false)
+    }
+
+    /// [`behind`](Self::behind) on the flat: a climb or descent on his route is no way off him to
+    /// follow (flown straight up, he is still beside it).
+    pub(crate) fn behind_flat(&self, me: glam::Vec3, him: glam::Vec3) -> f32 {
+        self.along(me, him, true)
+    }
+
+    /// The distance along his route from `me` to `him`, on the `flat` or in 3D.
+    fn along(&self, me: glam::Vec3, him: glam::Vec3, flat: bool) -> f32 {
+        let apart = |a: glam::Vec3, b: glam::Vec3| match flat {
+            true => a.truncate().distance(b.truncate()),
+            false => a.distance(b),
+        };
         let last = self.stretches.len().saturating_sub(1);
         let mut from = me;
         let mut total = 0.0;
@@ -231,11 +252,11 @@ impl LeadTrack {
                 .get(first..upto.min(s.points.len()))
                 .unwrap_or_default()
             {
-                total += from.distance(w.place.at);
+                total += apart(from, w.place.at);
                 from = w.place.at;
             }
         }
-        total + from.distance(him)
+        total + apart(from, him)
     }
 }
 
@@ -353,10 +374,6 @@ impl Client {
                 return true;
             }
         }
-        // Fly when the leader flies, land when it lands.
-        if leader.flying != self.flies_freely() {
-            self.set_noclip(leader.flying);
-        }
         let flat = self
             .offset_of(&leader)
             .unwrap_or_default()
@@ -370,7 +387,9 @@ impl Client {
         let flat = match (&leader.live, track) {
             // Landed before him by its own recall: where he lands is where it waits.
             (Some(_), Some(t)) if t.ahead => 0.0,
-            (Some(_), Some(t)) => t.behind(me, leader.world),
+            // Along his route on the flat: his takeoff's climb is no way off him
+            // (a_squad_and_its_escort_take_his_portal_to_an_errand_flying_high_over_its_walks).
+            (Some(_), Some(t)) => t.behind_flat(me, leader.world),
             _ => flat,
         };
         let far = flat > follow_break(keep);
@@ -381,9 +400,20 @@ impl Client {
         if self.is_follow_journey() {
             self.keep_journey();
         }
-        // A leader played here is followed along his own route, never chased.
-        if leader.live.is_some() && !far {
+        // A leader played here is followed along his own route, never chased; once on it, kept to
+        // however far behind, never put down mid-flight (a_squad_and_its_escort_take_his_portal_*).
+        let on_his_route = self.going.as_ref().is_some_and(|g| g.led);
+        if leader.live.is_some() && (!far || on_his_route) {
+            // His route says where it flies (its flown legs); already up, the flight is the
+            // route's from here, flown down off them as any flight let go (`Player::set_noclip`).
+            if self.flies_freely() {
+                self.steering.flying = true;
+            }
             return self.follow_route(&leader, keep, now);
+        }
+        // Chased, it flies when the leader flies and lands when it lands.
+        if leader.flying != self.flies_freely() {
+            self.set_noclip(leader.flying);
         }
         if let Some(t) = self.autoplay.lead_track.as_mut() {
             t.gap = None;
@@ -561,7 +591,15 @@ impl Client {
         let fresh = track.walked.map(|(v, _)| v) != Some(track.version) || !self.keep_along(owner);
         if fresh {
             let pts = &track.stretches[0].points;
-            let from = track.mine.min(pts.len().saturating_sub(1));
+            let mut from = track.mine.min(pts.len().saturating_sub(1));
+            // Up already, or beside the foot of his flown climb, his flown leg is taken from where
+            // it is: a step to his spot first would hold its takeoff a second (`TAKEOFF_STILL`).
+            let climbs = pts.get(from + 1).is_some_and(|w| w.kind == EdgeKind::Fly);
+            let foot = pts[from].place.at;
+            let beside = foot.truncate().distance(me.truncate()) <= keep;
+            if climbs && pts[from].kind != EdgeKind::Fly && (beside || self.noclip()) {
+                from += 1;
+            }
             self.go_along(owner, &pts[from..], now);
             track.walked = Some((track.version, from));
             track.my_teleport = self.teleported_at;
@@ -615,20 +653,17 @@ impl Client {
         }
     }
 
-    /// Of `recalls` and `gems`, those every mate following this character can take after it, one
-    /// of its own landing alike; one heard only on the board has none. All, with none following.
+    /// Of `recalls` and `gems`, those every one of its party (`party_mates`) can take after it, one
+    /// of its own landing alike; one heard only on the board has none. All, travelling alone.
     pub(crate) fn followable_hops(
         &self,
         recalls: Vec<Recall>,
         gems: Vec<Gem>,
     ) -> (Vec<Recall>, Vec<Gem>) {
-        let team = &self.autoplay.team;
-        if !team.leader || !self.autoplay.config.team.lead {
+        let followers = self.party_mates();
+        if followers.is_empty() {
             return (recalls, gems);
         }
-        let followers: Vec<&Mate> = (team.mates.iter())
-            .filter(|m| m.guid != 0 && m.following)
-            .collect();
         let can = |exit: Place| {
             followers.iter().all(|m| {
                 m.live.as_ref().is_some_and(|l| {

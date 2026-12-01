@@ -110,7 +110,7 @@ pub(crate) use team::turns::CLAIM_SETTLE;
 pub use team::turns::{deal, Shut, Turn};
 #[cfg(doc)]
 use team::view::rival_leader;
-pub use team::view::{Mate, TeamView};
+pub use team::view::{Live, Mate, TeamView};
 #[cfg(doc)]
 use tidy::TIDY_LADEN_WAIT;
 pub use vitals::heal::SelfHeal;

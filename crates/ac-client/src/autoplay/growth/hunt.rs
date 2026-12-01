@@ -766,7 +766,7 @@ impl Client {
         };
         // No way on foot: a body that may fly flies it (`travel::flown`), over any cliff.
         let mut tried = vec![prefs, far];
-        if self.movement_rules.limits().noclip {
+        if self.can_party_fly() {
             tried.push(far.flown());
         }
         let ask = TripAsk {

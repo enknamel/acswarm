@@ -505,7 +505,7 @@ fn an_escort_goes_to_an_errand_by_the_planners_route_flown_high_and_lands_on_it(
     team.lead = true;
     let (at, cell) = crate::walk_trial::on_floor(&mut c, me + Vec3::new(400.0, 0.0, 500.0));
     let errand = JobPlace { cell, ..pickup(at) };
-    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    let mut a = testkit::mate_played_here(0x5000_0002, "Squad A");
     a.following = true;
     a.health = 1.0;
     a.world = errand.at + Vec3::Z * HOVER_ABOVE;
@@ -1049,12 +1049,100 @@ fn an_escort_at_the_master_mages_counter_sets_off_for_his_gathering() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
-fn a_stalled_flight_is_flown_again_never_refused() {
+fn a_stalled_flight_is_planned_again_from_here_never_refused() {
     // Live: his flight out stalled, the journey was refused and the refusal kept while he stood,
-    // so he stood "waiting" on "no way" for good. Nothing is out of a flight's reach.
+    // so he stood "waiting" on "no way" for good. The planner plans it again from where he stands.
     let (furthest, status) = escort_from_the_master_mage(60, 4.0);
     assert!(
         furthest > 100.0,
         "stood after a stalled flight: {furthest} m, {status}"
+    );
+}
+
+/// A member hovering 80 m over the errand Squad A had, its escort played here walking from beside
+/// it with `his` leg next (flown or not), `off` metres east.
+fn member_aloft_with_escort_here(kind: ac_scene::nav::EdgeKind, off: f32) -> (Client, Vec3) {
+    let mut c = testkit::character_of_level(testkit::no_data(), 5);
+    testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 84.0, 94.0 + HOVER_ABOVE));
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let rules = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(rules);
+    assert!(c.set_noclip(true));
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.follow = true;
+    team.lead = false;
+    let me = c.my_position().expect("aloft");
+    let ground = me - Vec3::Z * HOVER_ABOVE;
+    let mut him = testkit::mate(0x5000_0001, "Escort");
+    (him.leader, him.leads, him.health) = (true, true, 1.0);
+    him.role = Role::Escort;
+    him.cell = HOLTBURG;
+    him.on_its_way = true;
+    him.squad.job = Some(working());
+    let stage = &him.squad.job.as_ref().expect("a job").stage;
+    him.squad.assigned = vec![(c.world.stats.name.clone(), Assignment::of_stage(stage))];
+    let point = |at: Vec3| ac_nav::routing::Waypoint {
+        place: ac_world::Place { at, cell: HOLTBURG },
+        kind,
+        floor: None,
+    };
+    let start = ground + Vec3::new(off, 0.0, 0.0);
+    him.world = match kind {
+        ac_scene::nav::EdgeKind::Fly => start + Vec3::Z * HOVER_ABOVE,
+        _ => start,
+    };
+    let far = him.world + Vec3::new(300.0, 0.0, 0.0);
+    him.live = Some(crate::autoplay::Live {
+        course: Some(crate::autoplay::team::view::LiveCourse {
+            planned: Instant::now(),
+            start,
+            waypoints: vec![point(him.world), point(far)],
+            next: 1,
+        }),
+        can_fly: true,
+        ..Default::default()
+    });
+    c.autoplay.team = testkit::view_of(vec![him]);
+    (c, ground)
+}
+
+#[test]
+fn a_member_aloft_flies_on_along_its_escorts_flown_route_never_dropped() {
+    // The user (2026-12-01): once gathered, one travel plan for all of them. Hovering over the
+    // errand it joins his route in the air where his leg is flown: never turned to the ground.
+    let (mut c, _) = member_aloft_with_escort_here(ac_scene::nav::EdgeKind::Fly, 2.0);
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    for i in 0..20 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        assert!(c.noclip(), "dropped at frame {i}: {}", c.autoplay.status);
+    }
+    assert!(c.steering.flying, "flying free, not his route's flight");
+    assert!(c.steering.led, "not on his route: {}", c.autoplay.status);
+}
+
+#[test]
+fn a_member_aloft_comes_down_beside_its_escort_walking_and_never_falls() {
+    let (mut c, ground) = member_aloft_with_escort_here(ac_scene::nav::EdgeKind::Walk, 6.0);
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    for i in 0..20 * 20 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        let at = c.my_position().unwrap();
+        if !c.noclip() {
+            assert!(at.z < ground.z + 3.0, "dropped from {at} at frame {i}");
+            return;
+        }
+    }
+    panic!(
+        "still flying at {:?}: {}",
+        c.my_position(),
+        c.autoplay.status
     );
 }

@@ -478,7 +478,7 @@ impl Client {
     /// a flight's reach (Shoichi's room in Lin, refused for 20 s while 50 m off). False when the
     /// body may not fly, or the flight has no way either.
     fn fly_visit(&mut self, v: &mut Visit, goal: Goal, now: Instant) -> bool {
-        if !self.movement_rules.limits().noclip {
+        if !self.can_party_fly() {
             return false;
         }
         self.stop_going(Some(Owner::Visit), "the visit is flown");
