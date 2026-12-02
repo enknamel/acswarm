@@ -1515,3 +1515,58 @@ fn an_escort_at_a_body_by_the_south_uzis_villas_portal_lands_and_lets_one_down()
     assert!(!c.noclip(), "still flying at {p}: {}", c.autoplay.status);
     assert_eq!(c.member_let_down().as_deref(), Some("Squad A"), "at {p}");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_flying_two_metres_over_the_ground_by_a_body_lands_and_lets_one_down() {
+    // Live: arrived 2.0 m over the ground under Squad C's body, on the edge of a floor at his feet
+    // (`SAME_FLOOR`), he neither landed nor flew lower, and stood there flying; every height checked.
+    const MOUTH: u32 = 0xA460_0014;
+    let body = Vec3::new(31560.102, 18507.186, 28.897);
+    for z in [24.6, 25.0, 25.5, 26.0, 26.5, 27.0, 28.0, 29.0] {
+        let mut c = testkit::character_of_level(testkit::game_data(), 120);
+        let live = Vec3::new(31559.9, 18506.8, z);
+        testkit::stand(&mut c, MOUTH, live - ac_world::landblock_origin(MOUTH));
+        c.world.player_guid = Some(0x5000_0001);
+        c.movement_rules = crate::player::MovementRules::Unrestricted;
+        let limits = c.movement_rules.limits();
+        c.player.as_mut().unwrap().set_limits(limits);
+        assert!(c.set_noclip(true), "flying");
+        c.autoplay.config.enabled = true;
+        let team = &mut c.autoplay.config.team;
+        team.enabled = true;
+        team.role = Role::Escort;
+        team.lead = true;
+        let errand = JobPlace {
+            cell: 0xA460_001C,
+            corpse: true,
+            ..pickup(body)
+        };
+        let mut a = testkit::mate(0x5000_0002, "Squad A");
+        a.following = true;
+        a.health = 1.0;
+        a.world = errand.at + Vec3::Z * HOVER_ABOVE;
+        a.cell = 0xA460_001C;
+        a.squad.hovering = true;
+        a.squad.errand = Some(errand.clone());
+        c.autoplay.team = testkit::view_of(vec![a]);
+        c.autoplay.team.leader = true;
+        c.autoplay.job = Some(working());
+        let mut now = Instant::now();
+        let dt = Duration::from_millis(50);
+        for _ in 0..30 * 20 {
+            now += dt;
+            c.tick_autoplay(now);
+            c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+            c.pathfinder.settle(Duration::from_secs(5));
+        }
+        let p = c.my_position().unwrap();
+        assert!(
+            !c.noclip(),
+            "from {z}: still flying at {p}: {}",
+            c.autoplay.status
+        );
+        let down = c.member_let_down();
+        assert_eq!(down.as_deref(), Some("Squad A"), "from {z}: at {p}");
+    }
+}

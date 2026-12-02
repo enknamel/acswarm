@@ -352,9 +352,9 @@ impl Client {
         true
     }
 
-    /// Still flying at a spot on a floor his route reached (within [`crate::travel::ARRIVE`]): over a
-    /// floor at his feet the flight ends there; else the last metres onto the spot itself are flown
-    /// first, 3 m off being past its edge (an_escort_flown_down_onto_the_tamian_notes_tower_stays_on_its_top).
+    /// Still flying at a spot his route reached (within [`crate::travel::ARRIVE`]): over a floor within
+    /// [`ON_ERRAND`] under him the flight ends, flown down onto it; else onto the spot first, 3 m off
+    /// past its edge (an_escort_flown_down_onto_the_tamian_notes_tower_stays_on_its_top).
     pub(crate) fn settle_on_spot(&mut self, at: Vec3, now: Instant) {
         let Some(me) = self.my_position() else {
             return;
@@ -362,7 +362,7 @@ impl Client {
         if !self.noclip() || !self.is_floor_at(at) {
             return;
         }
-        if self.is_floor_at(me) {
+        if self.floor_under(me, ON_ERRAND).is_some() {
             self.set_noclip(false);
         } else {
             self.fly_leg(at, now);
