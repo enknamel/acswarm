@@ -416,7 +416,7 @@ fn a_member_at_the_gathering_waits_there_for_its_escort_and_never_goes_after_him
 }
 
 #[test]
-fn a_squad_flies_out_of_reach_after_its_escort_overland_and_lands_once_he_stands() {
+fn a_squad_flies_out_of_reach_after_its_escort_overland_and_stays_over_him_once_he_stands() {
     // Live, hovering above the Tamian note the squad came down once he walked off out of sight of
     // it, and walked after him through Champions of the Blood: four died.
     let mut c = testkit::character_of_level(testkit::no_data(), 5);
@@ -466,23 +466,19 @@ fn a_squad_flies_out_of_reach_after_its_escort_overland_and_lands_once_he_stands
     assert!(c.flies_freely(), "came down at {at}");
     assert!(at.z > up.z - 5.0, "down to {at}, under his road");
     assert!(at.x > me.x + 5.0, "not after him: {at}");
-    // He stands: down beside him, on its feet. No ground here: read where the descent ends.
+    // He stands: never down beside him, only to its own errand once he sends it (the user,
+    // 2026-12-02): over him, out of reach.
     c.autoplay.team.mates[0].on_its_way = false;
-    for _ in 0..60 * 20 {
-        if !c.flies_freely() {
-            break;
-        }
-        now += dt;
-        c.tick_autoplay(now);
-        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
-    }
+    run(&mut c, &mut now, 60);
     let at = c.my_position().unwrap();
     let his = c.autoplay.team.mates[0].world;
-    assert!(!c.flies_freely(), "still flying at {at}");
+    assert!(c.flies_freely(), "came down at {at}");
     assert!(
-        at.distance(his) < 6.0,
-        "landed at {at}, not by him at {his}"
+        at.z > his.z + HOVER_ABOVE - 5.0,
+        "down to {at}, him at {his}"
     );
+    let flat = at.truncate().distance(his.truncate());
+    assert!(flat < 10.0, "not over him: {at}, him at {his}");
 }
 
 #[test]
@@ -1228,7 +1224,9 @@ fn a_member_aloft_flies_on_along_its_escorts_flown_route_never_dropped() {
 }
 
 #[test]
-fn a_member_aloft_comes_down_beside_its_escort_walking_and_never_falls() {
+fn a_member_aloft_stays_out_of_reach_over_its_escort_standing_and_never_falls() {
+    // Local ACE: waiting on the tower top for a straggler he had the squad come down beside him,
+    // Champions of the Blood about; Squad H died. Down only to its own errand (the user, 2026-12-02).
     let (mut c, ground) = member_aloft_with_escort_here(ac_scene::nav::EdgeKind::Walk, 6.0);
     let mut now = Instant::now();
     let dt = Duration::from_millis(50);
@@ -1236,15 +1234,12 @@ fn a_member_aloft_comes_down_beside_its_escort_walking_and_never_falls() {
         now += dt;
         c.tick_autoplay(now);
         c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
-        let at = c.my_position().unwrap();
-        if !c.noclip() {
-            assert!(at.z < ground.z + 3.0, "dropped from {at} at frame {i}");
-            return;
-        }
+        assert!(c.noclip(), "dropped at frame {i}: {}", c.autoplay.status);
     }
-    panic!(
-        "still flying at {:?}: {}",
-        c.my_position(),
+    let at = c.my_position().unwrap();
+    assert!(
+        at.z > ground.z + HOVER_ABOVE - 5.0,
+        "down to {at}: {}",
         c.autoplay.status
     );
 }

@@ -195,7 +195,7 @@ impl Client {
 
     /// To the gathering, then overland after the escort `leader`: his route if played here
     /// (`join_escort_route`); else flown after above every creature's awareness ([`HOVER_ABOVE`]),
-    /// landing beside him once he stands, or at the `mouth` of a hop he took. True while going.
+    /// landing only at the `mouth` of a hop he took. True while going.
     pub(crate) fn fly_over_to_escort(
         &mut self,
         leader: &Mate,
@@ -231,9 +231,10 @@ impl Client {
         if leader.live.is_some() {
             return self.join_escort_route(leader, mouth, now);
         }
+        // Down only at the mouth of his hop, never beside him (the user, 2026-12-02).
         let (goal, lands) = match mouth {
             Some(m) => (m, true),
-            None => (leader.world, !leader.on_its_way && leader.target.is_none()),
+            None => (leader.world, false),
         };
         let flat = me.truncate().distance(goal.truncate());
         let flying = self.flies_freely();
@@ -270,8 +271,8 @@ impl Client {
         true
     }
 
-    /// Onto the route of its escort `leader` played here, the party's one journey: aloft, closed on
-    /// him in the air where his leg is flown, else flown down by him or the `mouth`, never dropped.
+    /// Onto the route of its escort `leader` played here, the party's one journey: closed on him in
+    /// the air while he flies, over him out of reach while he stands, down only at the `mouth`.
     fn join_escort_route(&mut self, leader: &Mate, mouth: Option<Vec3>, now: Instant) -> bool {
         let Some(me) = self.my_position() else {
             return false;
@@ -289,15 +290,31 @@ impl Client {
             self.steering.flying = true;
             return false;
         }
-        let goal = mouth.unwrap_or(leader.world);
-        if !flown && reached(me, goal, crate::travel::ARRIVE) {
-            self.set_noclip(false);
+        let aloft = leader.live.as_ref().is_some_and(|l| l.aloft);
+        let goal = match mouth {
+            Some(m) => m,
+            None if flown || aloft => leader.world,
+            // He stands on the ground: over him, out of reach; down only at a hop's mouth, or sent
+            // to its own errand once clear, one at a time (the user, 2026-12-02).
+            None => leader.world + Vec3::Z * HOVER_ABOVE,
+        };
+        let over_him = mouth.is_none() && !flown && !aloft;
+        if !over_him && reached(me, goal, crate::travel::ARRIVE) {
+            if mouth.is_some() {
+                self.set_noclip(false);
+            }
             return false;
         }
-        self.fly_leg(goal, now);
-        let line = match flown {
-            true => format!("flying to {} on his route", leader.name),
-            false => format!("coming down after {}", leader.name),
+        // Straight up first: across at his height it would pass what stands about him.
+        let to = match over_him && me.z < goal.z - 1.0 {
+            true => Vec3::new(me.x, me.y, goal.z),
+            false => goal,
+        };
+        self.fly_leg(to, now);
+        let line = match (mouth, over_him) {
+            (Some(_), _) => format!("coming down to the hop after {}", leader.name),
+            (None, true) => format!("hovering out of reach over {}", leader.name),
+            (None, false) => format!("flying to {} on his route", leader.name),
         };
         self.autoplay.say(Doing::Following, line);
         true
