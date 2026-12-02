@@ -81,7 +81,7 @@ impl Client {
     pub(crate) fn member_let_down(&self) -> Option<String> {
         let e = (self.job_errand()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
         let me = self.my_position()?;
-        if me.distance(e.at) > ON_ERRAND || self.noclip() {
+        if me.distance(self.errand_spot(e.at)) > ON_ERRAND || self.noclip() {
             return None;
         }
         let near = |m: &Mate| m.world.truncate().distance(e.at.truncate()) <= HOVER_NEAR;
@@ -126,7 +126,7 @@ impl Client {
     pub(crate) fn errand_off(&self) -> Option<JobPlace> {
         let e = (self.job_errand()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
         let me = self.my_position()?;
-        (me.distance(e.at) > ON_ERRAND || self.noclip()).then_some(e)
+        (me.distance(self.errand_spot(e.at)) > ON_ERRAND || self.noclip()).then_some(e)
     }
 
     /// Its assignment's errand from its escort `leader` done: to it and up out of reach above it
@@ -372,7 +372,16 @@ impl Client {
     /// Where he stands for the errand at `at`: on the floor under it within [`ON_ERRAND`], a body
     /// left by one dead aloft hanging over its floor; else `at`.
     pub(crate) fn errand_stood_on(&mut self, at: Vec3) -> Vec3 {
-        self.floor_under(at, ON_ERRAND).map_or(at, |z| at.with_z(z))
+        let spot = self.floor_under(at, ON_ERRAND).map_or(at, |z| at.with_z(z));
+        self.autoplay.errand_floor = Some((at, spot));
+        spot
+    }
+
+    /// The spot he stands at for the errand at `at`, as `errand_stood_on` last found it; else `at`.
+    pub(crate) fn errand_spot(&self, at: Vec3) -> Vec3 {
+        (self.autoplay.errand_floor)
+            .filter(|(raw, _)| *raw == at)
+            .map_or(at, |(_, spot)| spot)
     }
 
     /// Whether a floor lies at `at`, within a floor's height of it: a spot stood on, not flown to.
@@ -386,9 +395,11 @@ impl Client {
         let assets = self.assets.clone();
         let pl = self.player.as_mut()?;
         let near = crate::body::movement::SAME_FLOOR;
-        // From its own height too: looked at from above, bare terrain only a step down is found.
-        ([at.z, at.z + near].into_iter())
-            .filter_map(|z| pl.ground_height(&assets, at.x, at.y, z))
+        // From its own height too: looked at from above, bare terrain only a step down is found;
+        // and the terrain itself, met from higher (C's body 4.9 m over it by a portal, live).
+        let looked = [at.z, at.z + near].map(|z| pl.ground_height(&assets, at.x, at.y, z));
+        (looked.into_iter().chain([pl.terrain_height(at.x, at.y)]))
+            .flatten()
             .filter(|z| (at.z - below..=at.z + near).contains(z))
             .reduce(f32::max)
     }

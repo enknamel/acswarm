@@ -1467,3 +1467,51 @@ fn a_member_recalled_off_its_escorts_trip_plans_its_own_way_back_never_flies_str
         c.autoplay.status
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_at_a_body_by_the_south_uzis_villas_portal_lands_and_lets_one_down() {
+    // Live: Squad C died landing by the South Uzis Villas portal, its body 4.9 m over the ground;
+    // flown there, he hung 3 m up flying and let no one down for 4 minutes.
+    const MOUTH: u32 = 0xA460_001C;
+    let body = Vec3::new(31560.102, 18507.186, 28.897);
+    let mut c = testkit::character_of_level(testkit::game_data(), 120);
+    let live = Vec3::new(31560.0, 18505.0, 27.0);
+    testkit::stand(&mut c, MOUTH, live - ac_world::landblock_origin(MOUTH));
+    c.world.player_guid = Some(0x5000_0001);
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    assert!(c.set_noclip(true), "flying");
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    let errand = JobPlace {
+        cell: MOUTH,
+        corpse: true,
+        ..pickup(body)
+    };
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = errand.at + Vec3::Z * HOVER_ABOVE;
+    a.cell = MOUTH;
+    a.squad.hovering = true;
+    a.squad.errand = Some(errand.clone());
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(working());
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    for _ in 0..30 * 20 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(Duration::from_secs(5));
+    }
+    let p = c.my_position().unwrap();
+    assert!(!c.noclip(), "still flying at {p}: {}", c.autoplay.status);
+    assert_eq!(c.member_let_down().as_deref(), Some("Squad A"), "at {p}");
+}

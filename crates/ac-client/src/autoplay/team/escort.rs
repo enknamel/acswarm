@@ -851,8 +851,9 @@ impl Client {
         if !e.hunt.is_empty() {
             return self.is_at_source();
         }
+        let spot = self.errand_spot(e.at);
         self.my_position()
-            .is_some_and(|me| reached(me, e.at, crate::travel::ARRIVE))
+            .is_some_and(|me| reached(me, spot, crate::travel::ARRIVE))
     }
 
     /// The escort row (rule 2 and section 10): wait for one behind, else take the squad where the
