@@ -600,8 +600,8 @@ impl Client {
     ) -> Option<EscortJob> {
         let names: Vec<String> = squad.iter().map(|m| m.name.clone()).collect();
         // A member's body out is a job of its own, no quest's, before any other or the stone (the
-        // user's choice, 2026-11-28): gathered, then led to as its errand.
-        if squad.iter().any(has_body_out) {
+        // user's choice, 2026-11-28): gathered, then led to as its errand; a supply urgent first.
+        if squad.iter().any(has_body_out) && self.has_supplies_for_job() {
             let mine = ac_world::Place {
                 at: self.my_position()?,
                 cell: self.player.as_ref()?.cell,

@@ -179,6 +179,49 @@ fn escort_of(squad: &[&str]) -> Client {
 }
 
 #[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_supply_run_out_parks_the_squad_with_a_body_out_and_never_gathers_it_again() {
+    // Live 2026-12-01: tapers urgent at the Tamian note parked the job, but Squad A's body out
+    // gathered it there again, and the two swapped every tick for 57 minutes till he died.
+    let now = Instant::now();
+    let mut c = testkit::standing_in_the_field(120, 0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
+    testkit::with_a_pack(&mut c, 20);
+    testkit::with_a_buy_list(&mut c, &[("Prismatic Taper", 1000, 200)]);
+    testkit::thing_in_the_pack(&mut c, 0x8000_0040, "Prismatic Taper", 2);
+    c.count_supplies(now);
+    assert!(!c.has_supplies_for_job(), "tapers urgent");
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    let me = c.my_position().unwrap();
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = me + Vec3::new(3.0, 0.0, 0.0);
+    a.squad.sworn = true;
+    a.squad.errand = Some(JobPlace {
+        cell: 0xA953_001D,
+        at: Vec3::new(32532.0, 16043.0, 149.0),
+        corpse: true,
+        ..Default::default()
+    });
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(EscortJob {
+        quest: "gottamiannote4award".into(),
+        squad: vec!["Squad A".into()],
+        stage: JobStage::Work,
+    });
+    for _ in 0..3 {
+        c.autoplay_escort_job(now);
+        let stage = &c.autoplay.job.as_ref().unwrap().stage;
+        assert!(matches!(stage, JobStage::Park { .. }), "{stage:?}");
+    }
+}
+
+#[test]
 fn a_sworn_squad_is_gathered_for_a_job_due_and_parked_with_none() {
     let (first, _) = two_timed();
     let now = Instant::now();
