@@ -350,8 +350,10 @@ impl Client {
             return false;
         };
         let near = crate::body::movement::SAME_FLOOR;
-        let floor = pl.ground_height(&assets, at.x, at.y, at.z + near);
-        floor.is_some_and(|z| (z - at.z).abs() <= near)
+        // From its own height too: looked at from above, bare terrain only a step down is found.
+        ([at.z, at.z + near].into_iter())
+            .filter_map(|z| pl.ground_height(&assets, at.x, at.y, z))
+            .any(|z| (z - at.z).abs() <= near)
     }
 
     /// Fly straight at `to`, a leg of at most [`FLY_LEG`] at a time: a goal past the region was
