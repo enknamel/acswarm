@@ -332,3 +332,18 @@ fn another_is_healed_with_the_best_level_known_though_named_apart() {
     assert!(heal.name.starts_with("Adja"), "{}", heal.name);
     assert!(!heal.is_self_targeted(), "{} is cast on himself", heal.name);
 }
+
+#[test]
+fn up_out_of_reach_to_heal_he_heals_till_the_retreat_is_over() {
+    // Healed only under his setting he hung over the errand a minute and a half on what health
+    // came back by itself, nothing cast (live 2026-12-02).
+    let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 20);
+    c.autoplay.config.survive.heal_below = 0.5;
+    let now = std::time::Instant::now();
+    assert_eq!(c.heal_line(now), 0.5);
+    c.autoplay.retreating = true;
+    assert_eq!(
+        c.heal_line(now),
+        crate::autoplay::team::escort::RETREAT_OVER
+    );
+}

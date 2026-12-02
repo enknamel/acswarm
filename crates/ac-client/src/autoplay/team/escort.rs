@@ -995,7 +995,7 @@ impl Client {
 
 /// The share of his health back at which an escort up healing over his errand comes down again:
 /// well over any heal line, so he is not down and up at every hit.
-const RETREAT_OVER: f32 = 0.9;
+pub(crate) const RETREAT_OVER: f32 = 0.9;
 
 /// Metres from the lifestone a member stands parked at: rule 2's 20 m (`plan::ESCORT_BEHIND`).
 const ESCORT_PARKED: f32 = crate::plan::ESCORT_BEHIND;

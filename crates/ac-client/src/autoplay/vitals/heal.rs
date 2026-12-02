@@ -478,14 +478,25 @@ impl Client {
         }
     }
 
+    /// The health fraction heals are cast under: his setting; up out of reach to heal, what ends
+    /// the retreat (`RETREAT_OVER`); a full bar for a draining use that waits on one (`pursuit::drain`).
+    pub(crate) fn heal_line(&self, now: Instant) -> f32 {
+        let line = self.autoplay.config.survive.heal_below;
+        if self.autoplay.heal_full_until.is_some_and(|t| now < t) {
+            1.0
+        } else if self.autoplay.retreating {
+            line.max(crate::autoplay::team::escort::RETREAT_OVER)
+        } else {
+            line
+        }
+    }
+
     /// Heal, and break off a losing fight. True when it acted.
     pub(crate) fn autoplay_survive(&mut self, now: Instant) -> bool {
         self.log_self_heals();
         let cfg = self.autoplay.config.survive.clone();
         let health = self.health_fraction();
-        // A draining use waits on a full bar (`pursuit::drain`): the heals fill it.
-        let full = self.autoplay.heal_full_until.is_some_and(|t| now < t);
-        let line = if full { 1.0 } else { cfg.heal_below };
+        let line = self.heal_line(now);
         if health >= line || health <= 0.0 {
             return false;
         }
