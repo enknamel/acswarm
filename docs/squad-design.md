@@ -388,8 +388,9 @@ spot, then the squad flies in and loots.
   fights stands within 40 m of it (`CLEAR_RADIUS`). Off it, knocked or fallen off its roof, he goes
   back by the planner's route, flown high (the user's rules, 2026-11-22 and 11-25), and lands on it.
 - The job's road is flown high, out of reach (every one always may fly, the user 2026-12-01): his
-  route, the squad on it. Still aloft when he moves on, a member closes on him in the air and flies
-  on along his route, or comes down beside him where he walks.
+  route, the squad on it. Still aloft when he moves on, a member closes on him in the air while he
+  flies, and holds 80 m over him while he stands; it comes down only at a hop's mouth, or sent to its
+  own errand once clear, one at a time (the user, 2026-12-02: never down to him while he fights).
 
 ## 12. Stage tables under the intent tree (approved 2026-11-23)
 
