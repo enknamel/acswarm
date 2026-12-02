@@ -186,11 +186,12 @@ impl Client {
 
     /// Whether its escort has sent it down to its own errand (`Assignment::Errand`): it does it
     /// (pick up, open, ask, take up, hand in, its body), as its pursuit says, while he waits.
+    /// Only while it is its errand still: one done, the next is his to lead it to.
     pub(crate) fn is_released(&self) -> bool {
-        matches!(
-            self.assignment(),
-            Some(super::assign::Assignment::Errand { .. })
-        )
+        let Some(super::assign::Assignment::Errand { errand }) = self.assignment() else {
+            return false;
+        };
+        (self.errand()).is_some_and(|mine| super::hover::is_same_errand(&mine, &errand))
     }
 
     /// Whether a giver may be called on: by anyone but a squad member, only once released at it.

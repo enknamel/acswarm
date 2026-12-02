@@ -1002,7 +1002,11 @@ fn through_his_portal(may_fly: bool) {
         trails[sides[0]].push(him);
         for (i, c) in squad.iter().enumerate().skip(1) {
             // At the errand: out of reach above it, or sent down to it (docs/squad-design.md 11).
-            if c.autoplay.hover.is_some() || c.is_released() {
+            let sent = matches!(
+                c.assignment(),
+                Some(super::super::assign::Assignment::Errand { .. })
+            );
+            if c.autoplay.hover.is_some() || sent {
                 continue;
             }
             let me = c.my_position().unwrap().truncate();

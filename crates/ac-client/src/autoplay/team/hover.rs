@@ -50,7 +50,7 @@ fn is_monster(o: &ac_world::WorldObject) -> bool {
 }
 
 /// Whether errands `a` and `b` are one place: a member's own is the one its escort leads to.
-fn is_same_errand(a: &JobPlace, b: &JobPlace) -> bool {
+pub(super) fn is_same_errand(a: &JobPlace, b: &JobPlace) -> bool {
     a.cell == b.cell && reached(a.at, b.at, crate::travel::ARRIVE)
 }
 

@@ -594,3 +594,40 @@ fn a_member_goes_to_an_errand_past_its_region_by_the_planners_route_flown_high()
     let gone = at.truncate().distance(me.truncate());
     assert!(gone > 50.0, "{gone:.0} m from where it stood, at {at}");
 }
+
+#[test]
+fn a_member_sent_down_for_a_note_is_released_no_more_once_it_has_it() {
+    // Live: Squad C, sent down for Tamian's note, had it and its pursuit moved on to the hand-in
+    // while its escort's word still said its errand: it called on the giver, off alone.
+    let mut c = member_on(working("gottamiannote4award"));
+    sworn(&mut c);
+    let me = c.my_position().unwrap();
+    let note = ac_world::Place {
+        at: me + Vec3::new(0.0, 5.0, 0.0),
+        cell: 0xA9B4_0019,
+    };
+    c.pursuit = vec![crate::autoplay::PursuitLine {
+        id: "gottamiannote4award".into(),
+        title: "Got Tamian Note4 award".into(),
+        step: crate::autoplay::PursuitStep::PickUp {
+            wcid: 23517,
+            name: "A Note from Tamian Wilmot".into(),
+            at: note,
+        },
+        working: true,
+        via: None,
+    }];
+    let name = c.world.stats.name.clone();
+    let errand = c.errand().expect("its errand");
+    assign(&mut c, &name, Assignment::Errand { errand });
+    assert!(c.is_released(), "sent down for the note");
+    // Picked up: on to the hand-in, far off, the word unchanged yet.
+    let row = (ac_world::quests::rows_of("gottamiannote4award").next()).expect("the quest");
+    let giver = ac_world::Place {
+        at: Vec3::new(38461.65, 26946.56, 22.0),
+        cell: 0xC88C_0013,
+    };
+    c.pursuit[0].step = crate::autoplay::PursuitStep::HandIn { row, at: giver };
+    assert!(!c.is_released(), "still released for the note it has");
+    assert!(!c.duty(Instant::now()).allows("town run"));
+}
