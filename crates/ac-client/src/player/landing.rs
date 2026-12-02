@@ -15,6 +15,11 @@ const SET_DOWN_FROM: f32 = 1.5;
 const SET_DOWN_STILL: f32 = 1.0;
 /// Metres a second down the last of the way onto the floor.
 const SET_DOWN_SPEED: f32 = 2.0;
+/// Metres over the floor flown to under which a body comes down no faster than [`SAFE_DESCENT`]:
+/// ACE's body ran ahead of the reports and hit at 28 m/s from 3.2 m up (local ACE 2026-12-02).
+const SLOW_FROM: f32 = 30.0;
+/// Metres a second down near the floor: under ACE's 15.75 that hurts (Player_Move.cs:259).
+const SAFE_DESCENT: f32 = 12.0;
 
 /// Metres a second up (down negative) a flying body climbs at `climb` (-1 to 1) at `speed`: up a
 /// share of its pace (`CLIMB_RATE`), down at the whole of it (the user, 2026-11-29). ACE hurts past
@@ -147,7 +152,11 @@ impl Player {
         let above = (at.z - floor).max(0.0);
         if above > SET_DOWN_FROM + 0.05 {
             self.held_over_floor = 0.0;
-            return dz.max(SET_DOWN_FROM - above);
+            let slow = match above <= SLOW_FROM {
+                true => -SAFE_DESCENT * dt,
+                false => f32::MIN,
+            };
+            return dz.max(SET_DOWN_FROM - above).max(slow);
         }
         if self.held_over_floor < SET_DOWN_STILL {
             self.held_over_floor += dt;
@@ -238,6 +247,13 @@ mod tests {
         let (mut held, mut fastest_low) = (0.0f32, 0.0f32);
         for w in trace.windows(2) {
             let speed = (w[0] - w[1]) / dt;
+            if w[0] - floor <= SLOW_FROM {
+                assert!(
+                    speed <= SAFE_DESCENT + 0.01,
+                    "{speed} m/s down {} m up",
+                    w[0] - floor
+                );
+            }
             if w[0] - floor <= SET_DOWN_FROM + 0.1 {
                 fastest_low = fastest_low.max(speed);
                 held += if speed.abs() < 1e-3 && w[1] - floor > 0.5 {
