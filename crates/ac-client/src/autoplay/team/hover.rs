@@ -62,14 +62,20 @@ pub(crate) fn is_on(o: &ac_world::WorldObject, guid: Option<u32>) -> bool {
 
 impl Client {
     /// The errand this escort clears for his squad: a job's pickup or hand-in outdoors while a
-    /// monster he can hit back from it is on him or a member; idle ones about it, and ones he left
-    /// alone (`is_left_alone`), do not count: safe enough, they respawn too fast (the user, 2026-12-01).
+    /// monster he can hit back from it hits him or is on a member; idle ones about it, and ones he
+    /// left alone (`is_left_alone`), do not count: safe enough, they respawn too fast (the user).
     pub(crate) fn errand_to_clear(&self) -> Option<JobPlace> {
         let e = (self.errand_ahead()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
         let ours: Vec<u32> = (self.world.player_guid.into_iter())
             .chain(self.squad().into_iter().map(|m| m.guid))
             .collect();
-        let fights = |o: &ac_world::WorldObject| ours.iter().any(|g| is_on(o, Some(*g)));
+        // On him it counts only while it hits him (the user, 2026-12-02: after him from 15 m, never
+        // landing a blow, is clear enough); on a member, the moment it is after it.
+        let me = self.world.player_guid;
+        let fights = |o: &ac_world::WorldObject| match is_on(o, me) {
+            true => self.hit_lately_by(&o.name),
+            false => ours.iter().any(|g| is_on(o, Some(*g))),
+        };
         let hit_back = |o: &ac_world::WorldObject| !self.is_left_alone(o, self.frame_at);
         let foe = (self.world.objects.values()).any(|o| is_monster(o) && fights(o) && hit_back(o));
         foe.then_some(e)
@@ -161,6 +167,11 @@ impl Client {
         };
         // Far off it, his route there, the party's one journey (`join_escort_route`); his heard
         // only on the board, the planner's route of its own, its walks flown high.
+        // A hover is over the errand it was begun for: his next one is gone to by his route, never
+        // straight across the land at hover height (live: 12 km from the tower to the hand-in).
+        if (self.autoplay.hover.as_ref()).is_some_and(|h| !is_same_errand(h, &e)) {
+            self.autoplay.hover = None;
+        }
         let far = me.truncate().distance(e.at.truncate()) > HOVER_NEAR;
         if far && self.autoplay.hover.is_none() && leader.live.is_some() {
             return false;

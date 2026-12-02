@@ -234,6 +234,9 @@ fn a_member_with_its_own_town_run_under_way_still_hovers_where_its_escort_sends_
 fn warlock(c: &mut Client, guid: u32, metres: f32) -> u32 {
     testkit::standing_by(c, guid, "Warlock of the Blood", metres);
     c.world.objects.get_mut(&guid).unwrap().weenie_class_id = 20633;
+    // Its kind hits him now: one after him holds the squad off only while it does.
+    let hit = ("Warlock of the Blood".to_string(), Instant::now());
+    c.autoplay.hit_by.mark(hit.0, hit.1);
     guid
 }
 
@@ -1569,4 +1572,38 @@ fn an_escort_flying_two_metres_over_the_ground_by_a_body_lands_and_lets_one_down
         let down = c.member_let_down();
         assert_eq!(down.as_deref(), Some("Squad A"), "from {z}: at {p}");
     }
+}
+
+#[test]
+fn a_monster_after_him_that_lands_no_blow_holds_no_one_off_the_errand() {
+    // Live at the Tamian note: a Champion of the Blood 15 m off was after him for two minutes, never
+    // hitting him, his shots at it missing, and no one was let down; the user: clear enough.
+    let (mut c, _) = escort_with_pickup(0.0);
+    let w = warlock(&mut c, 0x8000_0002, 15.0);
+    c.world.objects.get_mut(&w).unwrap().pursuing = c.world.player_guid;
+    assert!(c.errand_to_clear().is_some(), "hitting him");
+    c.autoplay.hit_by = Default::default();
+    assert_eq!(c.errand_to_clear(), None, "after him, landing nothing");
+    assert_eq!(c.member_let_down().as_deref(), Some("Squad A"));
+    // After a member, it holds the rest off at once, hit or not.
+    c.world.objects.get_mut(&w).unwrap().pursuing = Some(0x5000_0002);
+    assert!(c.errand_to_clear().is_some(), "on Squad A");
+}
+
+#[test]
+fn a_member_hovering_over_one_errand_takes_his_route_to_the_next_never_flies_straight() {
+    // Live: with their notes, eight members flew straight from over the tower at the next errand's
+    // hover point, 12 km overland, while he took the portals.
+    let (mut c, ground) = member_aloft_with_escort_here(ac_scene::nav::EdgeKind::Walk, 6.0);
+    c.autoplay.hover = Some(pickup(ground));
+    let next = pickup(ground + Vec3::new(6000.0, 9000.0, 0.0));
+    let name = c.world.stats.name.clone();
+    let hover = Assignment::Hover { errand: next };
+    c.autoplay.team.mates[0].squad.assigned = vec![(name, hover)];
+    let leader = c.autoplay.team.mates[0].clone();
+    assert!(!c.hover_for_escort(&leader, Instant::now()), "flown at it");
+    assert!(
+        c.autoplay.hover.is_none(),
+        "still hovering for the errand left"
+    );
 }

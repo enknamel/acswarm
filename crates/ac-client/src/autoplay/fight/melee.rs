@@ -296,8 +296,18 @@ impl Client {
                 .say(Doing::Fighting, format!("holding the stand for {name}"));
             return Did::Acting;
         }
-        self.interrupt_travel("closing on a target");
         let within = self.attack_range(How::Melee) * WITHIN;
+        // Clearing an errand, no step past it for a swing either, as for a shot (`autoplay_approach`).
+        let at = self.world.objects.get(&guid).and_then(|o| o.world_pos());
+        let me = self.my_position();
+        let to = at
+            .zip(me)
+            .map(|(at, me)| at + (me - at).normalize_or_zero() * within);
+        if to.is_some_and(|to| self.is_past_errand(to)) {
+            self.give_up_target(guid, "no reach from the errand", now);
+            return Did::blocked("no reach from the errand");
+        }
+        self.interrupt_travel("closing on a target");
         let did = self.go(self.step_owner(), Goal::Near { guid, within }, now);
         match &did {
             Did::Done => {}
