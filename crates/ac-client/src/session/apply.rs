@@ -643,7 +643,8 @@ impl Client {
 }
 
 impl Client {
-    /// What a teleport ends, before the new position is told.
+    /// What a teleport ends, before the new position is told: every walk and hover of the place
+    /// left, its points that place's (a dungeon's are its own, not the map's).
     pub(crate) fn hear_teleport(&mut self, now: Instant) {
         // A walk the server was making for us (to the portal
         // just used) ends with the teleport. Left standing,
@@ -657,6 +658,9 @@ impl Client {
         // A squad member's hover is over the errand it left (Squad A, carried
         // into the Facility Hub, climbed toward the tower).
         self.autoplay.hover = None;
+        // Squad C, through a dungeon's Surface Portal mid-walk, flew on at the mouth's dungeon
+        // point as a map point, 33 km off under the ground (live 2026-12-02).
+        self.stop_going(None, "teleported");
     }
 }
 

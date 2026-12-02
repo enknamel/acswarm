@@ -639,3 +639,20 @@ fn a_flight_comes_level_with_a_goal_under_a_metre_above_it() {
         to.z - at.z
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_teleport_ends_the_walk_planned_where_it_began() {
+    // Live: Squad C went through a dungeon's Surface Portal mid-walk to it and flew on at the
+    // mouth's dungeon point as a map point, 33 km off under the ground.
+    let mut c = at_holtburg();
+    let now = Instant::now();
+    let goal = east(&c, 30.0);
+    assert_eq!(c.go(Owner::Step("catch up"), goal, now), Did::Acting);
+    assert!(c.going.is_some());
+    c.hear_teleport(now);
+    assert!(
+        c.going.is_none(),
+        "still walking to a point of the place it left"
+    );
+}
