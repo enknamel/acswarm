@@ -262,8 +262,10 @@ drops for the squad alone. Anything beyond these is asked first.
 4. The escort keeps the squad's protections up (Other buffs, never lapsing, cast only if they land,
    `can_cast_well`). *Built:* body armour and the seven resistances (the default set), each the
    strongest spell for another he casts well, by effect and power, never by name (level VII is
-   named apart), from the team row, on a member at hand whose own word says less than
-   `top_up_within` is left.
+   named apart), from the team row, on a member within the spell's reach (the server's only limit)
+   whose own word says less than `top_up_within` is left. The one he lets down to the errand first
+   holds within that reach above it (`Assignment::Protect`, `protect_height`) till he has them up:
+   from the hover, 80 m up, it is out of his reach (75 m at most), and unprotected it dies at once.
 5. The escort heals the worst hurt member, as the Healer role does. *Built:* `Role::heals_mates`.
 6. The squad holds at the last cleared spot while the escort clears ahead. *Built:* a follower of
    an escort that is fighting stands where it is, in both follow rows.
