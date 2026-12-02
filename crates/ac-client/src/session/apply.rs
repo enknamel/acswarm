@@ -661,6 +661,11 @@ impl Client {
         // Squad C, through a dungeon's Surface Portal mid-walk, flew on at the mouth's dungeon
         // point as a map point, 33 km off under the ground (live 2026-12-02).
         self.stop_going(None, "teleported");
+        // Squad C, out of a portal after 7 s stood still before it, flew at once and ACE's body
+        // landed hard on its own, three times (live 2026-12-02): the take-off waits again.
+        if let Some(pl) = self.player.as_mut() {
+            pl.restart_takeoff_hold();
+        }
     }
 }
 

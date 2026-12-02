@@ -83,6 +83,11 @@ impl Player {
     }
 
     /// Flying, still held on the floor it rose from till it has stood still `TAKEOFF_STILL`.
+    /// Put down somewhere new (a teleport): it stands still [`TAKEOFF_STILL`] there before flying.
+    pub(crate) fn restart_takeoff_hold(&mut self) {
+        self.still_for = 0.0;
+    }
+
     pub(super) fn is_takeoff_held(&mut self, dt: f32) -> bool {
         if self.still_for >= TAKEOFF_STILL {
             return false;
@@ -304,6 +309,51 @@ mod tests {
             );
             assert!(c.set_noclip(true));
         }
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn a_body_put_down_by_a_teleport_stands_still_before_it_flies_off() {
+        // Live: Squad C stood still 7 s before a portal, came out and flew at once; ACE's body,
+        // never stood still in the new place, landed hard and killed it three times.
+        let mut c =
+            crate::testkit::standing_in_the_field(20, 0xA9B4_0019, Vec3::new(84.0, 84.0, 0.0));
+        c.movement_rules = MovementRules::Unrestricted;
+        let now = std::time::Instant::now();
+        let dt = 0.05;
+        for i in 0..60 {
+            c.tick_player(
+                Input::default(),
+                dt,
+                now + std::time::Duration::from_millis(50 * i),
+            );
+        }
+        let now = now + std::time::Duration::from_secs(3);
+        c.hear_teleport(now);
+        assert!(c.set_noclip(true));
+        let up = Input {
+            climb: 1.0,
+            run: true,
+            ..Input::default()
+        };
+        let was = c.my_position().unwrap().z;
+        for i in 1..=18 {
+            c.tick_player(
+                up,
+                dt,
+                now + std::time::Duration::from_secs_f32(dt * i as f32),
+            );
+        }
+        let rose = c.my_position().unwrap().z - was;
+        assert!(rose.abs() < 0.01, "off {rose:.1} m within 0.9 s of landing");
+        for i in 19..=40 {
+            c.tick_player(
+                up,
+                dt,
+                now + std::time::Duration::from_secs_f32(dt * i as f32),
+            );
+        }
+        assert!(c.my_position().unwrap().z - was > 1.0, "never took off");
     }
 
     /// The forward commands of the MoveToStates queued so far (0 for none), in order.
