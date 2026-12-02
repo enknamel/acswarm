@@ -576,3 +576,34 @@ fn a_weapon_whose_wield_the_server_refused_is_not_chosen_while_held_off() {
     assert_eq!(arm(false), Some(AXE), "the axe is taken up");
     assert_eq!(arm(true), None, "the refused axe taken up again");
 }
+
+#[test]
+fn a_wand_too_demanding_to_wield_is_passed_over_for_one_that_can_be() {
+    use ac_world::item_type::CASTER;
+    // Live on local ACE: a Stormwood Wand (385 raw War Magic to wield) was asked for every 3 s and
+    // refused, a Seasoned Explorer Baton in the pack; the escort never cast or buffed again.
+    const STORMWOOD: u32 = 0x8000_0201;
+    const BATON: u32 = 0x8000_0202;
+    let (mut c, wand) = mid_fight(no_data());
+    c.world.objects.remove(&wand);
+    c.attack_target = None;
+    c.attack_pending = false;
+    a_weapon(&mut c, STORMWOOD, CASTER, "Stormwood Wand", false);
+    a_weapon(&mut c, BATON, CASTER, "Seasoned Explorer Baton", false);
+    c.world.objects.get_mut(&STORMWOOD).unwrap().value = 5000;
+    let looked = ac_net::messages::Appraisal {
+        guid: STORMWOOD,
+        success: true,
+        ints: vec![
+            (158, ac_world::wield::RAW_SKILL as i32),
+            (159, 34),
+            (160, 385),
+        ],
+        ..Default::default()
+    };
+    c.appraisals.insert(STORMWOOD, looked);
+    crate::testkit::trained_in(&mut c, 34, 200);
+    assert!(c.wield_for(crate::Stance::Magic), "a wand asked for");
+    let asked = (c.autoplay.wield_asked.map(|(g, _)| g)).or(c.autoplay.pending_wield);
+    assert_eq!(asked, Some(BATON));
+}

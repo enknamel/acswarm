@@ -575,6 +575,7 @@ impl Client {
             Stance::Missile => item_type::MISSILE_WEAPON,
             Stance::Melee => item_type::MELEE_WEAPON,
         };
+        let wielder = self.wielder();
         let Some((guid, locations, name)) = self
             .world
             .objects
@@ -584,6 +585,8 @@ impl Client {
             // A stack of arrows is a missile weapon by type and worth
             // more than a training bow; the launcher is wanted here.
             .filter(|o| o.valid_locations & ac_world::equip::MISSILE_AMMO == 0)
+            // One whose appraised wield requirements the server would refuse is passed over.
+            .filter(|o| self.stats_of(o.guid).is_none_or(|i| wielder.can_wield(&i)))
             // The dearest one is usually the best one, and it is the
             // only ordering the client has before appraising.
             .max_by_key(|o| o.value)
