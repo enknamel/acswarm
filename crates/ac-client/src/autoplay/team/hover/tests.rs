@@ -1607,3 +1607,27 @@ fn a_member_hovering_over_one_errand_takes_his_route_to_the_next_never_flies_str
         "still hovering for the errand left"
     );
 }
+
+#[test]
+fn an_escort_hit_at_his_errand_while_waiting_for_one_behind_hits_back() {
+    // Live: waiting at the Storage Box errand for Squads B and F, a Phalanx's lightning took him
+    // from 290 to 181 health and he stood there, the escort row's wait his every tick.
+    let (mut c, _) = escort_with_pickup(0.0);
+    c.autoplay.team.leader = true;
+    let me = c.my_position().expect("on its feet");
+    let a = &mut c.autoplay.team.mates[0];
+    a.squad.hovering = false;
+    a.world = me + Vec3::new(150.0, 0.0, 0.0);
+    let it = warlock(&mut c, 0x8000_0007, 2.0);
+    c.autoplay.hit_by = Default::default();
+    c.world.objects.get_mut(&it).unwrap().pursuing = c.world.player_guid;
+    let now = Instant::now();
+    c.tick_autoplay(now);
+    assert!(!c.squad_behind(now).is_empty(), "Squad A is not behind");
+    assert!(c.escort_due(now), "not hit: he waits for it");
+    c.autoplay.attacked_by("Warlock of the Blood", now);
+    c.tick_autoplay(now);
+    assert!(!c.escort_due(now), "hit, and still only waiting");
+    let said = &c.autoplay.status;
+    assert!(!said.starts_with("waiting for"), "{said}");
+}

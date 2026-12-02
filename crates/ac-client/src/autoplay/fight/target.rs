@@ -334,10 +334,14 @@ impl Client {
                         source.contains(&o.weenie_class_id) || on_mates.contains(g) || on_me(o)
                     })
                 };
-                // Clearing a pickup or hand-in, only what stands near it (`errand_held_to`).
+                // Clearing a pickup or hand-in, only what stands near it (`errand_held_to`), or hits
+                // him from farther: a Phalanx's lightning from 49 m went unanswered (live 2026-12-02).
                 let near = |at: &glam::Vec3| !self.is_far_from_errand(*at);
+                let hits = |g: &u32| {
+                    (self.world.objects.get(g)).is_some_and(|o| self.hit_lately_by(&o.name))
+                };
                 (candidates.into_iter())
-                    .filter(|(g, at)| kept(g) && near(at))
+                    .filter(|(g, at)| kept(g) && (near(at) || hits(g)))
                     .collect()
             }
             _ => candidates,

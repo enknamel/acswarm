@@ -861,6 +861,16 @@ fn an_escort_clearing_an_errand_fights_nothing_past_forty_metres_of_it() {
         "{off:.0} m off the errand"
     );
     assert_eq!(c.pick_target(&cfg, now), None, "fought {off:.0} m off it");
+    // Hitting him from there, it is his to hit back (live: a Phalanx's lightning from 49 m).
+    c.autoplay
+        .hit_by
+        .mark("Warlock of the Blood".to_string(), now);
+    assert_eq!(
+        c.pick_target(&cfg, now),
+        Some(w),
+        "hit from {off:.0} m, unanswered"
+    );
+    c.autoplay.hit_by = Default::default();
     // Within it, on him: his.
     let o = ac_world::landblock_origin(cell);
     let near = errand.at + glam::vec3(20.0, 0.0, 0.0) - o;

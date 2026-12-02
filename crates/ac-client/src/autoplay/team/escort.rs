@@ -803,6 +803,9 @@ impl Client {
             // his town run goes first, wherever he is (`has_supplies_for_job`).
             JobStage::Park { at, .. } => !self.is_squad_parked(*at) && self.has_supplies_for_job(),
             JobStage::Gather { .. } | JobStage::Fetch { .. } => true,
+            // Hit at the source with one to hit back, the fight is its, waiting for one behind or
+            // off the errand: a Phalanx's lightning went unanswered while he waited (live 2026-12-02).
+            JobStage::Work if self.is_at_source() && self.under_attack() && fight() => false,
             // Off the errand he stands on, he flies back onto it before fighting on (section 11).
             JobStage::Work if self.errand_off().is_some() => true,
             // At the errand he stands by for the squad, his own hunting, town runs and grounds
@@ -981,6 +984,11 @@ impl Client {
         }
         // Not on his way: a cast stands him still, and the squad behind bunches and straggles.
         if self.traveling() {
+            return false;
+        }
+        // Nor while he is attacked: his heals and his fight first (the user, 2026-12-02; live he
+        // cast a member's protection at 74 health, a Knight on him, and died).
+        if self.under_attack() {
             return false;
         }
         let Some(me) = self.my_position() else {
