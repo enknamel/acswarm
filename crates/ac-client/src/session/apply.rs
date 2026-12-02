@@ -318,18 +318,7 @@ impl Client {
                             }
                         }
                         opcode::PLAYER_TELEPORT => {
-                            // A walk the server was making for us (to the portal
-                            // just used) ends with the teleport. Left standing,
-                            // the client kept out of the server's way for the
-                            // rest of its twelve seconds, and the first walk in
-                            // the new place -- into the dungeon's next room --
-                            // went nowhere and was written off.
-                            self.move_to = None;
-                            self.hop_landed();
-                            self.teleported_at = Some(now);
-                            // A squad member's hover is over the errand it left (Squad A, carried
-                            // into the Facility Hub, climbed toward the tower).
-                            self.autoplay.hover = None;
+                            self.hear_teleport(now);
                             // After a server teleport, take the new position and
                             // tell the server we landed.
                             if let (Some(pl), Some(p)) = (
@@ -650,6 +639,24 @@ impl Client {
         }
         self.world.tick(dt);
         self.tick_player(input.unwrap_or_default(), dt, now)
+    }
+}
+
+impl Client {
+    /// What a teleport ends, before the new position is told.
+    pub(crate) fn hear_teleport(&mut self, now: Instant) {
+        // A walk the server was making for us (to the portal
+        // just used) ends with the teleport. Left standing,
+        // the client kept out of the server's way for the
+        // rest of its twelve seconds, and the first walk in
+        // the new place -- into the dungeon's next room --
+        // went nowhere and was written off.
+        self.move_to = None;
+        self.hop_landed();
+        self.teleported_at = Some(now);
+        // A squad member's hover is over the errand it left (Squad A, carried
+        // into the Facility Hub, climbed toward the tower).
+        self.autoplay.hover = None;
     }
 }
 
