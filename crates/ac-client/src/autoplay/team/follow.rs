@@ -697,6 +697,16 @@ impl Client {
             if track.stretches.len() > 1 {
                 track.stretches.pop_front();
             }
+            // Through more of his hops than it saw (its own planner's way out of a dungeon): on to
+            // the stretch begun where it landed, never one in a space it has left.
+            let mine = self.player.as_ref().map_or(0, |p| p.cell >> 16);
+            let starts_here =
+                |s: &Stretch| (s.points.first()).is_some_and(|w| w.place.cell >> 16 == mine);
+            if (track.stretches.iter().skip(1)).any(starts_here) {
+                while !starts_here(&track.stretches[0]) {
+                    track.stretches.pop_front();
+                }
+            }
             track.hopping = false;
             track.walked = None;
             track.mine = 0;

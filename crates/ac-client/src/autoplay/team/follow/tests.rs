@@ -1324,3 +1324,46 @@ fn a_follower_on_its_leaders_route_flies_where_it_does_not_where_he_hovers() {
         c.autoplay.status
     );
 }
+
+#[test]
+fn a_member_through_more_of_his_portals_than_it_saw_follows_on_from_where_it_landed() {
+    // Live 2026-12-01: out of the Town Network by its own planner, the squad dropped one of his two
+    // portals and flew from Uziz for the network's Uziz portal at (9.9, 1257.5), dungeon metres
+    // taken for the map's, away from him over the whole map.
+    let uziz = 0xA260_003C;
+    let landed = Vec3::new(182.9, 87.9, 20.0);
+    let mut c = testkit::character_of_level(testkit::no_data(), 40);
+    testkit::stand(&mut c, uziz, landed);
+    let here = c.my_position().unwrap();
+    let mut him = testkit::mate(0x5000_0001, "Escort");
+    him.cell = uziz;
+    him.world = here + Vec3::new(5.0, 0.0, 0.0);
+    let then = Instant::now();
+    let live = Live {
+        teleported_at: Some(then),
+        ..Default::default()
+    };
+    let stretch = |cell: u32, pts: &[Vec3]| Stretch {
+        points: (pts.iter())
+            .map(|&at| point(Place { at, cell }, EdgeKind::Walk))
+            .collect(),
+        hop: None,
+    };
+    let mut track = LeadTrack::of(&him, &live);
+    track.stretches = VecDeque::from([
+        stretch(0xA9B4_0003, &[Vec3::new(32462.4, 34615.6, 78.2)]),
+        stretch(
+            0x0007_0143,
+            &[Vec3::new(69.5, 1283.7, 0.0), Vec3::new(9.9, 1257.5, -0.1)],
+        ),
+        stretch(uziz, &[here]),
+    ]);
+    track.teleported_at = Some(then);
+    track.my_teleport = None;
+    c.teleported_at = Some(then);
+    c.autoplay.lead_track = Some(track);
+    c.see_lead(&him, &live);
+    let track = c.autoplay.lead_track.as_ref().expect("his route");
+    assert_eq!(track.stretches.len(), 1, "{:?}", track.stretches);
+    assert_eq!(track.hop_mouth(), None);
+}
