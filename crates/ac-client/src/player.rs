@@ -576,6 +576,7 @@ impl Player {
             step.z = step.z.clamp(-cap, cap);
         }
         if step.z < 0.0 {
+            step.z = step.z.max(-landing::SAFE_DESCENT * dt);
             step.z = self.set_down(assets, old + step.with_z(0.0), step.z, dt);
         }
         let world = old + step;

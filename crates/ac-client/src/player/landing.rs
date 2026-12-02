@@ -15,11 +15,9 @@ const SET_DOWN_FROM: f32 = 1.5;
 const SET_DOWN_STILL: f32 = 1.0;
 /// Metres a second down the last of the way onto the floor.
 const SET_DOWN_SPEED: f32 = 2.0;
-/// Metres over the floor flown to under which a body comes down no faster than [`SAFE_DESCENT`]:
-/// ACE's body ran ahead of the reports and hit at 28 m/s from 3.2 m up (local ACE 2026-12-02).
-const SLOW_FROM: f32 = 30.0;
-/// Metres a second down near the floor: under ACE's 15.75 that hurts (Player_Move.cs:259).
-const SAFE_DESCENT: f32 = 12.0;
+/// Metres a second down at most, at any height: under ACE's 15.75 that hurts (Player_Move.cs:259).
+/// ACE's body runs ahead of the reports: Squad C, 20 m up by them, hit at 22 m/s (live 2026-12-02).
+pub(super) const SAFE_DESCENT: f32 = 12.0;
 
 /// Metres a second up (down negative) a flying body climbs at `climb` (-1 to 1) at `speed`: up a
 /// share of its pace (`CLIMB_RATE`), down at the whole of it (the user, 2026-11-29). ACE hurts past
@@ -152,11 +150,7 @@ impl Player {
         let above = (at.z - floor).max(0.0);
         if above > SET_DOWN_FROM + 0.05 {
             self.held_over_floor = 0.0;
-            let slow = match above <= SLOW_FROM {
-                true => -SAFE_DESCENT * dt,
-                false => f32::MIN,
-            };
-            return dz.max(SET_DOWN_FROM - above).max(slow);
+            return dz.max(SET_DOWN_FROM - above);
         }
         if self.held_over_floor < SET_DOWN_STILL {
             self.held_over_floor += dt;
@@ -247,13 +241,8 @@ mod tests {
         let (mut held, mut fastest_low) = (0.0f32, 0.0f32);
         for w in trace.windows(2) {
             let speed = (w[0] - w[1]) / dt;
-            if w[0] - floor <= SLOW_FROM {
-                assert!(
-                    speed <= SAFE_DESCENT + 0.01,
-                    "{speed} m/s down {} m up",
-                    w[0] - floor
-                );
-            }
+            let up = w[0] - floor;
+            assert!(speed <= SAFE_DESCENT + 0.01, "{speed} m/s down {up} m up");
             if w[0] - floor <= SET_DOWN_FROM + 0.1 {
                 fastest_low = fastest_low.max(speed);
                 held += if speed.abs() < 1e-3 && w[1] - floor > 0.5 {
@@ -272,8 +261,9 @@ mod tests {
 
     #[test]
     #[ignore = "needs AC_DATA_DIR"]
-    fn a_flying_body_comes_down_at_its_full_move_speed() {
-        // The user (2026-11-29): descend at the max move speed; the impact came off a run's take-off.
+    fn a_flying_body_comes_down_no_faster_than_ace_lets_it_land() {
+        // Down at the full move speed (the user, 2026-11-29), the body ACE runs ahead of our reports
+        // hit the ground first: Squad C died three times landing (live 2026-12-02).
         let mut c =
             crate::testkit::standing_in_the_field(20, 0xA9B4_0019, Vec3::new(84.0, 84.0, 0.0));
         c.movement_rules = MovementRules::Unrestricted;
@@ -297,8 +287,8 @@ mod tests {
             run: true,
             ..Input::default()
         };
-        let pace = c.player.as_ref().unwrap().pace(&down);
-        // Flown down by the climb key, then let go of and landed: each a second, at the full pace.
+        let pace = SAFE_DESCENT;
+        // Flown down by the climb key, then let go of and landed: each a second, at the safe pace.
         for (what, input, flying) in [("flown", down, true), ("landed", Input::default(), false)] {
             c.player.as_mut().unwrap().local = Vec3::new(me.x, me.y, ground + 80.0) - o;
             assert!(c.set_noclip(flying) || !flying);
