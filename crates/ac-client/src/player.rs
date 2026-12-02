@@ -127,6 +127,8 @@ pub struct Player {
     /// The furthest this frame may carry it up or down in flight: the height to what it flies to
     /// (docs/movement-plan.md, no frame's step carries past its aim).
     pub climb_cap: Option<f32>,
+    /// The height a steered flight flies to this frame (`climb_cap`'s aim); `None` unsteered.
+    pub aim_z: Option<f32>,
     /// The fastest the steering lets the body go (m/s): a drop is stepped off at its graph's pace.
     pub pace_cap: Option<f32>,
     /// Terrain types that are water, read from the region on first use (see `water_types`).
@@ -429,6 +431,7 @@ impl Player {
             wedged_for: 0,
             step_cap: None,
             climb_cap: None,
+            aim_z: None,
             pace_cap: None,
             water_types: None,
             vz: 0.0,

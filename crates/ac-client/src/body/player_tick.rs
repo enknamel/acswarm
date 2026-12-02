@@ -91,6 +91,7 @@ impl Client {
             // Each mover below caps this frame's step at its aim; keys and nothing steering, none.
             pl.step_cap = None;
             pl.climb_cap = None;
+            pl.aim_z = None;
             // A sidestep out of a spell's way comes before every other
             // goal, for the moment it lasts; it ends when its time is
             // up, when it is reached, or when the user takes over.
@@ -186,6 +187,7 @@ impl Client {
                         // Level with it at last, as `fly_at`: a portal's mouth is taken only on
                         // its height (a_flight_comes_level_with_a_goal_under_a_metre_above_it).
                         pl.climb_cap = Some(d.z.abs());
+                        pl.aim_z = Some(g.z);
                         input.climb = (d.z / 0.3).clamp(-1.0, 1.0);
                     } else if !manual
                         && (self.steering.flying || !reached(pl.world_position(), g, stop))
@@ -400,6 +402,7 @@ fn fly_at(pl: &mut player::Player, input: &mut player::Input, at: glam::Vec3) {
     // No step past the aim, on the flat or the height (docs/movement-plan.md).
     pl.step_cap = Some(flat.length());
     pl.climb_cap = Some(d.z.abs());
+    pl.aim_z = Some(at.z);
     // Eased over the last 0.3 m: a long frame at full climb overshoots the height.
     input.climb = (d.z / 0.3).clamp(-1.0, 1.0);
     input.forward = 0.0;

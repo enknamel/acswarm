@@ -130,14 +130,20 @@ impl Player {
         self.fly(assets, &down, Vec3::ZERO, speed, dt)
     }
 
-    /// The height step `dz` (down) of a flight to `at` (its new spot on the flat): stopped
-    /// [`SET_DOWN_FROM`] over the floor, held there [`SET_DOWN_STILL`], then set down slowly.
+    /// The height step `dz` (down) of a flight to `at` (its new spot on the flat): over the floor
+    /// it flies to, stopped [`SET_DOWN_FROM`] above, held [`SET_DOWN_STILL`], then set down slowly.
     pub(super) fn set_down(&mut self, assets: &Assets, at: Vec3, dz: f32, dt: f32) -> f32 {
         let floor = (self.ground_height(assets, at.x, at.y, at.z))
             .or_else(|| self.terrain_height(at.x, at.y));
         let Some(floor) = floor else {
             return dz;
         };
+        // A floor flown through to one under it (a dungeon's, a roof) is no landing.
+        let near = crate::body::movement::SAME_FLOOR;
+        if self.aim_z.is_some_and(|z| (z - floor).abs() > near) {
+            self.held_over_floor = 0.0;
+            return dz;
+        }
         let above = (at.z - floor).max(0.0);
         if above > SET_DOWN_FROM + 0.05 {
             self.held_over_floor = 0.0;
