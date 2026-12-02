@@ -8,6 +8,13 @@ use ac_scene::Assets;
 /// Seconds a body stands still before it flies off its feet. Off a run, ACE runs on its physics
 /// and gravity drops it (Player_Tick.cs:309): local ACE 2026-11-29, off at once died; 0.5 s, 1 s none.
 const TAKEOFF_STILL: f32 = 1.0;
+/// Metres over the floor a body flown down stops at, held still, before it sets down.
+const SET_DOWN_FROM: f32 = 1.5;
+/// Seconds held there: ACE hurts a body landing past 15.75 m/s down (Player_Move.cs:252-262), and
+/// squad members flown down at 25 m/s died of it (local ACE 2026-12-02, live 2026-12-01).
+const SET_DOWN_STILL: f32 = 1.0;
+/// Metres a second down the last of the way onto the floor.
+const SET_DOWN_SPEED: f32 = 2.0;
 
 /// Metres a second up (down negative) a flying body climbs at `climb` (-1 to 1) at `speed`: up a
 /// share of its pace (`CLIMB_RATE`), down at the whole of it (the user, 2026-11-29). ACE hurts past
@@ -96,8 +103,8 @@ impl Player {
         }
     }
 
-    /// Flying let go of: flown straight down at the run's pace onto the floor itself, let go
-    /// only there, never a step of falling; with no floor known under it, let go.
+    /// Flying let go of: flown straight down at the run's pace, set down onto the floor itself
+    /// (`set_down`), let go only there, never a step of falling; with no floor known, let go.
     pub(super) fn land(&mut self, assets: &Assets, dt: f32) -> bool {
         let down = Input {
             climb: -1.0,
@@ -106,17 +113,11 @@ impl Player {
         };
         let speed = self.pace(&down);
         let me = self.world_position();
-        let drop = speed * dt;
         // Higher up than the floor search reaches (30 m), the open ground under it.
         let floor = (self.ground_height(assets, me.x, me.y, me.z))
             .or_else(|| self.terrain_height(me.x, me.y));
-        if let Some(z) = floor.filter(|z| me.z - z <= drop) {
-            // Flown the last of the way onto the floor itself: let go there, nothing to fall.
-            self.climb_cap = Some((me.z - z).max(0.0));
-            self.fly(assets, &down, Vec3::ZERO, speed, dt);
-        }
-        if floor.is_none_or(|z| me.z - z <= drop) {
-            // On the floor, or none known under it at all: gravity settles it.
+        if floor.is_none_or(|z| me.z - z <= 0.02) {
+            // Flown onto the floor (`set_down`), or none known under it at all: gravity settles it.
             self.landing = false;
             self.airborne = true;
             self.vz = 0.0;
@@ -127,6 +128,26 @@ impl Player {
         }
         self.climb_cap = None;
         self.fly(assets, &down, Vec3::ZERO, speed, dt)
+    }
+
+    /// The height step `dz` (down) of a flight to `at` (its new spot on the flat): stopped
+    /// [`SET_DOWN_FROM`] over the floor, held there [`SET_DOWN_STILL`], then set down slowly.
+    pub(super) fn set_down(&mut self, assets: &Assets, at: Vec3, dz: f32, dt: f32) -> f32 {
+        let floor = (self.ground_height(assets, at.x, at.y, at.z))
+            .or_else(|| self.terrain_height(at.x, at.y));
+        let Some(floor) = floor else {
+            return dz;
+        };
+        let above = (at.z - floor).max(0.0);
+        if above > SET_DOWN_FROM + 0.05 {
+            self.held_over_floor = 0.0;
+            return dz.max(SET_DOWN_FROM - above);
+        }
+        if self.held_over_floor < SET_DOWN_STILL {
+            self.held_over_floor += dt;
+            return 0.0;
+        }
+        dz.max(-SET_DOWN_SPEED * dt).max(-above)
     }
 }
 
@@ -176,6 +197,55 @@ mod tests {
             "at {was}, the ground at {ground}"
         );
         assert!(!c.is_aloft(), "still in the air");
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn a_body_flown_down_stops_over_the_floor_holds_and_sets_down_slowly() {
+        // Local ACE 2026-12-02: squad members flown down at 25 m/s onto a portal's mouth took 30-35
+        // impact damage at 50 health and died; ACE hurts past 15.75 m/s down (Player_Move.cs:259).
+        let mut c =
+            crate::testkit::standing_in_the_field(20, 0xA9B4_0019, Vec3::new(84.0, 84.0, 0.0));
+        c.movement_rules = MovementRules::Unrestricted;
+        let me = c.my_position().unwrap();
+        let now = std::time::Instant::now();
+        let dt = 0.05;
+        c.tick_player(Input::default(), dt, now);
+        assert!(c.set_noclip(true));
+        let o = ac_world::landblock_origin(0xA9B4_0019);
+        let ground = c.assets.world_grid().unwrap().height_at(me.truncate());
+        c.player.as_mut().unwrap().local = Vec3::new(me.x, me.y, ground + 60.0) - o;
+        assert!(c.set_noclip(false));
+        let mut trace = vec![ground + 60.0];
+        for i in 1..=20 * 20 {
+            let at = now + std::time::Duration::from_secs_f32(dt * i as f32);
+            c.tick_player(Input::default(), dt, at);
+            trace.push(c.my_position().unwrap().z);
+        }
+        let pl = c.player.as_ref().unwrap();
+        let floor = pl.terrain_height(me.x, me.y).expect("the field's ground");
+        let last = *trace.last().unwrap();
+        assert!(
+            (last - floor).abs() < 0.05,
+            "at {last}, the floor at {floor}"
+        );
+        let (mut held, mut fastest_low) = (0.0f32, 0.0f32);
+        for w in trace.windows(2) {
+            let speed = (w[0] - w[1]) / dt;
+            if w[0] - floor <= SET_DOWN_FROM + 0.1 {
+                fastest_low = fastest_low.max(speed);
+                held += if speed.abs() < 1e-3 && w[1] - floor > 0.5 {
+                    dt
+                } else {
+                    0.0
+                };
+            }
+        }
+        assert!(held >= SET_DOWN_STILL - dt, "held {held} s over the floor");
+        assert!(
+            fastest_low <= SET_DOWN_SPEED + 0.01,
+            "set down at {fastest_low} m/s"
+        );
     }
 
     #[test]

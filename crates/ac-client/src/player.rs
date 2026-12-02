@@ -174,6 +174,8 @@ pub struct Player {
     landing: bool,
     /// Seconds stood still on its feet (or held flying off them), counted to `TAKEOFF_STILL`.
     still_for: f32,
+    /// Seconds held flying just over the floor before it sets down, counted to `SET_DOWN_STILL`.
+    held_over_floor: f32,
     /// What the movement rules allow here (see [`MovementRules`]).
     /// Server-safe until something says otherwise, so a character that
     /// is never told stays inside the rules.
@@ -443,6 +445,7 @@ impl Player {
             noclip_refused: false,
             landing: false,
             still_for: 0.0,
+            held_over_floor: 0.0,
             last_jump: None,
             pending_commands: Vec::new(),
             jump_charge: None,
@@ -568,6 +571,9 @@ impl Player {
         let mut step = self.capped(vel * dt);
         if let Some(cap) = self.climb_cap {
             step.z = step.z.clamp(-cap, cap);
+        }
+        if step.z < 0.0 {
+            step.z = self.set_down(assets, old + step.with_z(0.0), step.z, dt);
         }
         let world = old + step;
         let dungeon = self.is_indoors() && self.in_dungeon(assets);
