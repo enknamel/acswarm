@@ -343,17 +343,28 @@ impl Client {
         }
     }
 
+    /// Where he stands for the errand at `at`: on the floor under it within [`ON_ERRAND`], a body
+    /// left by one dead aloft hanging over its floor; else `at`.
+    pub(crate) fn errand_stood_on(&mut self, at: Vec3) -> Vec3 {
+        self.floor_under(at, ON_ERRAND).map_or(at, |z| at.with_z(z))
+    }
+
     /// Whether a floor lies at `at`, within a floor's height of it: a spot stood on, not flown to.
     fn is_floor_at(&mut self, at: Vec3) -> bool {
+        self.floor_under(at, crate::body::movement::SAME_FLOOR)
+            .is_some()
+    }
+
+    /// The height of the floor at `at`, from a floor's height over it down to `below` metres under it.
+    fn floor_under(&mut self, at: Vec3, below: f32) -> Option<f32> {
         let assets = self.assets.clone();
-        let Some(pl) = self.player.as_mut() else {
-            return false;
-        };
+        let pl = self.player.as_mut()?;
         let near = crate::body::movement::SAME_FLOOR;
         // From its own height too: looked at from above, bare terrain only a step down is found.
         ([at.z, at.z + near].into_iter())
             .filter_map(|z| pl.ground_height(&assets, at.x, at.y, z))
-            .any(|z| (z - at.z).abs() <= near)
+            .filter(|z| (at.z - below..=at.z + near).contains(z))
+            .reduce(f32::max)
     }
 
     /// Fly straight at `to`, a leg of at most [`FLY_LEG`] at a time: a goal past the region was

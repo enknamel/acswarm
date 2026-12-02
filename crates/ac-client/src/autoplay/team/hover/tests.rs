@@ -1346,3 +1346,61 @@ fn an_escort_flown_onto_a_hand_in_on_open_ground_comes_down_and_lets_one_down() 
     assert!(!c.noclip(), "still flying at {p}: {}", c.autoplay.status);
     assert_eq!(c.member_let_down().as_deref(), Some("Squad A"), "at {p}");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_at_a_body_left_aloft_over_the_tower_comes_down_under_it() {
+    // Local ACE: Squad A died hovering 3.25 m over the tower top, so its body's errand hung in the
+    // air; flown to it, he stayed flying beside it, a Warlock on him, and neither fought nor landed.
+    const TOWER: u32 = 0xA953_001D;
+    let body = Vec3::new(32531.707, 16043.105, 151.87);
+    let mut c = testkit::character_of_level(testkit::game_data(), 120);
+    let beside = Vec3::new(32531.2, 16043.2, 150.1);
+    testkit::stand(&mut c, TOWER, beside - ac_world::landblock_origin(TOWER));
+    c.world.player_guid = Some(0x5000_0001);
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    assert!(c.set_noclip(true), "flying");
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    team.lead = true;
+    let errand = JobPlace {
+        cell: TOWER,
+        corpse: true,
+        ..pickup(body)
+    };
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = errand.at + Vec3::Z * HOVER_ABOVE;
+    a.cell = TOWER;
+    a.squad.hovering = true;
+    a.squad.errand = Some(errand.clone());
+    c.autoplay.team = testkit::view_of(vec![a]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(working());
+    let w = warlock(&mut c, 0x8000_0002, 0.0);
+    let rise = Vec3::new(32548.3, 16037.6, 152.5) - ac_world::landblock_origin(TOWER);
+    c.world.objects.get_mut(&w).unwrap().position =
+        Some(ac_world::object::Position::new_flat(TOWER, rise));
+    c.world.objects.get_mut(&w).unwrap().pursuing = c.world.player_guid;
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    for _ in 0..20 * 20 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(Duration::from_secs(5));
+    }
+    let p = c.my_position().unwrap();
+    assert!(!c.noclip(), "still flying at {p}: {}", c.autoplay.status);
+    assert!(p.z > 147.0, "off the top at {p}");
+    assert!(
+        c.errand_off().is_none(),
+        "off the errand at {p}: {}",
+        c.autoplay.status
+    );
+}

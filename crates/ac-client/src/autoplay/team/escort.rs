@@ -931,7 +931,9 @@ impl Client {
                     );
                     return true;
                 };
-                (e.place(), format!("taking the squad on for {}", job.quest))
+                let at = self.errand_stood_on(e.at);
+                let goal = ac_world::Place { at, cell: e.cell };
+                (goal, format!("taking the squad on for {}", job.quest))
             }
         };
         let here = self
