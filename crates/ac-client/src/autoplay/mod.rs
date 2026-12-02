@@ -338,6 +338,8 @@ pub struct Autoplay {
     pub(crate) squad_waiting: bool,
     /// An escort dead on a job goes back to his squad, which holds till all are with him (12.4).
     pub(crate) escort_returning: bool,
+    /// The member an escort sent down to his errand, kept down till it has done it (`member_let_down`).
+    pub(crate) running_in: Option<String>,
     /// The member a Fetch found no way back to, as the escort row heard it: the job halts for it.
     pub(crate) no_way_back: Option<String>,
     /// Members an escort watches for headway, by name: distance and space (`space_of`) when it

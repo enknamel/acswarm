@@ -668,6 +668,66 @@ fn a_monster_the_server_sent_home_no_longer_holds_the_squad_off_the_errand() {
 }
 
 #[test]
+fn what_he_cannot_hit_back_from_the_note_leaves_it_safe_enough_for_one_to_run_in() {
+    // Live 2026-12-01: Bloods shot him from where he had no shot from the note, respawning faster
+    // than he cleared them; the user: safe enough once nothing he can hit back from there is on him.
+    let (mut c, _) = escort_with_pickup(5.0);
+    let w = warlock(&mut c, 0x8000_0002, 17.0);
+    c.world.objects.get_mut(&w).unwrap().pursuing = c.world.player_guid;
+    let now = c.frame_at;
+    c.autoplay
+        .attacked_by("Warlock of the Blood", Instant::now());
+    assert!(c.errand_to_clear().is_some(), "on him, his to fight");
+    assert_eq!(c.squad_word().let_down, None);
+    c.give_up_target(w, "no shot from the errand", now);
+    assert_eq!(c.errand_to_clear(), None, "left alone: safe enough");
+    assert_eq!(c.squad_word().let_down.as_deref(), Some("Squad A"));
+    // Come down onto him and swinging, he can hit it back: it holds the squad off again.
+    let me = c.my_position().unwrap() - ac_world::landblock_origin(HOLTBURG);
+    c.world.objects.get_mut(&w).unwrap().position = Some(ac_world::object::Position::new_flat(
+        HOLTBURG,
+        me + Vec3::new(1.0, 0.0, 0.0),
+    ));
+    assert!(c.errand_to_clear().is_some(), "in reach and attacking");
+    assert_eq!(c.squad_word().let_down, None);
+}
+
+#[test]
+fn a_member_sent_down_runs_in_for_it_whatever_turns_on_it_and_is_called_up_once_it_has_it() {
+    // The user, 2026-12-01: safe enough, run in one at a time, then evacuate after getting it.
+    let (mut c, errand) = escort_with_pickup(5.0);
+    c.autoplay.team.leader = true;
+    let now = c.frame_at;
+    c.autoplay_escort_job(now);
+    assert_eq!(
+        c.autoplay.running_in.as_deref(),
+        Some("Squad A"),
+        "sent down, clear"
+    );
+    let w = warlock(&mut c, 0x8000_0002, 17.0);
+    c.world.objects.get_mut(&w).unwrap().pursuing = Some(0x5000_0002);
+    assert!(
+        c.errand_to_clear().is_some(),
+        "one turned on Squad A on its way down"
+    );
+    c.autoplay_escort_job(now);
+    assert_eq!(
+        c.squad_word().let_down.as_deref(),
+        Some("Squad A"),
+        "kept running in"
+    );
+    // It has the note: its errand is the hand-in now; up out of reach with the rest.
+    c.autoplay.team.mates[0].squad.errand = Some(JobPlace {
+        hand_in: true,
+        ..pickup(errand.at + Vec3::new(500.0, 0.0, 0.0))
+    });
+    c.autoplay_escort_job(now);
+    assert_eq!(c.autoplay.running_in, None);
+    let up = (c.assignments().into_iter()).find(|(n, _)| n == "Squad A");
+    assert!(matches!(up, Some((_, Assignment::Hover { .. }))), "{up:?}");
+}
+
+#[test]
 fn every_member_goes_to_the_gathering_spot_at_its_height_flying_or_not() {
     // Live 2026-11-27: a spot 110 m up; the seven on foot stopped below it, the two flying went
     // up to it, and the escort counted those two 110 m away for ever.

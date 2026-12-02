@@ -62,30 +62,44 @@ pub(crate) fn is_on(o: &ac_world::WorldObject, guid: Option<u32>) -> bool {
 
 impl Client {
     /// The errand this escort clears for his squad: a job's pickup or hand-in outdoors while a
-    /// monster is on him or a member; idle ones about it do not count (the user, 2026-11-29).
+    /// monster he can hit back from it is on him or a member; idle ones about it, and ones he left
+    /// alone (`is_left_alone`), do not count: safe enough, they respawn too fast (the user, 2026-12-01).
     pub(crate) fn errand_to_clear(&self) -> Option<JobPlace> {
         let e = (self.errand_ahead()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
         let ours: Vec<u32> = (self.world.player_guid.into_iter())
             .chain(self.squad().into_iter().map(|m| m.guid))
             .collect();
         let fights = |o: &ac_world::WorldObject| ours.iter().any(|g| is_on(o, Some(*g)));
-        let foe = (self.world.objects.values()).any(|o| is_monster(o) && fights(o));
+        let hit_back = |o: &ac_world::WorldObject| !self.is_left_alone(o, self.frame_at);
+        let foe = (self.world.objects.values()).any(|o| is_monster(o) && fights(o) && hit_back(o));
         foe.then_some(e)
     }
 
     /// The one member he lets down to the errand he stands on, clear: the first by name within
     /// [`HOVER_NEAR`] whose errand it still is; the rest wait above it meanwhile (the user's rule).
+    /// One sent down stays sent till it has done it: run in, then out (the user, 2026-12-01).
     pub(crate) fn member_let_down(&self) -> Option<String> {
         let e = (self.job_errand()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
         let me = self.my_position()?;
-        if self.errand_to_clear().is_some() || me.distance(e.at) > ON_ERRAND || self.noclip() {
+        if me.distance(e.at) > ON_ERRAND || self.noclip() {
             return None;
         }
         let near = |m: &Mate| m.world.truncate().distance(e.at.truncate()) <= HOVER_NEAR;
         let same = |x: &JobPlace| is_same_errand(x, &e);
-        (self.squad().into_iter())
-            .find(|m| m.health > 0.0 && near(m) && m.squad.errand.as_ref().is_some_and(same))
-            .map(|m| m.name.clone())
+        let due =
+            |m: &&Mate| m.health > 0.0 && near(m) && m.squad.errand.as_ref().is_some_and(same);
+        let squad = self.squad();
+        let running = self.autoplay.running_in.as_deref();
+        if let Some(m) = squad
+            .iter()
+            .find(|m| Some(m.name.as_str()) == running && due(m))
+        {
+            return Some(m.name.clone());
+        }
+        if self.errand_to_clear().is_some() {
+            return None;
+        }
+        squad.into_iter().find(due).map(|m| m.name.clone())
     }
 
     /// Whether this character's journeys are flown high (`is_walk_flown_high`): an escort on a

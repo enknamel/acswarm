@@ -485,6 +485,7 @@ impl Client {
         let unix = crate::holdings::unix_now();
         self.watch_squad(&squad, me, now);
         self.watch_own_death(&squad, me);
+        self.autoplay.running_in = self.member_let_down();
         let job = self.autoplay.job.clone();
         let next = match job {
             None => self.park_or_gather(&squad, map, unix, None),

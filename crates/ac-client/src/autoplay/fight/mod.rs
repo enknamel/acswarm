@@ -252,8 +252,13 @@ impl Client {
             // somewhere: the trip is the errand, not the road.
             && !self.passing_by(o, cfg)
             // And one there is no getting to is not a fight on offer, till it comes and attacks.
-            && (!self.autoplay.given_up.within(&o.guid, now, GIVE_UP_FOR)
-                || self.is_attacking_in_reach(o))
+            && !self.is_left_alone(o, now)
+    }
+
+    /// Whether `o` is given up on (no getting to it, no shot at it from the errand) and has not
+    /// since come and attacked within reach: no fight on offer, however it hits us.
+    pub(crate) fn is_left_alone(&self, o: &ac_world::WorldObject, now: Instant) -> bool {
+        self.autoplay.given_up.within(&o.guid, now, GIVE_UP_FOR) && !self.is_attacking_in_reach(o)
     }
 
     /// Whether `o` has come to the character: of a name that attacked it lately, and within a
