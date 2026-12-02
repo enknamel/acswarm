@@ -340,6 +340,8 @@ pub struct Autoplay {
     pub(crate) escort_returning: bool,
     /// The member an escort sent down to his errand, kept down till it has done it (`member_let_down`).
     pub(crate) running_in: Option<String>,
+    /// Up out of reach over his errand to heal, hit below his heal line there (`watch_retreat`).
+    pub(crate) retreating: bool,
     /// The errand's point and the spot on the floor under it he stands at (`errand_stood_on`).
     pub(crate) errand_floor: Option<(glam::Vec3, glam::Vec3)>,
     /// The member a Fetch found no way back to, as the escort row heard it: the job halts for it.

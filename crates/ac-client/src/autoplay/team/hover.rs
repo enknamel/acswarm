@@ -415,6 +415,11 @@ impl Client {
             .reduce(f32::max)
     }
 
+    /// Fly to `to`, straight up first (`fly_leg`): his retreat over his errand.
+    pub(crate) fn fly_up_to(&mut self, to: Vec3, now: Instant) {
+        self.fly_leg(to, now);
+    }
+
     /// Fly straight at `to`, a leg of at most [`FLY_LEG`] at a time: a goal past the region was
     /// handed to the journey planner, which went by a portal no flyer takes from the sky.
     fn fly_leg(&mut self, to: Vec3, now: Instant) {

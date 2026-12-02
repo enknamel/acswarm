@@ -1155,10 +1155,6 @@ impl Client {
         else {
             return false;
         };
-        // Flying, there is no floor to step along.
-        if self.noclip() {
-            return false;
-        }
         // Forget projectiles that have landed or gone, and note the
         // ones that have just appeared.
         let world = &self.world;
@@ -1266,7 +1262,13 @@ impl Client {
             return false;
         };
         let step = pl.capsule().step_up;
+        // Flying, nothing is in a sidestep's way and no floor is asked of it (the user, 2026-12-02:
+        // dodge all projectiles in the air too).
+        let flying = pl.noclip;
         let mut room = |dir: Vec3| -> f32 {
+            if flying {
+                return LOOK;
+            }
             let mut clear = 0.0f32;
             let mut k = 0.5f32;
             while k <= LOOK + 1e-3 {
@@ -2076,6 +2078,43 @@ mod tests {
         );
         assert!(c.dodge.tracks[&shot].can_hurt);
         assert!(c.dodge_to.is_some());
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn a_monsters_bolt_is_dodged_flying_too_and_the_body_steps_aside_in_the_air() {
+        // The user (2026-12-02): dodge all projectiles, in the air too. Flying, the reflex stood
+        // down ("no floor to step along") and a Phalanx's lightning hit him hovering.
+        let mut c = in_the_field();
+        c.movement_rules = crate::player::MovementRules::Unrestricted;
+        let limits = c.movement_rules.limits();
+        c.player.as_mut().unwrap().set_limits(limits);
+        let o = ac_world::landblock_origin(HOLTBURG);
+        let up = c.my_position().unwrap() + Vec3::new(0.0, 0.0, 60.0);
+        let mut now = Instant::now();
+        // Stood still past the take-off's hold, then up.
+        for _ in 0..30 {
+            now += Duration::from_millis(50);
+            c.tick_player(crate::player::Input::default(), 0.05, now);
+        }
+        assert!(c.set_noclip(true));
+        c.player.as_mut().unwrap().local = up - o;
+        let me = c.my_position().unwrap();
+        let (shaman, shot) = (0x6000_0001, 0x8000_0002);
+        let stands = me + Vec3::new(0.0, -12.0, 0.0);
+        let flags = ac_world::object_desc_flags::ATTACKABLE;
+        (c.world.objects).insert(shaman, creature(shaman, "Drudge Shaman", flags, stands));
+        c.world.objects.insert(shot, bolt(shot, stands, me, 15.0));
+        assert!(c.autoplay_dodge(now), "not dodged in the air");
+        assert!(c.dodge_to.is_some());
+        for _ in 0..12 {
+            now += Duration::from_millis(50);
+            c.tick_player(crate::player::Input::default(), 0.05, now);
+        }
+        let at = c.my_position().unwrap();
+        let aside = (at - me).truncate().length();
+        assert!(aside > 0.7, "moved {aside:.2} m aside in 0.6 s");
+        assert!((at.z - me.z).abs() < 0.5 && c.noclip(), "fell to {at}");
     }
 
     #[test]

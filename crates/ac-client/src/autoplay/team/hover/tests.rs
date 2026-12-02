@@ -1631,3 +1631,47 @@ fn an_escort_hit_at_his_errand_while_waiting_for_one_behind_hits_back() {
     let said = &c.autoplay.status;
     assert!(!said.starts_with("waiting for"), "{said}");
 }
+
+#[test]
+fn an_escort_hit_below_his_heal_line_at_his_errand_goes_up_out_of_reach_till_he_is_whole() {
+    // Live: landed on the Storage Box errand he stood and took a Knight's lightning, 265 to 74
+    // health, and died; the user: never sit and take hits, stay in the air there.
+    let (mut c, errand) = escort_with_pickup(0.0);
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    c.autoplay.team.leader = true;
+    c.world.stats.attributes[1].base = 100;
+    let max = c.world.stats.vital_max_current(0);
+    assert!(max > 0, "no health to lose");
+    let it = warlock(&mut c, 0x8000_0007, 2.0);
+    c.world.objects.get_mut(&it).unwrap().pursuing = c.world.player_guid;
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    let mut run = |c: &mut Client, secs: u32| {
+        for _ in 0..secs * 20 {
+            now += dt;
+            c.autoplay.attacked_by("Warlock of the Blood", now);
+            c.tick_autoplay(now);
+            c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        }
+    };
+    // Hit but hale: he stays down and fights.
+    c.world.stats.vitals[0].current = max;
+    run(&mut c, 2);
+    assert!(!c.autoplay.retreating && !c.noclip(), "up while hale");
+    // Under his heal line: up over the errand, out of reach.
+    c.world.stats.vitals[0].current = max / 4;
+    run(&mut c, 12);
+    let at = c.my_position().unwrap();
+    assert!(c.autoplay.retreating, "{}", c.autoplay.status);
+    assert!(at.z > errand.at.z + HOVER_ABOVE - 5.0, "only up to {at}");
+    // Past his heal line but not whole: he stays up.
+    c.world.stats.vitals[0].current = max * 7 / 10;
+    run(&mut c, 1);
+    assert!(c.autoplay.retreating, "down at 70%");
+    // Whole again: the retreat is over, and the errand his again.
+    c.world.stats.vitals[0].current = max;
+    run(&mut c, 1);
+    assert!(!c.autoplay.retreating, "still up, whole");
+}

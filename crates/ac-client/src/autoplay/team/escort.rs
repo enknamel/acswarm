@@ -485,6 +485,7 @@ impl Client {
         let unix = crate::holdings::unix_now();
         self.watch_squad(&squad, me, now);
         self.watch_own_death(&squad, me);
+        self.watch_retreat();
         self.autoplay.running_in = self.member_let_down();
         let job = self.autoplay.job.clone();
         let next = match job {
@@ -565,6 +566,24 @@ impl Client {
             };
             self.autoplay.escort_returning = !squad.iter().all(with);
         }
+    }
+
+    /// Hit below his heal line at an errand outdoors, he goes up out of reach over it to heal (the
+    /// user, 2026-12-02: stay in the air there, never sit and take hits), down again once
+    /// [`RETREAT_OVER`] of his health is back.
+    fn watch_retreat(&mut self) {
+        let at_errand = (self.job_errand())
+            .is_some_and(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)
+            && self.is_at_source()
+            && self.movement_rules.limits().noclip;
+        let health = self.health_fraction();
+        let line = self.autoplay.config.survive.heal_below;
+        self.autoplay.retreating = at_errand
+            && !self.is_dead()
+            && match self.autoplay.retreating {
+                true => health < RETREAT_OVER,
+                false => health < line && self.under_attack(),
+            };
     }
 
     /// Where a returning escort goes: the first member alive, by name.
@@ -803,6 +822,8 @@ impl Client {
             // his town run goes first, wherever he is (`has_supplies_for_job`).
             JobStage::Park { at, .. } => !self.is_squad_parked(*at) && self.has_supplies_for_job(),
             JobStage::Gather { .. } | JobStage::Fetch { .. } => true,
+            // Up healing over the errand (`watch_retreat`), the row is his till he is whole.
+            JobStage::Work if self.autoplay.retreating => true,
             // Hit at the source with one to hit back, the fight is its, waiting for one behind or
             // off the errand: a Phalanx's lightning went unanswered while he waited (live 2026-12-02).
             JobStage::Work if self.is_at_source() && self.under_attack() && fight() => false,
@@ -865,6 +886,19 @@ impl Client {
         let Some(job) = self.autoplay.job.clone() else {
             return false;
         };
+        // Up out of reach over the errand to heal: before any wait or step for the squad.
+        if let Some(e) = self.job_errand().filter(|_| self.autoplay.retreating) {
+            if self.traveling() {
+                self.cancel_travel();
+            }
+            if self.set_noclip(true) {
+                let up = self.errand_spot(e.at) + Vec3::Z * super::hover::HOVER_ABOVE;
+                self.fly_up_to(up, now);
+                self.autoplay
+                    .say(Doing::Traveling, "up out of reach to heal");
+                return true;
+            }
+        }
         let behind = self.squad_behind(now);
         let returning = self.autoplay.escort_returning;
         // Only while leading: gathering or fetching, he goes to the one behind; back from a death,
@@ -958,6 +992,10 @@ impl Client {
         true
     }
 }
+
+/// The share of his health back at which an escort up healing over his errand comes down again:
+/// well over any heal line, so he is not down and up at every hit.
+const RETREAT_OVER: f32 = 0.9;
 
 /// Metres from the lifestone a member stands parked at: rule 2's 20 m (`plan::ESCORT_BEHIND`).
 const ESCORT_PARKED: f32 = crate::plan::ESCORT_BEHIND;
