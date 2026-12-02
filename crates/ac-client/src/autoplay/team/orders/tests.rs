@@ -724,3 +724,32 @@ fn a_body_the_leaders_fresh_plan_left_undealt_is_nobodys_until_it_is_dealt() {
     let late = settled + ORDERS_LAST;
     assert!(ap.ours_to_open(body, at, me, at, late));
 }
+
+#[test]
+fn an_escort_never_waits_for_one_of_its_squad_standing_on_him() {
+    // Live: Squad D, flown over him rather than along his route, said it was 253 m behind him
+    // along it while it stood on him; he went back for it where he stood, the squad still for good.
+    let now = Instant::now();
+    let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 120);
+    crate::testkit::stand(&mut c, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = crate::autoplay::Role::Escort;
+    team.lead = true;
+    let me = c.my_position().expect("on its feet");
+    let mut d = crate::testkit::mate_played_here(0x5000_0002, "Squad D");
+    d.following = true;
+    d.health = 1.0;
+    d.world = me;
+    d.live.as_mut().expect("played here").behind = Some(253.0);
+    c.autoplay.team = view_of(vec![d]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(crate::autoplay::EscortJob {
+        quest: String::new(),
+        squad: vec!["Squad D".into()],
+        stage: crate::autoplay::JobStage::Work,
+    });
+    let behind = c.squad_behind(now);
+    assert!(behind.is_empty(), "waited for it on him: {behind:?}");
+}
