@@ -547,6 +547,41 @@ fn an_escort_puts_a_protection_on_a_member_whose_own_is_running_out() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
+fn a_member_within_the_protections_reach_is_protected_however_far_behind() {
+    // Live 2026-12-01: he protected only members within 20 m, so a squad held off from him on a
+    // job went unprotected for its whole length; a spell's reach is the server's only limit.
+    let now = Instant::now();
+    let (mut c, known) = testkit::a_caster_knowing(now, &["Armor Other I"]);
+    for v in c.world.stats.vitals.iter_mut() {
+        v.base = 200;
+        v.current = 200;
+    }
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = Role::Escort;
+    let reach = c.attack_range(crate::dodge::How::Spell(known[0]));
+    assert!(reach > 30.0, "reach {reach} m");
+    let me = c.my_position().unwrap();
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = me + Vec3::new(0.0, 0.0, reach + 1.0);
+    c.autoplay.team = testkit::view_of(vec![a]);
+    let seen = testkit::creature(0x5000_0002, "Squad A");
+    c.world.objects.insert(seen.guid, seen);
+    c.autoplay.job = Some(EscortJob {
+        quest: "sword".into(),
+        squad: vec!["Squad A".into()],
+        stage: JobStage::Work,
+    });
+    assert!(!c.autoplay_buff_squad(now), "past its reach");
+    c.autoplay.team.mates[0].world = me + Vec3::new(0.0, 0.0, reach - 1.0);
+    assert!(c.autoplay_buff_squad(now), "{}", c.autoplay.status);
+    assert!(c.autoplay.status.contains("protecting Squad A"));
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
 fn a_member_is_protected_with_the_best_level_known_though_named_apart() {
     // Live 2026-11-29: Blargerton cast only Other VI on the squad; picked by name, "Armor Other"
     // never found Armor Other VII, which is named apart (Executor's Boon).

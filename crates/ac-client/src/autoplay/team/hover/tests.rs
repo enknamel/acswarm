@@ -1248,3 +1248,53 @@ fn a_member_aloft_comes_down_beside_its_escort_walking_and_never_falls() {
         c.autoplay.status
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_member_let_down_short_of_protections_holds_within_his_reach_till_he_has_them_up() {
+    // Live 2026-12-01 at the Tamian note: Squads A and B dropped from 80 m unprotected, out of his
+    // reach (75 m at most), and a Warlock killed each before his casts landed; the user: keep them
+    // buffed or they die at once.
+    let now = Instant::now();
+    let (mut c, known) = testkit::a_caster_knowing(now, &["Armor Other I"]);
+    for v in c.world.stats.vitals.iter_mut() {
+        v.base = 200;
+        v.current = 200;
+    }
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    c.autoplay.config.team.enabled = true;
+    c.autoplay.config.team.role = Role::Escort;
+    let errand = pickup(c.my_position().unwrap());
+    let mut a = testkit::mate(0x5000_0002, "Squad A");
+    a.following = true;
+    a.health = 1.0;
+    a.world = errand.at + Vec3::Z * HOVER_ABOVE;
+    a.squad.hovering = true;
+    a.squad.errand = Some(errand.clone());
+    c.autoplay.team = testkit::view_of(vec![a]);
+    let seen = testkit::creature(0x5000_0002, "Squad A");
+    c.world.objects.insert(seen.guid, seen);
+    c.autoplay.job = Some(working());
+    let assigned = |c: &Client| (c.assignments().into_iter()).find(|(n, _)| n == "Squad A");
+    let Some((_, Assignment::Protect { above, .. })) = assigned(&c) else {
+        panic!("dropped unprotected: {:?}", assigned(&c));
+    };
+    let reach = c.attack_range(crate::dodge::How::Spell(known[0]));
+    assert!(
+        above < HOVER_ABOVE && above + ON_ERRAND < reach,
+        "{above} m, reach {reach} m"
+    );
+    assert!(!c.autoplay_buff_squad(now), "out of his reach at the hover");
+    c.autoplay.team.mates[0].world = errand.at + Vec3::Z * above;
+    assert!(c.autoplay_buff_squad(now), "{}", c.autoplay.status);
+    assert!(c.autoplay.status.contains("protecting Squad A"));
+    // Its own word says it has it: sent on down.
+    let table = c.assets.spell_table().unwrap();
+    let category = table.get(known[0]).unwrap().category;
+    c.autoplay.team.mates[0].squad.buffs = vec![(category, 1800.0)];
+    assert!(
+        matches!(assigned(&c), Some((_, Assignment::Errand { .. }))),
+        "{:?}",
+        assigned(&c)
+    );
+}

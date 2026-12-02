@@ -970,8 +970,8 @@ const PROTECTIONS: [(u32, u32); 8] = [
 ];
 
 impl Client {
-    /// Rule 4: a protection with under `top_up_within` left on a member at hand, by its own word,
-    /// if it lands; one sent is not sent again while the board may not have heard it.
+    /// Rule 4: a protection with under `top_up_within` left on a member within its reach, by its own
+    /// word, if it lands; one sent is not sent again while the board may not have heard it.
     pub(crate) fn autoplay_buff_squad(&mut self, now: Instant) -> bool {
         if self.escort_job().is_none() || self.autoplay.cast_in_flight(now) {
             return false;
@@ -989,14 +989,14 @@ impl Client {
             .retain(|(_, _, at)| now.duration_since(*at) < grace);
         let mut due: Option<(f32, u32, u32, u32, String)> = None;
         for m in self.squad() {
-            let at_hand = m.health > 0.0 && m.world.distance(me) <= crate::plan::ESCORT_BEHIND;
-            if !at_hand || !self.world.objects.contains_key(&m.guid) {
+            if m.health <= 0.0 || !self.world.objects.contains_key(&m.guid) {
                 continue;
             }
             for (left, spell, category) in self.protections_short(m) {
                 let sent = (self.autoplay.squad_buffed.iter())
                     .any(|(g, c, _)| *g == m.guid && *c == category);
-                if sent || due.as_ref().is_some_and(|d| d.0 <= left) {
+                let far = m.world.distance(me) > self.attack_range(crate::dodge::How::Spell(spell));
+                if sent || far || due.as_ref().is_some_and(|d| d.0 <= left) {
                     continue;
                 }
                 due = Some((left, spell, category, m.guid, m.name.clone()));
@@ -1042,6 +1042,15 @@ impl Client {
             }
         }
         short
+    }
+
+    /// Metres above his errand member `m` holds at while short of a protection: inside the reach of
+    /// every one short from anywhere he stands on it (`ON_ERRAND`); `None` with none short.
+    pub(crate) fn protect_height(&self, m: &Mate) -> Option<f32> {
+        let reach = (self.protections_short(m).into_iter())
+            .map(|(_, spell, _)| self.attack_range(crate::dodge::How::Spell(spell)))
+            .reduce(f32::min)?;
+        Some((reach - super::hover::ON_ERRAND - 1.0).min(super::hover::HOVER_ABOVE))
     }
 
     /// The strongest spell he casts well on another that `protects` (kind, key): by its effect and

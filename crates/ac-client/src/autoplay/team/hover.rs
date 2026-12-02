@@ -130,14 +130,15 @@ impl Client {
     }
 
     /// Its assignment's errand from its escort `leader` done: to it and up out of reach above it
-    /// (`Assignment::Hover`), or down to it, its own, once he sends it (`Assignment::Errand`).
+    /// (`Hover`), lower to be protected (`Protect`), or down to it once he sends it (`Errand`).
     /// True while it does either; false on any other assignment, its hover put down.
     pub(crate) fn hover_for_escort(&mut self, leader: &Mate, now: Instant) -> bool {
         let Some(me) = self.my_position() else {
             return false;
         };
-        let e = match self.assignment() {
-            Some(Assignment::Hover { errand }) => errand,
+        let (e, above) = match self.assignment() {
+            Some(Assignment::Hover { errand }) => (errand, HOVER_ABOVE),
+            Some(Assignment::Protect { errand, above }) => (errand, above),
             Some(Assignment::Errand { errand }) => {
                 // Sent down: from above it, down flying, never dropped from the height.
                 if self.autoplay.hover.is_none() || reached(me, errand.at, crate::travel::ARRIVE) {
@@ -176,7 +177,7 @@ impl Client {
             return false;
         }
         self.autoplay.hover = Some(e.clone());
-        let up = e.at + Vec3::Z * HOVER_ABOVE;
+        let up = e.at + Vec3::Z * above;
         // Straight up first: across at the errand's height it would pass what stands about it.
         let to = if me.z < up.z - 1.0 {
             Vec3::new(me.x, me.y, up.z)

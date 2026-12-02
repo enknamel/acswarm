@@ -22,6 +22,9 @@ pub enum Assignment {
     Follow,
     /// To `errand` by the planner's route, then out of reach above it till let down.
     Hover { errand: JobPlace },
+    /// Down from the hover to `above` metres over `errand`, within his protections' reach, held
+    /// there till he has them up on it; then sent on down (`Errand`): unprotected it dies at once.
+    Protect { errand: JobPlace, above: f32 },
     /// Down to `errand`, its own, and do it (pick up, hand in, its body): he stands at it clear.
     Errand { errand: JobPlace },
 }
@@ -38,7 +41,7 @@ impl Client {
         let errand =
             (self.errand_ahead()).filter(|e| flown && e.hunt.is_empty() && e.cell & 0xFFFF < 0x100);
         let down = self.member_let_down();
-        let of = |name: &str| match &job.stage {
+        let of = |m: &super::view::Mate| match &job.stage {
             JobStage::Park { cell, at } | JobStage::Halt { cell, at, .. } => Assignment::Stand {
                 cell: *cell,
                 at: *at,
@@ -50,15 +53,20 @@ impl Client {
             },
             JobStage::Fetch { .. } => Assignment::Follow,
             JobStage::Work => match &errand {
-                Some(e) if down.as_deref() == Some(name) => {
-                    Assignment::Errand { errand: e.clone() }
-                }
+                Some(e) if down.as_deref() == Some(m.name.as_str()) => match self.protect_height(m)
+                {
+                    Some(above) => Assignment::Protect {
+                        errand: e.clone(),
+                        above,
+                    },
+                    None => Assignment::Errand { errand: e.clone() },
+                },
                 Some(e) => Assignment::Hover { errand: e.clone() },
                 None => Assignment::Follow,
             },
         };
         (self.squad().into_iter())
-            .map(|m| (m.name.clone(), of(&m.name)))
+            .map(|m| (m.name.clone(), of(m)))
             .collect()
     }
 
@@ -66,7 +74,13 @@ impl Client {
     /// it is on its way, never a straggler behind him.
     pub(crate) fn is_sent_to_errand(&self, name: &str) -> bool {
         (self.assignments().iter()).any(|(n, a)| {
-            n == name && matches!(a, Assignment::Hover { .. } | Assignment::Errand { .. })
+            n == name
+                && matches!(
+                    a,
+                    Assignment::Hover { .. }
+                        | Assignment::Protect { .. }
+                        | Assignment::Errand { .. }
+                )
         })
     }
 
