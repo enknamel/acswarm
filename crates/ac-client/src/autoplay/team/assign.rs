@@ -95,6 +95,25 @@ impl Client {
     }
 }
 
+impl Assignment {
+    /// Whether `other` is the same order: the same kind of goal at the same place (an errand
+    /// hovered over, protected at and come down to is one).
+    pub(crate) fn is_same_order(&self, other: &Assignment) -> bool {
+        use Assignment::*;
+        let key = |a: &Assignment| match a {
+            Gather { cell, at } => (0, *cell, *at),
+            Stand { cell, at } => (1, *cell, *at),
+            Hold => (2, 0, Vec3::ZERO),
+            Follow => (3, 0, Vec3::ZERO),
+            Hover { errand } | Protect { errand, .. } | Errand { errand } => {
+                (4, errand.cell, errand.at)
+            }
+        };
+        let (a, b) = (key(self), key(other));
+        a.0 == b.0 && a.1 == b.1 && a.2.distance(b.2) < 1.0
+    }
+}
+
 #[cfg(test)]
 impl Assignment {
     /// What a stage alone assigns, no errand at Work: for tests that say a leader's word by hand.

@@ -293,6 +293,24 @@ impl Client {
             && !self.is_released()
     }
 
+    /// His order changed (`Assignment::is_same_order`): the walk and journey following set going
+    /// for the old one end this tick, before a recall of it is cast.
+    fn take_new_order(&mut self, assigned: &Option<super::assign::Assignment>) {
+        let same = match (&self.autoplay.assigned_last, assigned) {
+            (Some(a), Some(b)) => a.is_same_order(b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        self.autoplay.assigned_last = assigned.clone();
+        if self.journey_row().is_some_and(|r| FOLLOW_ROWS.contains(&r)) {
+            self.cancel_travel();
+        }
+        self.stop_going(Some(self.step_owner()), "the escort's order changed");
+    }
+
     /// Keep up with the leader: fly when it flies, walk straight after
     /// it while it is near, plan a journey after it when it has gone
     /// through a portal. With `urgent`, only a leader that has got well
@@ -322,6 +340,7 @@ impl Client {
         if leader.role == Role::Escort {
             // On a job it does what he assigns it (`assign`); none heard yet, it holds where it is.
             let assigned = self.assignment();
+            self.take_new_order(&assigned);
             if leader.squad.job.is_some() && assigned.is_none() {
                 self.stop_going(Some(self.step_owner()), "no word from the escort");
                 let line = format!("holding for word from {}", leader.name);

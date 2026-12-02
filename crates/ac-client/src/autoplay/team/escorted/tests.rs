@@ -631,3 +631,51 @@ fn a_member_sent_down_for_a_note_is_released_no_more_once_it_has_it() {
     assert!(!c.is_released(), "still released for the note it has");
     assert!(!c.duty(Instant::now()).allows("town run"));
 }
+
+#[test]
+fn an_order_changed_ends_the_journey_the_old_one_set_going() {
+    // Parked for five seconds at his login, a member beside him planned a recall to the stone and
+    // cast it after he had said gather: 29 km off for the job (live 2026-12-02).
+    let mut c = member_on(working("sword"));
+    let me = c.my_position().unwrap();
+    let at = me + Vec3::new(3000.0, 0.0, 0.0);
+    restage(
+        &mut c,
+        JobStage::Park {
+            cell: 0xA9B4_0019,
+            at,
+        },
+    );
+    let now = Instant::now();
+    c.autoplay.running = Some("follow");
+    assert!(c.autoplay_follow(now, false));
+    assert!(c.traveling(), "no journey to the stone to end");
+    restage(
+        &mut c,
+        JobStage::Gather {
+            cell: 0xA9B4_0019,
+            at: me,
+        },
+    );
+    c.autoplay_follow(now, false);
+    assert!(!c.traveling(), "still on its way to the stone");
+}
+
+#[test]
+fn an_escort_played_here_is_heard_by_his_word_this_tick() {
+    let mut him = testkit::character_of_level(testkit::no_data(), 20);
+    testkit::stand(&mut him, 0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
+    him.autoplay.config.team.role = Role::Escort;
+    him.autoplay.job = Some(working("sword"));
+    // His row, a board round old, still says he is parked.
+    let mut seen = testkit::mate(0x5000_0002, "Blargerton");
+    seen.squad.job = Some(EscortJob {
+        stage: JobStage::Park {
+            cell: 0xA9B4_0019,
+            at: Vec3::ZERO,
+        },
+        ..working("sword")
+    });
+    seen.see_live(&him, Instant::now(), true);
+    assert_eq!(seen.squad.job, him.autoplay.job, "his row's stage, not his");
+}

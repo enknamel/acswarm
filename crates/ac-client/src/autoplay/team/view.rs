@@ -193,6 +193,10 @@ impl Mate {
         self.flying = c.flies_freely();
         self.heard = Some(now);
         self.live = Some(c.live(course));
+        // An escort's word is his decision this tick: his squad acts on no order a round old.
+        if course && c.autoplay.config.team.role == Role::Escort {
+            self.squad = c.squad_word();
+        }
     }
 
     /// The mate as the turns at a newly fallen body read it; `None` for
