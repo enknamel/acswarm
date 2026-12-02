@@ -280,6 +280,15 @@ impl Client {
         if !self.flies_freely() {
             return false;
         }
+        // Off his trip (recalled by hand, say), the follow's route or a planned journey takes it
+        // back, never a straight flight across the land (the user, 2026-12-02).
+        let near = mouth
+            .unwrap_or(leader.world)
+            .truncate()
+            .distance(me.truncate());
+        if near > HOVER_NEAR {
+            return false;
+        }
         let course = leader.live.as_ref().and_then(|l| l.course.as_ref());
         let his_leg = course.and_then(|c| c.waypoints.get(c.next));
         let flown = mouth.is_none() && his_leg.is_some_and(|w| w.kind == EdgeKind::Fly);

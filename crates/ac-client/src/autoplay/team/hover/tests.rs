@@ -1399,3 +1399,71 @@ fn an_escort_at_a_body_left_aloft_over_the_tower_comes_down_under_it() {
         c.autoplay.status
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_member_recalled_off_its_escorts_trip_plans_its_own_way_back_never_flies_straight() {
+    // Live: Squad C, recalled to the Holtburg lifestone by hand, flew straight at him 10 km
+    // across the land, "flying to Blargerton on his route"; off his trip it plans one of its own.
+    let mut c = testkit::character_of_level(testkit::game_data(), 50);
+    testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 7.1, 94.0));
+    c.world.player_guid = Some(0x5000_0002);
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let rules = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(rules);
+    assert!(c.set_noclip(true));
+    c.autoplay.config.enabled = true;
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.follow = true;
+    team.lead = false;
+    const FAR: u32 = 0xC184_0009;
+    let mut him = testkit::mate(0x5000_0001, "Escort");
+    (him.leader, him.leads, him.health) = (true, true, 1.0);
+    him.role = Role::Escort;
+    him.cell = FAR;
+    him.world = Vec3::new(37102.0, 25355.0, 49.0);
+    him.on_its_way = true;
+    him.squad.job = Some(working());
+    let stage = &him.squad.job.as_ref().expect("a job").stage;
+    him.squad.assigned = vec![(c.world.stats.name.clone(), Assignment::of_stage(stage))];
+    let point = |at: Vec3| ac_nav::routing::Waypoint {
+        place: ac_world::Place { at, cell: FAR },
+        kind: ac_scene::nav::EdgeKind::Fly,
+        floor: None,
+    };
+    him.live = Some(crate::autoplay::Live {
+        course: Some(crate::autoplay::team::view::LiveCourse {
+            planned: Instant::now(),
+            start: him.world,
+            waypoints: vec![
+                point(him.world),
+                point(him.world + Vec3::new(-300.0, 0.0, 0.0)),
+            ],
+            next: 1,
+        }),
+        aloft: true,
+        ..Default::default()
+    });
+    c.autoplay.team = testkit::view_of(vec![him]);
+    let start = c.my_position().unwrap();
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    for i in 0..10 * 20 {
+        now += dt;
+        c.tick_autoplay(now);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(Duration::from_secs(5));
+        assert!(
+            !c.autoplay.status.contains("on his route"),
+            "frame {i}: {}",
+            c.autoplay.status
+        );
+    }
+    let gone = c.my_position().unwrap().distance(start);
+    assert!(
+        c.traveling(),
+        "off {gone:.0} m with no journey: {}",
+        c.autoplay.status
+    );
+}
