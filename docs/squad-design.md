@@ -465,7 +465,7 @@ somehow fills waits for Park.
 
 | Need | The escort, on a job | The escort, parked | A squad member |
 |---|---|---|---|
-| Death | recover (a reflex), then go back to the squad (`SquadWord::returning`); **NEW:** meanwhile the squad holds where it is, hovering if the errand is dangerous, until each member alive is within 20 m of him or hovers | recover, hunt on | recover only once he has its body safe (the user, 2026-11-28): under an escort, job or not, it never goes back for a body alone; its body out is its errand (`JobPlace::corpse`), which he leads to before any other on Work, clears and lets it down to as any pickup (section 11); a supply at its urgent level parks the squad first, as for any job (12.4) |
+| Death | recover (a reflex), then go back to the squad; meanwhile the squad holds where it is (`Assignment::Hold`), hovering on if it hovers, until he is within 20 m of the member he comes back to (the first alive not hovering; the stage gathers the rest) | recover, hunt on | recover only once he has its body safe (the user, 2026-11-28): under an escort, job or not, it never goes back for a body alone; its body out is its errand (`JobPlace::corpse`), which he leads to before any other on Work, clears and lets it down to as any pickup (section 11); a supply at its urgent level parks the squad first, as for any job (12.4) |
 | Pack full | **NEW:** no town run till Park | town run, mule first | **NEW:** no town run till Park |
 | A supply on his buy list at its urgent level | the job parks and his town run goes first, from wherever he is (not first to the stone), the job taken up again after (the user, 2026-11-30: "restock between jobs and break off at urgent"); his own pursued quest does not hold it | town run first, no job taken up | - |
 
