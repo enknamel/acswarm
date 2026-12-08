@@ -661,8 +661,10 @@ pub fn plan_with_ways(
         if best.map(|(b, _)| q.cost >= b).unwrap_or(false) {
             continue;
         }
+        // A node is looked at again each time a cheaper way to it is found: far searches need
+        // some 5,000 looks (the quest routes past flagged portals), so the guard stands well over.
         expanded += 1;
-        if expanded > 4000 {
+        if expanded > 16000 {
             break;
         }
         // Cast a recall: from the start only, since a spell that goes to

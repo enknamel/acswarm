@@ -4994,7 +4994,12 @@ fn a_chorizite_goal_works_its_chain_of_recipes_and_hand_ins() {
     assert!(
         matches!(
             s,
-            PursuitStep::Hunt { .. } | PursuitStep::PickUp { wcid: 7549, .. }
+            // Or the Strong Iron Key to its chest: the faster way at the planner's true prices.
+            PursuitStep::Hunt { .. }
+                | PursuitStep::PickUp {
+                    wcid: 7549 | 27686,
+                    ..
+                }
         ),
         "no pick axe gone for: {s:?}"
     );
