@@ -519,7 +519,6 @@ fn an_escort_waits_for_one_of_its_squad_more_than_twenty_metres_behind() {
         at: far,
         ..Default::default()
     });
-    assert!(c.is_sent_to_errand("Squad A"));
     assert!(
         !c.squad_behind(now).is_empty(),
         "one on his route left behind"

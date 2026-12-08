@@ -160,6 +160,8 @@ impl Client {
                     .say(Doing::Following, "coming down to the errand");
                 return true;
             }
+            // Held while he comes back from his death, it hovers on where it does (12.4).
+            Some(Assignment::Hold) => return false,
             _ => {
                 self.autoplay.hover = None;
                 return false;

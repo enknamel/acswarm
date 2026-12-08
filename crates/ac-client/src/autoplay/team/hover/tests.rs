@@ -1675,3 +1675,29 @@ fn an_escort_hit_below_his_heal_line_at_his_errand_goes_up_out_of_reach_till_he_
     run(&mut c, 1);
     assert!(!c.autoplay.retreating, "still up, whole");
 }
+
+#[test]
+fn a_member_held_while_he_comes_back_keeps_its_hover() {
+    // Its hover put down by the hold, it no longer said it hovered, and he waited on it for good.
+    let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 1);
+    crate::testkit::stand(&mut c, 0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
+    c.autoplay.config.team.enabled = true;
+    c.autoplay.config.team.follow = true;
+    let me = c.my_position().unwrap();
+    let mut him = crate::testkit::mate(0x5000_0002, "Blargerton");
+    (him.leader, him.leads, him.health, him.role) =
+        (true, true, 1.0, crate::autoplay::Role::Escort);
+    him.world = me;
+    him.cell = 0xA9B4_0019;
+    let name = c.world.stats.name.clone();
+    him.squad.assigned = vec![(name, Assignment::Hold)];
+    c.autoplay.team = crate::testkit::view_of(vec![him.clone()]);
+    let errand = JobPlace {
+        cell: 0xA9B4_0019,
+        at: me,
+        ..Default::default()
+    };
+    c.autoplay.hover = Some(errand);
+    assert!(!c.hover_for_escort(&him, Instant::now()));
+    assert!(c.autoplay.hover.is_some(), "the hold put its hover down");
+}

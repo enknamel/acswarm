@@ -70,20 +70,6 @@ impl Client {
             .collect()
     }
 
-    /// Whether he sends member `name` to his errand, over it or down to it: with the job wherever
-    /// it is on its way, never a straggler behind him.
-    pub(crate) fn is_sent_to_errand(&self, name: &str) -> bool {
-        (self.assignments().iter()).any(|(n, a)| {
-            n == name
-                && matches!(
-                    a,
-                    Assignment::Hover { .. }
-                        | Assignment::Protect { .. }
-                        | Assignment::Errand { .. }
-                )
-        })
-    }
-
     /// This member's assignment from the escort it follows, as he said it: `None` with no escort,
     /// or none said for it yet.
     pub(crate) fn assignment(&self) -> Option<Assignment> {

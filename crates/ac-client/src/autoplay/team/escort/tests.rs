@@ -1140,3 +1140,35 @@ fn the_escort_goes_up_to_a_gathering_spot_in_the_air_and_the_squad_is_gathered()
     let stage = &c.autoplay.job.as_ref().unwrap().stage;
     assert_eq!(*stage, JobStage::Work, "from {me} to {at}, the spot {spot}");
 }
+
+#[test]
+fn an_escort_back_with_the_member_he_came_to_stops_returning_though_another_holds_apart() {
+    // Each holds where it is, so all were never within 20 m of him at once: back from a death he
+    // stood by the first for good, the rest holding (review 2026-12-07).
+    let now = Instant::now();
+    let mut c = working_with(&["Squad A", "Squad B"], 3.0);
+    c.world.stats.name = "Blargerton".into();
+    c.world.stats.attributes[1].base = 100;
+    c.world.stats.vitals[0].current = 0;
+    c.autoplay_escort_job(now);
+    assert!(c.autoplay.escort_returning, "dead on a job");
+    c.world.stats.vitals[0].current = 50;
+    let me = c.my_position().unwrap();
+    c.autoplay.team.mates[1].world = me + Vec3::new(200.0, 0.0, 0.0);
+    c.autoplay_escort_job(now);
+    assert!(!c.autoplay.escort_returning, "beside A, B 200 m off");
+}
+
+#[test]
+fn an_escort_whose_squad_all_hovers_has_none_to_go_back_to() {
+    let now = Instant::now();
+    let mut c = working_with(&["Squad A"], 300.0);
+    c.world.stats.name = "Blargerton".into();
+    c.world.stats.attributes[1].base = 100;
+    c.world.stats.vitals[0].current = 0;
+    c.autoplay_escort_job(now);
+    c.world.stats.vitals[0].current = 50;
+    c.autoplay.team.mates[0].squad.hovering = true;
+    c.autoplay_escort_job(now);
+    assert!(!c.autoplay.escort_returning, "one hovering 300 m off");
+}

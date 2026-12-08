@@ -484,7 +484,7 @@ impl Client {
         };
         let unix = crate::holdings::unix_now();
         self.watch_squad(&squad, me, now);
-        self.watch_own_death(&squad, me);
+        self.watch_own_death(me);
         self.watch_retreat();
         self.autoplay.running_in = self.member_let_down();
         let job = self.autoplay.job.clone();
@@ -549,22 +549,18 @@ impl Client {
         }
     }
 
-    /// Dead on a job, he goes back to the squad, which holds where it is till each member alive is
-    /// within 20 m of him or hovers over the errand (docs/squad-design.md 12.4).
-    fn watch_own_death(&mut self, squad: &[Mate], me: Vec3) {
+    /// Dead on a job, he goes back to the squad, which holds where it is till he is within 20 m of
+    /// the member he comes back to (docs/squad-design.md 12.4); the stage gathers the rest.
+    fn watch_own_death(&mut self, me: Vec3) {
         let together = (self.autoplay.job.as_ref()).is_some_and(|j| j.stage.is_together());
         if !together {
             self.autoplay.escort_returning = false;
         } else if self.is_dead() {
             self.autoplay.escort_returning = true;
         } else if self.autoplay.escort_returning {
-            let with = |m: &Mate| {
-                m.health <= 0.0
-                    || m.squad.hovering
-                    || self.is_sent_to_errand(&m.name)
-                    || m.world.distance(me) <= crate::plan::ESCORT_BEHIND
-            };
-            self.autoplay.escort_returning = !squad.iter().all(with);
+            let to = self.squad_to_return_to();
+            self.autoplay.escort_returning =
+                to.is_some_and(|to| to.at.distance(me) > crate::plan::ESCORT_BEHIND);
         }
     }
 
@@ -586,9 +582,10 @@ impl Client {
             };
     }
 
-    /// Where a returning escort goes: the first member alive, by name.
+    /// Where a returning escort goes: the first member, by name, alive and not hovering out of
+    /// reach; `None` with all of them up there, and he goes on to the errand under them.
     fn squad_to_return_to(&self) -> Option<ac_world::Place> {
-        let m = self.squad().into_iter().find(|m| m.health > 0.0)?;
+        let m = (self.squad().into_iter()).find(|m| m.health > 0.0 && !m.squad.hovering)?;
         Some(ac_world::Place {
             at: m.world,
             cell: m.cell,
@@ -931,23 +928,23 @@ impl Client {
             return true;
         }
         let back = self.squad_to_return_to().filter(|_| returning);
-        let (goal, said) = match &job.stage {
-            _ if back.is_some() => (back.expect("some"), "going back to the squad".to_string()),
-            JobStage::Halt { cell, at, why } => (
+        let (goal, said) = match (&job.stage, back) {
+            (_, Some(back)) => (back, "going back to the squad".to_string()),
+            (JobStage::Halt { cell, at, why }, _) => (
                 ac_world::Place {
                     at: *at,
                     cell: *cell,
                 },
                 format!("halted for a human: {why}"),
             ),
-            JobStage::Park { cell, at } | JobStage::Gather { cell, at } => (
+            (JobStage::Park { cell, at } | JobStage::Gather { cell, at }, _) => (
                 ac_world::Place {
                     at: *at,
                     cell: *cell,
                 },
                 "with the squad at the lifestone".to_string(),
             ),
-            JobStage::Fetch { who } => {
+            (JobStage::Fetch { who }, _) => {
                 let Some(m) = self.squad().into_iter().find(|m| &m.name == who) else {
                     return false;
                 };
@@ -957,7 +954,7 @@ impl Client {
                 };
                 (at, format!("going back for {who}"))
             }
-            JobStage::Work => {
+            (JobStage::Work, _) => {
                 // The errand is gone to by the planner's route, its walks flown high
                 // (`is_walk_flown_high`), and back onto it the same way when off the one he stands on.
                 let errand = (self.errand_off())
