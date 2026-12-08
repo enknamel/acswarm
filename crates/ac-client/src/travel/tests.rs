@@ -3144,3 +3144,45 @@ fn a_way_asking_a_fellowship_quest_is_open_once_the_fellowship_holds_it() {
     c.autoplay.growth.fellow_earned = vec!["liazkbeaten".into()];
     assert_eq!(defenders(&c), 4, "each of the four Defenders sends him in");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn the_trips_planned_badly_live_are_short_ones_over_the_real_landmasses() {
+    // Planned live 2026-12-08 as 13 portals (Yaraq to the Brier Wasp Hive) and as 5 km on foot
+    // from Baishi (Holtburg to the Escaped Thief): `a_portal_is_taken_from_the_cheapest_exit`.
+    let mut c = crate::testkit::character_of_level(crate::testkit::game_data(), 125);
+    crate::testkit::stand(&mut c, 0x7D64_001D, glam::Vec3::new(84.0, 84.0, 20.0));
+    assert!(c.travel_terrain().is_some(), "no world grid");
+    c.tell_building_cells();
+    assert!(ac_world::trip::landmasses_known());
+    use ac_world::trip::{plan_with, Prefs};
+    let on = |x: f32, y: f32| ac_world::Place::on_map(glam::Vec2::new(x, y));
+    let hive = plan_with(
+        on(24086.6, 19305.3),
+        on(35037.0, 14097.0),
+        125,
+        &[],
+        &[],
+        Prefs::quick(),
+    )
+    .expect("no way to the hive");
+    assert!(
+        hive.portals() <= 3 && hive.seconds < 250.0,
+        "{}",
+        hive.summary()
+    );
+    let thief = plan_with(
+        on(32532.0, 34567.0),
+        on(12410.0, 41505.0),
+        125,
+        &[],
+        &[],
+        Prefs::far(),
+    )
+    .expect("no way to the thief");
+    assert!(
+        thief.portals() <= 3 && thief.seconds < 330.0,
+        "{}",
+        thief.summary()
+    );
+}
