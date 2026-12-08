@@ -409,7 +409,7 @@ fn describe_as(client: &ac_client::Client, session: usize, with_supplies: bool) 
         opens_bodies: client.opens_bodies(),
         kept_off_bodies: !client.duty(Instant::now()).allows("loot"),
         hit_by: client.attackers_lately(),
-        squad: client.squad_word(),
+        squad: client.squad_said(),
         heard: None,
         live: None,
     })

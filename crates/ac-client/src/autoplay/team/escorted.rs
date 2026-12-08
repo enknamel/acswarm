@@ -17,6 +17,11 @@ use crate::Client;
 const BUFF_STEP: f32 = 60.0;
 
 impl Client {
+    /// Its squad word as its last tick left it, worked out once a tick; before any tick, now.
+    pub fn squad_said(&self) -> SquadWord {
+        (self.autoplay.word_said.clone()).unwrap_or_else(|| self.squad_word())
+    }
+
     /// What this character says on the board for an escort's jobs: an escort its job; one following
     /// an escort its running timers, oath, working pursuit, enchantments and whether it lost him;
     /// anyone else nothing, so the rows it says each round compare equal.

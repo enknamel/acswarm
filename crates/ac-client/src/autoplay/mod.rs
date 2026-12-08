@@ -340,6 +340,8 @@ pub struct Autoplay {
     pub(crate) escort_returning: bool,
     /// The member an escort sent down to his errand, kept down till it has done it (`member_let_down`).
     pub(crate) running_in: Option<String>,
+    /// Its squad word as this tick left it (`Client::squad_said`): what its mates here read.
+    pub(crate) word_said: Option<SquadWord>,
     /// The escort's assignment a member last acted on: one changed ends what the old one set going.
     pub(crate) assigned_last: Option<team::assign::Assignment>,
     /// Up out of reach over his errand to heal, hit below his heal line there (`watch_retreat`).
@@ -689,6 +691,7 @@ impl Client {
         if !self.is_aloft() {
             self.settle_going();
         }
+        self.autoplay.word_said = Some(self.squad_word());
     }
 
     /// The rules of one tick (see [`tick_autoplay`](Self::tick_autoplay)).

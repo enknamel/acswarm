@@ -964,6 +964,8 @@ fn through_his_portal(may_fly: bool) {
                     ..row.clone()
                 };
                 m.see_live(&squad[j], now, j == 0);
+                // A member's errand is the test's to say: these have no pursuit of their own.
+                m.squad.errand = row.squad.errand.clone();
                 mates.push(m);
             }
             let c = &mut squad[i];

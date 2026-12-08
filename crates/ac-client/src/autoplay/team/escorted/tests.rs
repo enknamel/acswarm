@@ -679,3 +679,25 @@ fn an_escort_played_here_is_heard_by_his_word_this_tick() {
     seen.see_live(&him, Instant::now(), true);
     assert_eq!(seen.squad.job, him.autoplay.job, "his row's stage, not his");
 }
+
+#[test]
+fn a_member_played_here_is_read_by_what_it_does_now_not_by_its_row() {
+    // He let the next one down a board round late, each member, each errand: its row still said
+    // its errand undone and its health whole.
+    let mut c = member_on(working("sword"));
+    c.autoplay.hover = Some(JobPlace {
+        cell: 0xA9B4_0019,
+        at: c.my_position().unwrap(),
+        hunt: Vec::new(),
+        hand_in: false,
+        corpse: false,
+    });
+    c.world.stats.vitals[0].base = 300;
+    c.world.stats.vitals[0].current = 90;
+    let mut seen = testkit::mate(0x5000_0003, "Squad A");
+    seen.health = 1.0;
+    assert!(!seen.squad.hovering);
+    seen.see_live(&c, Instant::now(), false);
+    assert!(seen.squad.hovering, "its row's word, not its own");
+    assert!(seen.health < 0.6, "its row's health, {}", seen.health);
+}
