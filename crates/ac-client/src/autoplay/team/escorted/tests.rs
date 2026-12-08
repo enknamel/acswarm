@@ -657,8 +657,13 @@ fn an_order_changed_ends_the_journey_the_old_one_set_going() {
             at: me,
         },
     );
+    // Lost under the old order, and waiting to plan again for it.
+    c.autoplay.lost_leader = true;
+    c.autoplay.next_follow_plan = Some(now + std::time::Duration::from_secs(10));
     c.autoplay_follow(now, false);
     assert!(!c.traveling(), "still on its way to the stone");
+    assert!(!c.autoplay.lost_leader, "still saying it lost him");
+    assert!(c.autoplay.next_follow_plan.is_none(), "the old wait kept");
 }
 
 #[test]

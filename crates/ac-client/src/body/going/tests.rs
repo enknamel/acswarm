@@ -650,7 +650,9 @@ fn a_teleport_ends_the_walk_planned_where_it_began() {
     let goal = east(&c, 30.0);
     assert_eq!(c.go(Owner::Step("catch up"), goal, now), Did::Acting);
     assert!(c.going.is_some());
+    c.dodge_to = Some((goal.place().unwrap().at, now));
     c.hear_teleport(now);
+    assert!(c.dodge_to.is_none(), "a sidestep aimed where it left");
     assert!(
         c.going.is_none(),
         "still walking to a point of the place it left"

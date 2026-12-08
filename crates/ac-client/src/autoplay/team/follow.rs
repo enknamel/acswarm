@@ -321,6 +321,10 @@ impl Client {
             return;
         }
         self.autoplay.assigned_last = assigned.clone();
+        // Lost and the wait before a next plan were the old order's: said on, he fetched it from
+        // a hover, and the new order's first journey waited the old one's ten seconds.
+        self.autoplay.lost_leader = false;
+        self.autoplay.next_follow_plan = None;
         if self.journey_row().is_some_and(|r| FOLLOW_ROWS.contains(&r)) {
             self.cancel_travel();
         }
