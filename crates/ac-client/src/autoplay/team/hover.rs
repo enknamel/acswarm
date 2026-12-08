@@ -167,13 +167,13 @@ impl Client {
                 return false;
             }
         };
-        // Far off it, his route there, the party's one journey (`join_escort_route`); his heard
-        // only on the board, the planner's route of its own, its walks flown high.
-        // A hover is over the errand it was begun for: his next one is gone to by his route, never
-        // straight across the land at hover height (live: 12 km from the tower to the hand-in).
+        // A hover is over the errand it was begun for: his next one is gone to by his route
+        // (a_member_hovering_over_one_errand_takes_his_route_to_the_next_never_flies_straight).
         if (self.autoplay.hover.as_ref()).is_some_and(|h| !is_same_errand(h, &e)) {
             self.autoplay.hover = None;
         }
+        // Far off it, his route there, the party's one journey (`join_escort_route`); his heard
+        // only on the board, the planner's route of its own, its walks flown high.
         let far = me.truncate().distance(e.at.truncate()) > HOVER_NEAR;
         if far && self.autoplay.hover.is_none() && leader.live.is_some() {
             return false;

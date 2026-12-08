@@ -646,25 +646,20 @@ impl Client {
     /// What a teleport ends, before the new position is told: every walk and hover of the place
     /// left, its points that place's (a dungeon's are its own, not the map's).
     pub(crate) fn hear_teleport(&mut self, now: Instant) {
-        // A walk the server was making for us (to the portal
-        // just used) ends with the teleport. Left standing,
-        // the client kept out of the server's way for the
-        // rest of its twelve seconds, and the first walk in
-        // the new place -- into the dungeon's next room --
-        // went nowhere and was written off.
+        // A walk the server was making for us (to the portal just used) ends with the teleport:
+        // left standing it held the first walk in the new place off for its twelve seconds.
         self.move_to = None;
         self.hop_landed();
         self.teleported_at = Some(now);
-        // A squad member's hover is over the errand it left (Squad A, carried
-        // into the Facility Hub, climbed toward the tower).
+        // A squad member's hover is over the errand it left.
         self.autoplay.hover = None;
-        // Squad C, through a dungeon's Surface Portal mid-walk, flew on at the mouth's dungeon
-        // point as a map point, 33 km off under the ground (live 2026-12-02).
+        // A walk planned in the place left names no point of this one
+        // (a_teleport_ends_the_walk_planned_where_it_began).
         self.stop_going(None, "teleported");
         // A sidestep aimed in the place left is run at nowhere in this one.
         self.dodge_to = None;
-        // Squad C, out of a portal after 7 s stood still before it, flew at once and ACE's body
-        // landed hard on its own, three times (live 2026-12-02): the take-off waits again.
+        // Stood still before the portal counts for nothing past it: the take-off waits again, or
+        // ACE's body, not yet on this floor, lands hard on its own.
         if let Some(pl) = self.player.as_mut() {
             pl.restart_takeoff_hold();
         }

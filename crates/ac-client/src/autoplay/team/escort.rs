@@ -345,7 +345,6 @@ impl Client {
         self.autoplay.job.as_ref().filter(|j| j.stage.is_together())
     }
 
-    /// The squad on the board: the mates following this escort.
     /// The squad members played here still carried after him by a recall or gem of their own.
     fn squad_coming_through(&self) -> Vec<String> {
         let live = |m: &&Mate| m.live.as_ref().filter(|l| l.hopping)?.hop.clone();
@@ -355,6 +354,7 @@ impl Client {
             .collect()
     }
 
+    /// The squad on the board: the mates following this escort.
     pub(crate) fn squad(&self) -> Vec<&Mate> {
         let mut squad: Vec<&Mate> = (self.autoplay.team.mates.iter())
             .filter(|m| m.guid != 0 && m.following)
@@ -386,8 +386,6 @@ impl Client {
             .collect()
     }
 
-    /// Whether his pack leaves room to loot through a job: not low with loot to sell, nor on a
-    /// town run or at a mule. One low on keepers alone goes on: no counter would help it.
     /// Whether nothing on his buy list is at its urgent level (`supplies_seen`): no job is taken up
     /// till a town run, and one under way breaks off for it (the user, 2026-11-30); unless the last
     /// run came back with nothing (`run_was_futile`).
@@ -397,6 +395,8 @@ impl Client {
         !urgent || self.autoplay.growth.run_was_futile
     }
 
+    /// Whether his pack leaves room to loot through a job: not low with loot to sell, nor on a
+    /// town run or at a mule. One low on keepers alone goes on: no counter would help it.
     pub(crate) fn has_room_for_job(&self) -> bool {
         let cfg = &self.autoplay.config.growth;
         let sells = || !self.salables(cfg).is_empty();
