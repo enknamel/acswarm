@@ -636,7 +636,9 @@ pub fn plan_with_ways(
         est: walk_seconds(from, goal),
         idx: 0,
     });
-    let mut seen_portal = vec![false; portals.len()];
+    // Each portal's node, and so the cheapest way yet found to its mouth: a cheaper one found
+    // later takes the node over and it is looked at again (a_portal_is_taken_from_the_cheapest_exit).
+    let mut portal_node: Vec<Option<usize>> = vec![None; portals.len()];
     let mut best: Option<(f32, usize)> = None;
     let mut expanded = 0;
     while let Some(q) = queue.pop() {
@@ -711,9 +713,6 @@ pub fn plan_with_ways(
         }
         // Take a portal whose mouth we can reach from here.
         for (pi, p) in portals.iter().enumerate() {
-            if seen_portal[pi] {
-                continue;
-            }
             let mouth = mouth_of(p);
             if !can_walk(node, mouth, stuck) {
                 continue;
@@ -727,11 +726,21 @@ pub fn plan_with_ways(
             if best.map(|(b, _)| next >= b).unwrap_or(false) {
                 continue;
             }
-            seen_portal[pi] = true;
-            nodes.push(exit_of(p));
-            came.push(Some((q.idx, Edge::Portal(pi))));
-            cost.push(next);
-            let idx = nodes.len() - 1;
+            let idx = match portal_node[pi] {
+                Some(idx) if next >= cost[idx] => continue,
+                Some(idx) => {
+                    came[idx] = Some((q.idx, Edge::Portal(pi)));
+                    cost[idx] = next;
+                    idx
+                }
+                None => {
+                    nodes.push(exit_of(p));
+                    came.push(Some((q.idx, Edge::Portal(pi))));
+                    cost.push(next);
+                    portal_node[pi] = Some(nodes.len() - 1);
+                    nodes.len() - 1
+                }
+            };
             queue.push(Queued {
                 cost: next,
                 est: next + walk_seconds(exit_of(p), goal),
@@ -882,6 +891,36 @@ mod tests {
             trip.seconds
         );
         assert!((crate::motion::RUN_SPEED - 10.8).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_portal_is_taken_from_the_cheapest_exit_that_reaches_it() {
+        // The first node to reach a portal kept it at whatever cost: Yaraq to the Brier Wasp Hive
+        // came out as 13 portals, the Town Network's own Baishi exit shut out of Kelnen Village's
+        // portal 219 m from it (live 2026-12-08).
+        let from = Place::on_map(Vec2::new(24086.6, 19305.3));
+        let goal = Place::on_map(Vec2::new(35037.0, 14097.0));
+        let t0 = std::time::Instant::now();
+        let trip = plan_with(from, goal, 125, &[], &[], Prefs::quick()).expect("no trip");
+        assert!(t0.elapsed().as_secs_f32() < 1.0, "took {:?}", t0.elapsed());
+        assert!(trip.portals() <= 3, "{} portals: {trip:?}", trip.portals());
+        assert!(trip.seconds < 230.0, "{} s", trip.seconds);
+        // Holtburg to the Escaped Thief's cave: by Baishi it was 5 km on foot to a portal that
+        // stands 576 m from Mayoi's drop.
+        let from = Place::on_map(Vec2::new(32532.0, 34567.0));
+        let goal = Place::on_map(Vec2::new(12410.0, 41505.0));
+        let t0 = std::time::Instant::now();
+        let trip = plan_with(from, goal, 125, &[], &[], Prefs::far()).expect("no trip");
+        assert!(t0.elapsed().as_secs_f32() < 1.0, "took {:?}", t0.elapsed());
+        assert!(trip.seconds < 300.0, "{} s: {trip:?}", trip.seconds);
+        // South of Qalaba'r: the villas' portal 400 m from its drop was another node's, and the
+        // way was the whole walk from the town, 864 s.
+        let from = Place::on_map(Vec2::new(32532.0, 34567.0));
+        let goal = Place::on_map(Vec2::new(26604.34, 337.8));
+        let trip = plan_with(from, goal, 0, &[], &[], Prefs::far()).expect("no trip");
+        assert!(trip.seconds < 600.0, "{} s: {trip:?}", trip.seconds);
+        let villas = |s: &Step| matches!(s, Step::Portal { name, .. } if name.contains("Villas"));
+        assert!(trip.steps.iter().any(villas), "{trip:?}");
     }
 
     #[test]
@@ -1245,8 +1284,8 @@ mod tests {
         let on_map = Place::on_map(warden.at.truncate());
         assert_eq!(on_map.cell >> 16, 0x8A01);
         let far = plan_with(holtburg(), on_map, 0, &[], &[], Prefs::far()).expect("a far way");
-        // Ten times the hub's way at any pace (864 s against 63 s at the one run speed).
-        assert!(far.seconds > 10.0 * trip.seconds, "{}", far.summary());
+        // Many times the hub's way at any pace (540 s against 63 s at the one run speed).
+        assert!(far.seconds > 5.0 * trip.seconds, "{}", far.summary());
         let by_qalabar =
             |s: &Step| matches!(s, Step::Portal { name, .. } if name.contains("Qalaba'r"));
         assert!(far.steps.iter().any(by_qalabar), "{far:?}");
