@@ -464,6 +464,8 @@ impl Client {
     pub(crate) fn autoplay_escort_job(&mut self, now: Instant) {
         let team = &self.autoplay.config.team;
         if !team.enabled || team.role != Role::Escort || !self.autoplay.team.leader {
+            // No escort now, no retreat of his: left set, his heals ran to its end for good.
+            self.autoplay.retreating = false;
             return;
         }
         let Some(me) = self.my_position() else { return };
@@ -574,10 +576,11 @@ impl Client {
             && self.movement_rules.limits().noclip;
         let health = self.health_fraction();
         let line = self.autoplay.config.survive.heal_below;
+        // Over at the higher of the two: a heal line above it would start him again each tick.
         self.autoplay.retreating = at_errand
             && !self.is_dead()
             && match self.autoplay.retreating {
-                true => health < RETREAT_OVER,
+                true => health < RETREAT_OVER.max(line),
                 false => health < line && self.under_attack(),
             };
     }

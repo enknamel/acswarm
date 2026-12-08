@@ -1701,3 +1701,27 @@ fn a_member_held_while_he_comes_back_keeps_its_hover() {
     assert!(!c.hover_for_escort(&him, Instant::now()));
     assert!(c.autoplay.hover.is_some(), "the hold put its hover down");
 }
+
+#[test]
+fn a_retreat_is_not_over_under_a_heal_line_set_above_its_end() {
+    // A heal line of 95% over the retreat's 90%: at 92% it began and ended tick about.
+    let (mut c, _) = escort_with_pickup(0.0);
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    c.autoplay.team.leader = true;
+    c.autoplay.config.survive.heal_below = 0.95;
+    c.world.stats.attributes[1].base = 100;
+    let max = c.world.stats.vital_max_current(0);
+    c.world.stats.vitals[0].current = max * 92 / 100;
+    let now = Instant::now();
+    c.autoplay.attacked_by("Warlock of the Blood", now);
+    c.autoplay_escort_job(now);
+    assert!(c.autoplay.retreating, "not begun under his heal line");
+    c.autoplay_escort_job(now);
+    assert!(c.autoplay.retreating, "over at once, to begin again");
+    // No escort any more: no retreat left set for his heals to run to.
+    c.autoplay.team.leader = false;
+    c.autoplay_escort_job(now);
+    assert!(!c.autoplay.retreating, "left set with no escort");
+}
