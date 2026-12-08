@@ -987,19 +987,19 @@ fn an_escort_dead_on_a_job_goes_back_to_the_squad_which_holds_where_it_is() {
     let now = Instant::now();
     let mut c = working_with(&["Squad A"], 3.0);
     c.autoplay_escort_job(now);
-    assert!(!c.squad_word().returning);
+    assert!(!c.autoplay.escort_returning);
     // An Endurance to draw a maximum from, then health at zero.
     c.world.stats.name = "Blargerton".into();
     c.world.stats.attributes[1].base = 100;
     c.world.stats.vitals[0].current = 0;
     assert!(c.is_dead(), "not dead");
     c.autoplay_escort_job(now);
-    assert!(c.squad_word().returning, "dead on a job");
+    assert!(c.autoplay.escort_returning, "dead on a job");
     // Up at his lifestone, 300 m off: still on his way back, and the squad not waited for.
     c.world.stats.vitals[0].current = 50;
     squad_off(&mut c, 300.0);
     c.autoplay_escort_job(now);
-    assert!(c.squad_word().returning, "300 m off");
+    assert!(c.autoplay.escort_returning, "300 m off");
     c.autoplay_escort(now);
     assert!(
         !c.autoplay.status.contains("waiting"),
@@ -1008,7 +1008,7 @@ fn an_escort_dead_on_a_job_goes_back_to_the_squad_which_holds_where_it_is() {
     );
     squad_off(&mut c, 10.0);
     c.autoplay_escort_job(now);
-    assert!(!c.squad_word().returning, "back with them");
+    assert!(!c.autoplay.escort_returning, "back with them");
 }
 
 #[test]

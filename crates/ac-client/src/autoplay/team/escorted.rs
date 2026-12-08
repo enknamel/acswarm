@@ -31,10 +31,8 @@ impl Client {
                 job: self.autoplay.job.clone(),
                 clearing: self.errand_to_clear(),
                 assigned: self.assignments(),
-                returning: self.autoplay.escort_returning,
                 founder: self.squad().first().map(|m| m.name.clone()),
                 fighting: self.is_escort_fighting(Instant::now()),
-                let_down: self.member_let_down(),
                 ..Default::default()
             };
         }
@@ -62,10 +60,8 @@ impl Client {
             clearing: None,
             assigned: Vec::new(),
             hovering: self.autoplay.hover.is_some(),
-            returning: false,
             founder: None,
             fighting: false,
-            let_down: None,
         }
     }
 
@@ -204,7 +200,7 @@ impl Client {
         self.escort_leader().is_none() || self.is_released()
     }
 
-    /// The lifestone a parked or halted squad stands at (`JobStage::stand_at`).
+    /// The lifestone a parked or halted squad stands at (`Assignment::Stand`).
     pub(crate) fn squad_stand(&self) -> Option<ac_world::Place> {
         match self.assignment()? {
             super::assign::Assignment::Stand { cell, at } => Some(ac_world::Place { cell, at }),

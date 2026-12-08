@@ -55,19 +55,6 @@ pub enum JobStage {
 }
 
 impl JobStage {
-    /// Where the squad stands while parked or halted, not following.
-    pub fn stand_at(&self) -> Option<ac_world::Place> {
-        match self {
-            JobStage::Park { cell, at } | JobStage::Halt { cell, at, .. } => {
-                Some(ac_world::Place {
-                    at: *at,
-                    cell: *cell,
-                })
-            }
-            _ => None,
-        }
-    }
-
     /// Whether the squad travels with him now: a job's road, where he fights nothing he passes.
     pub fn is_together(&self) -> bool {
         matches!(
@@ -91,6 +78,11 @@ pub struct JobPlace {
 }
 
 impl JobPlace {
+    /// A pickup or a hand-in outdoors: the kind of errand a squad hovers over and he clears.
+    pub fn is_pickup_outdoors(&self) -> bool {
+        self.hunt.is_empty() && self.cell & 0xFFFF < 0x100
+    }
+
     pub fn place(&self) -> ac_world::Place {
         ac_world::Place {
             at: self.at,
@@ -129,14 +121,10 @@ pub struct SquadWord {
     pub assigned: Vec<(String, super::assign::Assignment)>,
     /// A member hovers out of reach above the errand its escort clears: not behind him.
     pub hovering: bool,
-    /// An escort dead on a job comes back to his squad: it holds where it is meanwhile.
-    pub returning: bool,
     /// The member an escort names to found the squad's fellowship: the first by name.
     pub founder: Option<String>,
     /// An escort fights, his stage letting him (rule 6): a squad following him holds meanwhile.
     pub fighting: bool,
-    /// An escort on his errand, clear: the one member he lets down to it now, the rest above.
-    pub let_down: Option<String>,
 }
 
 /// The timers of quest `id`'s rows.
@@ -570,8 +558,7 @@ impl Client {
     /// user, 2026-12-02: stay in the air there, never sit and take hits), down again once
     /// [`RETREAT_OVER`] of his health is back.
     fn watch_retreat(&mut self) {
-        let at_errand = (self.job_errand())
-            .is_some_and(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)
+        let at_errand = (self.job_errand()).is_some_and(|e| e.is_pickup_outdoors())
             && self.is_at_source()
             && self.movement_rules.limits().noclip;
         let health = self.health_fraction();
@@ -893,7 +880,7 @@ impl Client {
             }
             if self.set_noclip(true) {
                 let up = self.errand_spot(e.at) + Vec3::Z * super::hover::HOVER_ABOVE;
-                self.fly_up_to(up, now);
+                self.fly_leg(up, now);
                 self.autoplay
                     .say(Doing::Traveling, "up out of reach to heal");
                 return true;

@@ -38,8 +38,7 @@ impl Client {
         };
         // Out of reach is flown, over an errand outdoors; a hunt is fought at, beside him.
         let flown = self.movement_rules.limits().noclip;
-        let errand =
-            (self.errand_ahead()).filter(|e| flown && e.hunt.is_empty() && e.cell & 0xFFFF < 0x100);
+        let errand = (self.errand_ahead()).filter(|e| flown && e.is_pickup_outdoors());
         let down = self.member_let_down();
         let of = |m: &super::view::Mate| match &job.stage {
             JobStage::Park { cell, at } | JobStage::Halt { cell, at, .. } => Assignment::Stand {

@@ -65,7 +65,7 @@ impl Client {
     /// monster he can hit back from it hits him or is on a member; idle ones about it, and ones he
     /// left alone (`is_left_alone`), do not count: safe enough, they respawn too fast (the user).
     pub(crate) fn errand_to_clear(&self) -> Option<JobPlace> {
-        let e = (self.errand_ahead()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
+        let e = (self.errand_ahead()).filter(|e| e.is_pickup_outdoors())?;
         let ours: Vec<u32> = (self.world.player_guid.into_iter())
             .chain(self.squad().into_iter().map(|m| m.guid))
             .collect();
@@ -85,7 +85,7 @@ impl Client {
     /// [`HOVER_NEAR`] whose errand it still is; the rest wait above it meanwhile (the user's rule).
     /// One sent down stays sent till it has done it: run in, then out (the user, 2026-12-01).
     pub(crate) fn member_let_down(&self) -> Option<String> {
-        let e = (self.job_errand()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
+        let e = (self.job_errand()).filter(|e| e.is_pickup_outdoors())?;
         let me = self.my_position()?;
         if me.distance(self.errand_spot(e.at)) > ON_ERRAND || self.noclip() {
             return None;
@@ -130,7 +130,7 @@ impl Client {
     /// The errand he stands on for his squad (`errand_held_to`) when he is off it: more than
     /// [`ON_ERRAND`] from it, or flying; he goes back onto it by the planner's route first.
     pub(crate) fn errand_off(&self) -> Option<JobPlace> {
-        let e = (self.job_errand()).filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)?;
+        let e = (self.job_errand()).filter(|e| e.is_pickup_outdoors())?;
         let me = self.my_position()?;
         (me.distance(self.errand_spot(e.at)) > ON_ERRAND || self.noclip()).then_some(e)
     }
@@ -417,14 +417,9 @@ impl Client {
             .reduce(f32::max)
     }
 
-    /// Fly to `to`, straight up first (`fly_leg`): his retreat over his errand.
-    pub(crate) fn fly_up_to(&mut self, to: Vec3, now: Instant) {
-        self.fly_leg(to, now);
-    }
-
     /// Fly straight at `to`, a leg of at most [`FLY_LEG`] at a time: a goal past the region was
     /// handed to the journey planner, which went by a portal no flyer takes from the sky.
-    fn fly_leg(&mut self, to: Vec3, now: Instant) {
+    pub(super) fn fly_leg(&mut self, to: Vec3, now: Instant) {
         let Some(me) = self.my_position() else {
             return;
         };

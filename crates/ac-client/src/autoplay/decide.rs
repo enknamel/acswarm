@@ -601,7 +601,7 @@ impl Client {
         // The errand an escort clears, a pickup or hand-in outdoors (the user: stick to the note,
         // not fight everything around the area).
         let errand = (self.job_errand())
-            .filter(|e| e.hunt.is_empty() && e.cell & 0xFFFF < 0x100)
+            .filter(|e| e.is_pickup_outdoors())
             .map(|e| e.at);
         // A cast at a counter has it turn us away; in a fight the casts go on.
         let no_cast = (!self.in_a_fight())

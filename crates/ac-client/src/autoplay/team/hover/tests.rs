@@ -604,23 +604,23 @@ fn a_clear_errand_takes_its_squad_down_one_at_a_time_and_clear_is_nothing_fighti
     b.name = "Squad B".into();
     c.autoplay.team.mates.push(b);
     assert_eq!(c.errand_to_clear(), None, "nothing about it");
-    assert_eq!(c.squad_word().let_down.as_deref(), Some("Squad A"));
+    assert_eq!(c.member_let_down().as_deref(), Some("Squad A"));
     // A has it: B next.
     let hand_in = JobPlace {
         hand_in: true,
         ..pickup(errand.at + Vec3::new(500.0, 0.0, 0.0))
     };
     c.autoplay.team.mates[0].squad.errand = Some(hand_in);
-    assert_eq!(c.squad_word().let_down.as_deref(), Some("Squad B"));
+    assert_eq!(c.member_let_down().as_deref(), Some("Squad B"));
     // A Warlock idle on the ridge above the way down: still clear; on Squad A above, nobody comes.
     let w = warlock(&mut c, 0x8000_0002, 0.0);
     let ridge = errand.at + Vec3::new(15.0, 0.0, 30.0) - ac_world::landblock_origin(HOLTBURG);
     c.world.objects.get_mut(&w).unwrap().position =
         Some(ac_world::object::Position::new_flat(HOLTBURG, ridge));
-    assert_eq!(c.squad_word().let_down.as_deref(), Some("Squad B"), "idle");
+    assert_eq!(c.member_let_down().as_deref(), Some("Squad B"), "idle");
     c.world.objects.get_mut(&w).unwrap().pursuing = Some(0x5000_0002);
     assert!(c.errand_to_clear().is_some(), "one on Squad A");
-    assert_eq!(c.squad_word().let_down, None);
+    assert_eq!(c.member_let_down(), None);
 }
 
 /// ACE's UpdateMotion for creature `guid` in combat stance (0x3C): `kind` 7 a move to a position,
@@ -648,7 +648,7 @@ fn a_monster_the_server_sent_home_no_longer_holds_the_squad_off_the_errand() {
     turn.u32(me).f32(0.0).u32(0).f32(1.0).f32(90.0);
     c.world.apply(&monster_motion(w, 8, &turn.finish()));
     assert!(c.errand_to_clear().is_some(), "it turned to cast at him");
-    assert_eq!(c.squad_word().let_down, None);
+    assert_eq!(c.member_let_down(), None);
     // ACE gives up on him and walks it home (MoveToHome, Monster_Navigation.cs:467).
     let home = errand.at + Vec3::new(40.0, 0.0, 0.0) - ac_world::landblock_origin(HOLTBURG);
     let mut walk = ac_net::wire::Writer::new();
@@ -663,7 +663,7 @@ fn a_monster_the_server_sent_home_no_longer_holds_the_squad_off_the_errand() {
         .f32(1.0);
     c.world.apply(&monster_motion(w, 7, &walk.finish()));
     assert_eq!(c.errand_to_clear(), None, "gone home, after no one");
-    assert_eq!(c.squad_word().let_down.as_deref(), Some("Squad A"));
+    assert_eq!(c.member_let_down().as_deref(), Some("Squad A"));
 }
 
 #[test]
@@ -677,10 +677,10 @@ fn what_he_cannot_hit_back_from_the_note_leaves_it_safe_enough_for_one_to_run_in
     c.autoplay
         .attacked_by("Warlock of the Blood", Instant::now());
     assert!(c.errand_to_clear().is_some(), "on him, his to fight");
-    assert_eq!(c.squad_word().let_down, None);
+    assert_eq!(c.member_let_down(), None);
     c.give_up_target(w, "no shot from the errand", now);
     assert_eq!(c.errand_to_clear(), None, "left alone: safe enough");
-    assert_eq!(c.squad_word().let_down.as_deref(), Some("Squad A"));
+    assert_eq!(c.member_let_down().as_deref(), Some("Squad A"));
     // Come down onto him and swinging, he can hit it back: it holds the squad off again.
     let me = c.my_position().unwrap() - ac_world::landblock_origin(HOLTBURG);
     c.world.objects.get_mut(&w).unwrap().position = Some(ac_world::object::Position::new_flat(
@@ -688,7 +688,7 @@ fn what_he_cannot_hit_back_from_the_note_leaves_it_safe_enough_for_one_to_run_in
         me + Vec3::new(1.0, 0.0, 0.0),
     ));
     assert!(c.errand_to_clear().is_some(), "in reach and attacking");
-    assert_eq!(c.squad_word().let_down, None);
+    assert_eq!(c.member_let_down(), None);
 }
 
 #[test]
@@ -711,7 +711,7 @@ fn a_member_sent_down_runs_in_for_it_whatever_turns_on_it_and_is_called_up_once_
     );
     c.autoplay_escort_job(now);
     assert_eq!(
-        c.squad_word().let_down.as_deref(),
+        c.member_let_down().as_deref(),
         Some("Squad A"),
         "kept running in"
     );

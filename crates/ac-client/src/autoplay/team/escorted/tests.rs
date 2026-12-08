@@ -287,7 +287,6 @@ fn a_member_holds_where_it_is_while_its_escort_comes_back_from_a_death() {
     sworn(&mut c);
     let me = c.my_position().unwrap();
     c.autoplay.team.mates[0].world = me + Vec3::new(300.0, 0.0, 0.0);
-    c.autoplay.team.mates[0].squad.returning = true;
     let name = c.world.stats.name.clone();
     assign(&mut c, &name, Assignment::Hold);
     assert!(c.autoplay_follow(Instant::now(), false), "holds the tick");
