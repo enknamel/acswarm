@@ -1373,3 +1373,31 @@ fn a_member_through_more_of_his_portals_than_it_saw_follows_on_from_where_it_lan
     assert_eq!(track.stretches.len(), 1, "{:?}", track.stretches);
     assert_eq!(track.hop_mouth(), None);
 }
+
+#[test]
+fn a_leader_carried_off_by_no_hop_of_his_journey_leaves_no_way_of_his_from_before() {
+    // A death or a recall by hand was welded onto his stretch as one straight leg, kilometres
+    // long, for whoever walked his route (review 2026-12-07).
+    let mut him = testkit::mate(LEADER, "Verity");
+    him.world = Vec3::new(1000.0, 1000.0, 50.0);
+    him.cell = HOLTBURG;
+    let mut live = crate::autoplay::team::view::Live::default();
+    let mut track = LeadTrack::of(&him, &live);
+    // He moves with no course: where he stood is on his way.
+    him.world += Vec3::new(30.0, 0.0, 0.0);
+    track.see(&him, &live);
+    him.world += Vec3::new(30.0, 0.0, 0.0);
+    track.see(&him, &live);
+    assert!(!track.stretches[0].points.is_empty(), "nothing tracked");
+    // Carried 20 km off, no hop in hand.
+    live.teleported_at = Some(Instant::now());
+    him.world = Vec3::new(21000.0, 1000.0, 50.0);
+    track.see(&him, &live);
+    assert_eq!(track.stretches.len(), 1);
+    let near = |w: &Waypoint| w.place.at.distance(him.world) < 5.0;
+    let points = &track.stretches[0].points;
+    assert!(
+        points.iter().all(near),
+        "his way before it kept: {points:?}"
+    );
+}

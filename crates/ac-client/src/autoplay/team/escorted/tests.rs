@@ -701,3 +701,36 @@ fn a_member_played_here_is_read_by_what_it_does_now_not_by_its_row() {
     assert!(seen.squad.hovering, "its row's word, not its own");
     assert!(seen.health < 0.6, "its row's health, {}", seen.health);
 }
+
+#[test]
+fn a_member_on_an_order_of_its_own_keeps_no_track_of_his_route_from_before() {
+    // Its track kept through a hover, it read as far behind on a stretch he had long left and
+    // planned its own trips after him (review 2026-12-07).
+    let mut c = member_on(working("sword"));
+    let me = c.my_position().unwrap();
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    let name = c.world.stats.name.clone();
+    // Walking after him: a track of his route is kept.
+    let now = Instant::now();
+    c.autoplay.running = Some("follow");
+    let mut him = testkit::character_of_level(testkit::no_data(), 20);
+    testkit::stand(&mut him, 0xA9B4_0019, Vec3::new(114.0, 84.0, 94.0));
+    c.autoplay.team.mates[0].see_live(&him, now, true);
+    assign(&mut c, &name, Assignment::Follow);
+    c.autoplay.team.mates[0].squad.job = Some(working("sword"));
+    c.autoplay_follow(now, false);
+    assert!(c.autoplay.lead_track.is_some(), "no track kept following");
+    // Sent to hover over an errand beside it: the track goes.
+    let errand = JobPlace {
+        cell: 0xA9B4_0019,
+        at: me,
+        hunt: Vec::new(),
+        hand_in: false,
+        corpse: false,
+    };
+    assign(&mut c, &name, Assignment::Hover { errand });
+    assert!(c.autoplay_follow(now, false));
+    assert!(c.autoplay.lead_track.is_none(), "kept through the hover");
+}

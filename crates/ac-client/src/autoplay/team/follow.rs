@@ -119,6 +119,15 @@ impl LeadTrack {
             at: leader.world,
             cell: leader.cell,
         };
+        if live.teleported_at != self.teleported_at && self.hop.is_none() {
+            // Carried off by no hop of his journey (a death, a recall by hand): his way before it
+            // leads nowhere now, and the track begins again where he landed.
+            *self = LeadTrack {
+                my_teleport: self.my_teleport,
+                version: self.version + 1,
+                ..LeadTrack::of(leader, live)
+            };
+        }
         if live.teleported_at != self.teleported_at {
             self.teleported_at = live.teleported_at;
             if let Some(step) = self.hop.take() {
@@ -293,6 +302,13 @@ impl Client {
             && !self.is_released()
     }
 
+    /// Off his route for an order of its own (a hover, an errand, a hold, the stone): its track of
+    /// him goes, so the next walk after him joins his route from where both then stand, never from
+    /// a point of it kept from before (it then read as far behind and planned trips of its own).
+    fn leave_his_route(&mut self) {
+        self.autoplay.lead_track = None;
+    }
+
     /// His order changed (`Assignment::is_same_order`): the walk and journey following set going
     /// for the old one end this tick, before a recall of it is cast.
     fn take_new_order(&mut self, assigned: &Option<super::assign::Assignment>) {
@@ -342,6 +358,7 @@ impl Client {
             let assigned = self.assignment();
             self.take_new_order(&assigned);
             if leader.squad.job.is_some() && assigned.is_none() {
+                self.leave_his_route();
                 self.stop_going(Some(self.step_owner()), "no word from the escort");
                 let line = format!("holding for word from {}", leader.name);
                 self.autoplay.say(Doing::Following, line);
@@ -349,25 +366,30 @@ impl Client {
             }
             // Out of reach above the errand he clears, then down to it (docs/squad-design.md 11).
             if self.hover_for_escort(&leader, now) {
+                self.leave_his_route();
                 return true;
             }
             // Dead on a job, he comes back to the squad: it holds where it is (squad-design 12.4).
             if assigned == Some(super::assign::Assignment::Hold) {
+                self.leave_his_route();
                 self.stop_going(Some(self.step_owner()), "the escort comes back");
                 let line = format!("holding while {} comes back", leader.name);
                 self.autoplay.say(Doing::Following, line);
                 return true;
             }
             if self.squad_stand().is_some() {
+                self.leave_his_route();
                 return self.stand_for_escort(now);
             }
             if self.is_released() {
+                self.leave_his_route();
                 return false;
             }
         }
         // A squad holds at the last cleared spot while its escort clears ahead (rule 6,
         // docs/squad-design.md section 9): it fights nothing, and is not led into the fight.
         if leader.role == Role::Escort && leader.squad.fighting {
+            self.leave_his_route();
             self.stop_going(Some(self.step_owner()), "the escort clears ahead");
             let holding = format!("holding while {} clears ahead", leader.name);
             self.autoplay.say(Doing::Following, holding);
