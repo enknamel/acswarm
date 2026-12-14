@@ -3891,9 +3891,9 @@ fn a_pursued_ground_cleared_over_its_landblock_s_edge_is_cleared_there() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
-fn a_wait_at_a_ground_of_several_spawn_rooms_is_stood_not_walked_round() {
-    // The Silver Tusker's four rooms in the Tusker Pits, 7-18 m apart: the 90 s wait forgot the
-    // rooms gone round and the next tick walked them again, a round every 1.7 s for good.
+fn a_wait_at_a_ground_of_several_spawn_rooms_is_walked_round_its_choice_made_once() {
+    // The Silver Tusker's four rooms in the Tusker Pits, 7-18 m apart: a spawn out of the rooms in
+    // view is never heard of, so the wait is walked round them; stay-or-leave is chosen once a wait.
     let now = std::time::Instant::now();
     let mut c = mage_pursuing("give:22431", "silver-tusk");
     c.world.stats.level = 66;
@@ -3910,16 +3910,28 @@ fn a_wait_at_a_ground_of_several_spawn_rooms_is_stood_not_walked_round() {
     let hunt =
         |c: &mut Client, at| c.hunt_ground("Silver Tusker Tusk", "Silver Tusker", 0x5A4A, at);
     assert_eq!(hunt(&mut c, now), Some(Some(true)));
-    assert!(c.autoplay.growth.staying.is_some(), "{}", c.autoplay.status);
-    for secs in [0.1, 30.0] {
-        let later = now + std::time::Duration::from_secs_f32(secs);
-        assert_eq!(hunt(&mut c, later), Some(Some(true)));
-        assert!(
-            c.autoplay.status.contains("waiting for the Silver Tusker") && !c.traveling(),
-            "walked round at {secs} s: {}",
-            c.autoplay.status
-        );
-    }
+    let held = c.autoplay.growth.staying;
+    assert!(held.is_some(), "{}", c.autoplay.status);
+    let later = now + std::time::Duration::from_millis(100);
+    assert_eq!(hunt(&mut c, later), Some(Some(true)));
+    assert!(
+        c.autoplay.status.contains("to a Silver Tusker's room") && c.traveling(),
+        "stood through its wait: {}",
+        c.autoplay.status
+    );
+    // Round them all again inside the wait: it is held as chosen, no miss counted against it.
+    c.cancel_travel();
+    c.autoplay.growth.spawns_walked = rooms.to_vec();
+    let later = now + std::time::Duration::from_secs(30);
+    assert_eq!(hunt(&mut c, later), Some(Some(true)));
+    assert_eq!(c.autoplay.growth.staying, held, "chosen again mid-wait");
+    assert!(
+        !c.autoplay
+            .growth
+            .missed_stay
+            .within(&0x5A4A, later, std::time::Duration::from_secs(3600)),
+        "a wait still held counted as missed"
+    );
 }
 
 /// Blargerton on the Tusker Guard Kill Counter, stood by the Tusker Barracks portal (F07F0039),
@@ -4356,9 +4368,9 @@ fn stone_fists_with_the_flag_the_golems_are_hunted_then_the_boss_once_its_event_
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
-fn played_at_the_silver_tuskers_rooms_the_wait_is_stood_till_it_ends() {
-    // The Tusker Pits' four Silver Tusker rooms, 7-18 m apart: the 90 s wait lasted a tick and a
-    // round of the rooms was walked every 1.7 s. Gone round, the wait is stood: no walk, no step.
+fn played_at_the_silver_tuskers_rooms_the_wait_is_walked_round_them() {
+    // The Tusker Pits' four Silver Tusker rooms, 7-18 m apart: through the wait he goes round them,
+    // a spawn in a room out of view found; the wait itself is held as chosen, not made each round.
     let now = Instant::now();
     let mut c = mage_pursuing("give:22431", "silver-tusk");
     c.world.stats.level = 66;
@@ -4367,24 +4379,30 @@ fn played_at_the_silver_tuskers_rooms_the_wait_is_stood_till_it_ends() {
     crate::testkit::stand(&mut c, 0x5A4A_01A0, Vec3::new(107.3, -86.5, -42.0));
     again(&mut c, now);
     c.autoplay.growth.spawns_walked = vec![0x5A4A_019A, 0x5A4A_019C, 0x5A4A_019E, 0x5A4A_01A0];
-    let trace = crate::walk_trial::play(&mut c, now, 6.0);
+    let first = crate::walk_trial::play(&mut c, now, 1.0);
+    let held = c.autoplay.growth.staying.expect("a wait held");
+    assert!(
+        held.1 > now + Duration::from_secs(6),
+        "{}",
+        said(&first).join("\n")
+    );
+    let trace = crate::walk_trial::play(&mut c, now + Duration::from_secs(1), 5.0);
     let shown = said(&trace).join("\n");
-    let (_, until) = c.autoplay.growth.staying.expect("a wait held");
-    assert!(until > now + Duration::from_secs(6), "{shown}");
-    let start = trace[0].at.unwrap();
-    for f in &trace[1..] {
-        assert!(f.goal.is_none(), "walked at {:.2} s:\n{shown}", f.secs);
-        assert!(
-            f.status.contains("waiting for the Silver Tusker"),
-            "{shown}"
-        );
-        let moved = f.at.unwrap().distance(start);
-        assert!(
-            moved < 1.0,
-            "moved {moved:.1} m by {:.2} s:\n{shown}",
-            f.secs
-        );
-    }
+    assert_eq!(c.autoplay.growth.staying, Some(held), "{shown}");
+    let start = first[0].at.unwrap();
+    let far = (trace.iter())
+        .map(|f| f.at.unwrap().distance(start))
+        .fold(0.0, f32::max);
+    assert!(
+        far > 5.0,
+        "stood through its wait, {far:.1} m gone:\n{shown}"
+    );
+    assert!(
+        trace
+            .iter()
+            .any(|f| f.status.contains("to a Silver Tusker's room")),
+        "{shown}"
+    );
 }
 
 #[test]

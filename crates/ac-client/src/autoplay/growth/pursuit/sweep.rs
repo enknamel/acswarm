@@ -203,10 +203,8 @@ impl Client {
         now: Instant,
     ) -> Option<Option<bool>> {
         let place = self.pursued_place(here)?;
-        // A wait held here is stood, not walked round: the round it forgets restarted at once.
-        let held =
-            (self.autoplay.growth.staying).is_some_and(|(lb, until)| lb == here && now < until);
-        if let Some(spot) = self.next_spawn_spot(here).filter(|_| !held) {
+        // A wait held here is walked round too: a spawn out of the rooms in view is never heard of.
+        if let Some(spot) = self.next_spawn_spot(here) {
             if self.grow_travel(spot, super::super::hunt::ROOM_REACH) {
                 let st = &mut self.autoplay.growth;
                 st.bound = Some((here, spot.at.truncate(), creature.to_string()));
@@ -619,7 +617,7 @@ impl Client {
     }
 
     /// Whether `lb`'s round of spawn spots is under way: a spot left to go to and no wait held
-    /// there. Mid-round the character is between spots, not stood waiting at one.
+    /// there. A wait's rounds are walked fighting what is about, as stood waiting at one.
     pub(crate) fn is_going_round(&self, lb: u32, now: Instant) -> bool {
         let st = &self.autoplay.growth;
         let held = st.staying.is_some_and(|(l, until)| l == lb && now < until);
