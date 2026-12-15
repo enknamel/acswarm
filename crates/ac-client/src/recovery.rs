@@ -725,7 +725,8 @@ impl Client {
             limit: Duration::from_secs_f32(cfg.corpse_minutes.max(0.0) * 60.0),
             wall: bodies::unix_now(),
             rot_secs: bodies::rot_secs(self.world.stats.level),
-            unbuffed: self.buff_down(now).is_some(),
+            // Read only while the buffs go back, and costly: every wanted spell against the pack.
+            unbuffed: rec.phase == Phase::Rebuff && self.buff_down(now).is_some(),
             death_limit: (cfg.death_limit > 0).then(|| {
                 let mins = cfg.death_limit_minutes.max(0.0);
                 (cfg.death_limit, Duration::from_secs_f32(mins * 60.0))
@@ -1606,6 +1607,22 @@ mod tests {
             }
         }
         assert_eq!(r.bodies.len(), 3, "kept for next time");
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn a_buff_down_is_asked_about_only_while_the_buffs_go_back() {
+        // Asked every tick of every character it was a third of a frame (the wanted list twice).
+        let mut c = crate::testkit::standing_at(0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+        c.autoplay.config.buffs.spells = vec!["Strength Self I".into()];
+        let now = Instant::now();
+        assert!(c.buff_down(now).is_some(), "a buff is down");
+        assert!(
+            !c.recovery_view(now).expect("a view").unbuffed,
+            "asked at rest"
+        );
+        c.autoplay.recovery.phase = Phase::Rebuff;
+        assert!(c.recovery_view(now).expect("a view").unbuffed);
     }
 
     #[test]
