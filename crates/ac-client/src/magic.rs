@@ -213,7 +213,10 @@ impl Client {
 
     /// Whether a focus for `school` is in the packs.
     pub fn has_focus(&self, school: u32) -> bool {
-        focus_wcid(school).is_some_and(|w| self.world.inventory().any(|o| o.weenie_class_id == w))
+        // Its kind first: asked per spell, the pack's own test is two lookups an object.
+        let carried = |o: &ac_world::WorldObject| self.world.is_carried(o.guid);
+        let mut all = self.world.objects.values();
+        focus_wcid(school).is_some_and(|w| all.any(|o| o.weenie_class_id == w && carried(o)))
     }
 
     /// The components one cast of `spell` needs right now: the full
@@ -751,6 +754,30 @@ pub fn missing_components(need: &[u32], have: impl Fn(u32) -> u32) -> Vec<(u32, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_focus_counts_in_the_pack_or_a_side_pack_never_on_the_ground() {
+        use ac_formats::spell_table::school::WAR;
+        let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 5);
+        let me = c.world.player_guid.expect("a character");
+        let put = |c: &mut Client, guid: u32, wcid: u32, container: Option<u32>| {
+            let o = ac_world::WorldObject {
+                guid,
+                weenie_class_id: wcid,
+                container,
+                ..Default::default()
+            };
+            c.world.objects.insert(guid, o);
+        };
+        put(&mut c, 0x8000_0050, 15271, None);
+        assert!(!c.has_focus(WAR), "one lying on the ground");
+        put(&mut c, 0x8000_0051, 136, Some(me));
+        put(&mut c, 0x8000_0050, 15271, Some(0x8000_0051));
+        assert!(c.has_focus(WAR), "in a side pack");
+        put(&mut c, 0x8000_0050, 15271, Some(me));
+        assert!(c.has_focus(WAR), "in the main pack");
+        assert!(!c.has_focus(ac_formats::spell_table::school::LIFE));
+    }
 
     #[test]
     #[ignore = "needs AC_DATA_DIR"]
