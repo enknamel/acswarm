@@ -171,3 +171,32 @@ fn a_pickup_while_flying_lands_first() {
     c.interact(0x8000_0101);
     assert!(!c.noclip(), "still flying");
 }
+
+#[test]
+fn a_wand_in_the_pack_is_wielded_with_another_thing_selected_never_used_on_it() {
+    // Blargerton's Slashing Baton, double-clicked with his wielded baton selected, was "used on"
+    // it: "You must wield the Slashing Baton to use it", and never went into his hand.
+    use ac_net::messages::action::{GET_AND_WIELD_ITEM, USE_WITH_TARGET};
+    use ac_world::{equip, item_type, usable};
+    let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 5);
+    let me = crate::testkit::ME;
+    let wand = |guid: u32, wielder: Option<u32>| ac_world::WorldObject {
+        guid,
+        name: "Slashing Baton".into(),
+        item_type: item_type::CASTER,
+        usable: usable::TARGET_REMOTE | usable::TARGET_VIEWED | 2,
+        valid_locations: equip::HELD,
+        container: wielder.is_none().then_some(me),
+        wielder,
+        ..Default::default()
+    };
+    c.world.objects.insert(0x8000_0201, wand(0x8000_0201, None));
+    c.world
+        .objects
+        .insert(0x8000_0202, wand(0x8000_0202, Some(me)));
+    c.selected = Some(0x8000_0202);
+    c.interact(0x8000_0201);
+    let sent = actions_sent(&c);
+    assert!(sent.contains(&GET_AND_WIELD_ITEM), "{sent:x?}");
+    assert!(!sent.contains(&USE_WITH_TARGET), "{sent:x?}");
+}
