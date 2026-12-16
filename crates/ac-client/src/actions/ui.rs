@@ -56,10 +56,11 @@ impl Client {
         // With nothing selected an item that may be used on its owner (a
         // kit, a stone) goes on ourselves; the server has no plain Use
         // for those.
-        // A wand in the pack is wielded, never used: its target bits are for the casts once in hand
-        // (ACE: "You must wield the X to use it").
-        let to_wield = carried && o.wielder != me && o.item_type & item_type::WIELDABLE != 0;
-        if carried && !to_wield && ac_world::usable::needs_target(o.usable) {
+        // A wand is wielded from the pack and taken off the hand, never used: its target bits are
+        // for the casts once in hand (ACE: "You must wield the X to use it").
+        let goes_on = o.item_type & item_type::WIELDABLE != 0;
+        let to_wield = carried && o.wielder != me && goes_on;
+        if carried && !goes_on && ac_world::usable::needs_target(o.usable) {
             let target = self
                 .use_target(guid)
                 .or(if ac_world::usable::on_self(o.usable) {
