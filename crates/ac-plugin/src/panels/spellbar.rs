@@ -185,6 +185,8 @@ pub(crate) fn blocked_reason(
 pub(crate) fn view(c: &Client) -> BarView {
     let table = c.assets.spell_table().ok();
     let comps = c.assets.spell_components().ok();
+    // Counted once for every slot: the pack is walked a frame, never a slot.
+    let carried = c.components();
     let mut bars: Vec<Vec<BarSpell>> = c
         .spell_bars()
         .iter()
@@ -198,7 +200,10 @@ pub(crate) fn view(c: &Client) -> BarView {
                             .map(|s| s.name.clone())
                             .unwrap_or_else(|| format!("spell {id}")),
                         icon: sp.map(|s| s.icon_id).unwrap_or(0),
-                        blocked: blocked_reason(&c.can_cast(id), comps.as_deref()),
+                        blocked: blocked_reason(
+                            &c.can_cast_from(id, Some(&carried)),
+                            comps.as_deref(),
+                        ),
                     }
                 })
                 .collect()

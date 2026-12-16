@@ -482,11 +482,7 @@ impl Client {
     }
 
     /// `can_cast`, against `carried` when the caller holds `components()` already.
-    pub(crate) fn can_cast_from(
-        &self,
-        spell: u32,
-        carried: Option<&[ComponentCount]>,
-    ) -> CastCheck {
+    pub fn can_cast_from(&self, spell: u32, carried: Option<&[ComponentCount]>) -> CastCheck {
         if !self.world.stats.spells.contains(&spell) {
             return CastCheck::NotKnown;
         }
