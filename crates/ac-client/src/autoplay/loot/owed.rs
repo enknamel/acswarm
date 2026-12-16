@@ -413,7 +413,10 @@ impl Client {
         let close = me.truncate().distance(at.truncate()) <= CLOSE_UNDER_BLOWS
             && (me.z - at.z).abs() <= SAME_FLOOR;
         let sought = self.sought_body() == Some(o.guid) || self.is_sought_corpse(at);
-        close || (sought && !self.is_beset(at))
+        // One set off to stays close: its route may lead off first, and the fight would take
+        // the walk back (under_blows_a_body_set_off_to_is_walked_to_as_its_route_leads_off).
+        let walked = self.autoplay.walking_to.is_some_and(|w| w.guid == o.guid);
+        close || walked || (sought && !self.is_beset(at))
     }
 
     /// Whether a body at `at` lies where a pursued hunt's creature fell lately (`sought_spots`).

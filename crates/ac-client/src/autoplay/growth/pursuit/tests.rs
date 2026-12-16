@@ -5854,6 +5854,37 @@ fn a_finished_pursuits_hunt_is_walked_to_no_more_and_an_ordinary_ground_is_kept(
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
+fn under_blows_a_body_set_off_to_is_walked_to_as_its_route_leads_off() {
+    // Blargerton stood 32 s among 7 Tusker Guards casting nothing: a body 4.7 m off, its route's
+    // first node 1 m the other way, was 5.3 m off a step on, and the stand walked him back.
+    let now = std::time::Instant::now();
+    let (mut c, _) = at_a_mire_witch_ground(now);
+    let me = c.my_position().unwrap();
+    let cell = c.player.as_ref().unwrap().cell;
+    let mut chomu = crate::testkit::creature(0x5000_0904, "Chomu Sclavus");
+    chomu.weenie_class_id = 1;
+    chomu.position = crate::testkit::placed(cell, me + glam::Vec3::new(0.0, -10.0, 0.0));
+    c.world.objects.insert(chomu.guid, chomu);
+    c.autoplay.attacked_by("Chomu Sclavus", now);
+    let off = glam::Vec3::new(4.7, 0.0, 0.0);
+    c.autoplay.kill_spots.push((me + off, now));
+    let mut body = crate::testkit::corpse(0x5000_0912, "Corpse of Mosswart Mire-Witch");
+    body.position = crate::testkit::placed(cell, me + off);
+    c.world.objects.insert(body.guid, body);
+    assert!(c.autoplay_loot(now), "set off to the body");
+    // A step of its route the other way.
+    c.player.as_mut().unwrap().local.x -= 0.6;
+    let ranking = c.plan_now(now).ranking();
+    let place = |name: &str| ranking.iter().position(|r| r.0 == name);
+    assert!(
+        place("loot").is_some() && place("loot") < place("fight"),
+        "{ranking:?}"
+    );
+    assert!(c.autoplay_loot(now), "still walked to");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
 fn under_blows_a_close_body_and_a_sought_one_are_opened_and_a_far_one_waits() {
     // Blargerton killed 8 Diamond Golems in the Lightning Cistern with 9-11 attackers on him and
     // opened none: walked to one 3 m off, he was back in the fight the same tick. The player's
