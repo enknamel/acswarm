@@ -97,6 +97,70 @@ fn what_is_kept_goes_to_a_mule_but_never_what_is_tinkered_inscribed_worn_or_a_to
 }
 
 #[test]
+fn what_the_player_picked_goes_to_a_mule_now_whatever_its_tag_but_never_what_is_worn() {
+    let mut c = hunter();
+    c.autoplay.config.growth.mule_runs = false;
+    let (sold, tinkered, delivered, worn, kept) = (
+        0x8000_0041,
+        0x8000_0042,
+        0x8000_0043,
+        0x8000_0044,
+        0x8000_0045,
+    );
+    carried(
+        &mut c,
+        sold,
+        "Rusty Mace",
+        kind::MELEE_WEAPON,
+        LootAction::Sell,
+    );
+    carried(
+        &mut c,
+        tinkered,
+        "Tinkered Gauntlets",
+        kind::ARMOR,
+        LootAction::Sell,
+    );
+    c.appraisals.get_mut(&tinkered).unwrap().ints = vec![(171, 3)];
+    carried(
+        &mut c,
+        delivered,
+        "Old Scroll",
+        kind::WRITABLE,
+        LootAction::Keep,
+    );
+    c.set_mule_kept(vec![delivered]);
+    carried(&mut c, worn, "Worn Helm", kind::ARMOR, LootAction::Keep);
+    let w = c.world.objects.get_mut(&worn).unwrap();
+    w.container = None;
+    w.wielder = c.world.player_guid;
+    carried(&mut c, kept, "Breastplate", kind::ARMOR, LootAction::Keep);
+    // Nothing picked, room in the pack, mule runs off: no mule.
+    assert!(c.mule_load().is_empty() || c.mule_load() == vec![kept]);
+    assert!(!c.is_mule_wanted(), "a mule with nothing picked");
+
+    c.set_mule_asked(vec![sold, tinkered, delivered, worn]);
+    let mut load = c.mule_load();
+    load.retain(|g| *g != kept);
+    load.sort_unstable();
+    assert_eq!(load, vec![sold, tinkered, delivered]);
+    assert!(c.is_mule_wanted(), "the pick starts a load at once");
+    assert!(c.mule_shelf_wanted().is_some());
+
+    // Given, the pick is let go of; called off, no mule is wanted.
+    for g in [sold, tinkered, delivered] {
+        c.world.objects.remove(&g);
+    }
+    c.autoplay.muling.loading = false;
+    assert!(!c.is_mule_wanted(), "a mule for what was given");
+    assert_eq!(
+        c.mule_asked(),
+        &[] as &[u32],
+        "the worn one is no pick either"
+    );
+}
+
+#[test]
 fn a_full_bag_of_salvage_goes_to_a_mule_and_a_part_bag_stays_to_be_topped_up() {
     let mut c = hunter();
     let (full, part) = (0x8000_0011, 0x8000_0012);

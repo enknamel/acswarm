@@ -69,6 +69,8 @@ pub(crate) struct Muling {
     pub(crate) kept: Vec<u32>,
     /// Gives the server refused this session (attuned, no room): not asked again of this mule.
     pub(crate) refused: Vec<u32>,
+    /// Picked by the player for a mule (`set_mule_asked`): loaded now, whatever the profile says.
+    pub(crate) asked: Vec<u32>,
 }
 
 /// What a mule hands to one character: items by guid, only those, only to it.
@@ -83,7 +85,11 @@ impl Client {
     /// Whether a mule is wanted: true from the pack running low with something to load until it
     /// is all given; a mule host calls it every few seconds and logs a mule in while it holds.
     pub fn is_mule_wanted(&mut self) -> bool {
-        if !self.autoplay.config.growth.mule_runs || self.autoplay.config.mule {
+        // The player's own pick is loaded with mule runs off too, and let go of once given.
+        let carried: Vec<u32> = self.world.inventory().map(|o| o.guid).collect();
+        self.autoplay.muling.asked.retain(|g| carried.contains(g));
+        let asked = !self.autoplay.muling.asked.is_empty();
+        if !(self.autoplay.config.growth.mule_runs || asked) || self.autoplay.config.mule {
             self.autoplay.muling.loading = false;
             return false;
         }
@@ -95,7 +101,8 @@ impl Client {
         let sold_down =
             !cfg.town_runs || self.autoplay.growth.left_full || self.salables(&cfg).is_empty();
         let full = ((self.pack_low_on_room() || self.laden(&cfg)) && sold_down)
-            || self.autoplay.muling.before_sale;
+            || self.autoplay.muling.before_sale
+            || asked;
         if !self.autoplay.muling.loading && full {
             // Only an appraisal tells a tinkered or inscribed thing: asked before the load is read.
             let unknown = self.unappraised_load();
@@ -139,6 +146,17 @@ impl Client {
     /// Items a mule delivered, asked for by the player: none of them is loaded onto a mule again.
     pub fn set_mule_kept(&mut self, items: Vec<u32>) {
         self.autoplay.muling.kept = items;
+    }
+
+    /// The player's pick for a mule: `items` are loaded now, kept or not, tinkered or not; an
+    /// empty list calls it off. Never what is worn or attuned (the server gives neither).
+    pub fn set_mule_asked(&mut self, items: Vec<u32>) {
+        self.autoplay.muling.asked = items;
+    }
+
+    /// What the player picked for a mule and is still carried.
+    pub fn mule_asked(&self) -> &[u32] {
+        &self.autoplay.muling.asked
     }
 
     /// As a mule: hand `delivery` over when its receiver is in reach (`None`: hand nothing).
@@ -196,8 +214,15 @@ impl Client {
         .filter_map(|s| crate::weapons::best(&stats, s, None, &wielder))
         .map(|c| c.guid)
         .collect();
-        stats
+        let asked = &self.autoplay.muling.asked;
+        let picked = (stats.iter())
+            .filter(|s| asked.contains(&s.guid) && !s.wielded)
+            .filter(|s| !ac_world::pack_slot::used_by(s.wcid, s.item_type & kind::CONTAINER != 0))
+            .filter(|s| s.appraised && !s.attuned)
+            .map(|s| s.guid);
+        let kept = stats
             .iter()
+            .filter(|s| !asked.contains(&s.guid))
             .filter(|s| !s.wielded && is_loaded_kind(s))
             .filter(|s| !ac_world::pack_slot::used_by(s.wcid, s.item_type & kind::CONTAINER != 0))
             .filter(|s| s.appraised && s.tinks == 0 && !s.inscribed && !s.attuned)
@@ -221,8 +246,8 @@ impl Client {
                     self.autoplay.ledger.of(s) == Some(LootAction::Keep)
                 }
             })
-            .map(|s| s.guid)
-            .collect()
+            .map(|s| s.guid);
+        picked.chain(kept).collect()
     }
 
     /// The shelf a mule is wanted for now: the first with something to load the last mule did not
@@ -356,8 +381,11 @@ impl Client {
     fn unappraised_load(&self) -> Vec<u32> {
         self.item_stats()
             .iter()
-            .filter(|s| !s.wielded && !s.appraised && is_loaded_kind(s))
-            .filter(|s| self.autoplay.ledger.of(s) == Some(LootAction::Keep))
+            .filter(|s| !s.wielded && !s.appraised)
+            .filter(|s| {
+                self.autoplay.muling.asked.contains(&s.guid)
+                    || (is_loaded_kind(s) && self.autoplay.ledger.of(s) == Some(LootAction::Keep))
+            })
             .map(|s| s.guid)
             .collect()
     }

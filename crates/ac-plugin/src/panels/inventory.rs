@@ -141,6 +141,8 @@ pub(crate) struct InventoryView {
     pub unappraised: usize,
     /// The selected NPC or player an item's "Give all" hands to, by guid and name.
     pub give_to: Option<(u32, String)>,
+    /// Picked for a mule and on their way to one (`Client::mule_asked`).
+    pub to_mule: Vec<u32>,
 }
 
 /// The chips above the list: a label and the kinds it keeps.
@@ -281,6 +283,7 @@ pub(crate) fn view(c: &Client) -> Option<InventoryView> {
         foci,
         unappraised,
         give_to: give_target(c),
+        to_mule: c.mule_asked().to_vec(),
     })
 }
 
@@ -292,6 +295,19 @@ fn give_target(c: &Client) -> Option<(u32, String)> {
         .filter(|g| Some(*g) != me && !c.world.is_carried(*g))?;
     let o = c.world.objects.get(&guid)?;
     (o.wielder.is_none() && o.container.is_none()).then(|| (guid, o.name.clone()))
+}
+
+/// Flip the mark of each of `flipped` in `marked`, and drop marks of what is no longer carried.
+pub(crate) fn flip_marks(marked: &mut Vec<u32>, flipped: &[u32], v: &InventoryView) {
+    for g in flipped {
+        match marked.iter().position(|m| m == g) {
+            Some(i) => {
+                marked.remove(i);
+            }
+            None => marked.push(*g),
+        }
+    }
+    marked.retain(|g| v.rows.iter().any(|r| r.item.guid == *g && !r.item.wielded));
 }
 
 /// What the player did in the panel this frame.
@@ -324,6 +340,12 @@ pub(crate) struct Actions {
     pub give_all: Vec<(u32, u32)>,
     /// An item dropped on an equipment slot: (item, the slot bits to wear it at).
     pub wear: Vec<(u32, u32)>,
+    /// Items whose mark for the mule is flipped.
+    pub mark: Vec<u32>,
+    /// Send every marked item to a mule now.
+    pub mule_marked: bool,
+    /// Drop every mark, and call off what is on its way to a mule.
+    pub clear_marks: bool,
 }
 
 /// The panel's own state: search line, chip, sort, folded packs.
@@ -347,6 +369,9 @@ pub(crate) struct State {
     /// clicked is the target. Not kept across restarts.
     #[serde(skip)]
     pub pending_use: Option<u32>,
+    /// Items marked for the mule, sent together by "Mule marked". Not kept across restarts.
+    #[serde(skip)]
+    pub marked: Vec<u32>,
 }
 
 impl State {
@@ -427,6 +452,9 @@ pub(crate) fn click_action(pending: Option<u32>, target: u32) -> Click {
     }
 }
 
+/// A row marked for the mule, or on its way to one.
+const MULE_MARK: egui::Color32 = egui::Color32::from_rgb(150, 200, 255);
+
 /// One item row with its drop handling; returns nothing, fills `actions`.
 fn draw_row(
     ui: &mut egui::Ui,
@@ -434,11 +462,16 @@ fn draw_row(
     v: &InventoryView,
     r: &Row,
     key: SortKey,
-    // The item waiting for a target, if any.
-    pending: Option<u32>,
+    // The item waiting for a target (`pending_use`) and the marks for the mule.
+    st: &State,
     actions: &mut Actions,
 ) {
-    let color = if r.item.wielded {
+    let (pending, marked) = (st.pending_use, &st.marked);
+    let is_marked = marked.contains(&r.item.guid);
+    let on_its_way = v.to_mule.contains(&r.item.guid);
+    let color = if is_marked || on_its_way {
+        MULE_MARK
+    } else if r.item.wielded {
         egui::Color32::from_rgb(180, 230, 180)
     } else if r.item.container {
         egui::Color32::from_rgb(230, 210, 150)
@@ -447,7 +480,12 @@ fn draw_row(
     } else {
         egui::Color32::WHITE
     };
-    let suffix = stat_suffix(&r.stats, key);
+    let mut suffix = stat_suffix(&r.stats, key);
+    if on_its_way {
+        suffix = format!("to the mule  {suffix}");
+    } else if is_marked {
+        suffix = format!("marked  {suffix}");
+    }
     let (resp, dropped) = ui.dnd_drop_zone::<ItemDrag, _>(egui::Frame::new(), |ui| {
         ui.horizontal(|ui| {
             let resp = item_row(ui, icons, &r.item, color);
@@ -480,6 +518,17 @@ fn draw_row(
             actions.drop.push(r.item.guid);
             ui.close();
         }
+        if !r.item.wielded && !on_its_way {
+            let label = if is_marked {
+                "Unmark"
+            } else {
+                "Mark for the mule"
+            };
+            if ui.button(label).clicked() {
+                actions.mark.push(r.item.guid);
+                ui.close();
+            }
+        }
         // A give at a time, walking into reach first (`Client::give_all`).
         if let Some((to, name)) = v.give_to.as_ref().filter(|_| !r.item.wielded) {
             if ui.button(format!("Give all to {name}")).clicked() {
@@ -488,7 +537,13 @@ fn draw_row(
             }
         }
     });
-    if row.clicked() {
+    // Ctrl- or Cmd-click marks for the mule, a row at a time; a plain click still selects.
+    let marking = ui.input(|i| i.modifiers.command) && pending.is_none();
+    if row.clicked() && marking {
+        if !r.item.wielded && !on_its_way {
+            actions.mark.push(r.item.guid);
+        }
+    } else if row.clicked() {
         match click_action(pending, r.item.guid) {
             Click::UseOn(source) => actions.apply.push((source, r.item.guid)),
             Click::Select => actions.inspect.push(r.item.guid),
@@ -664,6 +719,23 @@ pub(crate) fn draw(
                 }
             });
         }
+        // The marks for the mule: Ctrl- or Cmd-click rows, then send them together.
+        if !st.marked.is_empty() || !v.to_mule.is_empty() {
+            ui.horizontal(|ui| {
+                if !st.marked.is_empty() {
+                    let send = format!("Mule {} marked", st.marked.len());
+                    if ui.button(send).clicked() {
+                        actions.mule_marked = true;
+                    }
+                }
+                if !v.to_mule.is_empty() {
+                    caption(ui, format!("{} going to a mule", v.to_mule.len()));
+                }
+                if ui.button("Clear").clicked() {
+                    actions.clear_marks = true;
+                }
+            });
+        }
         ui.horizontal(|ui| {
             let edit = egui::TextEdit::singleline(&mut st.search)
                 .hint_text("search: name, spell, dmg>10, al>=100, type:armor")
@@ -767,7 +839,7 @@ pub(crate) fn draw(
                     }
                     if !st.worn_folded {
                         for i in worn {
-                            draw_row(ui, icons, v, &v.rows[i], key, st.pending_use, &mut actions);
+                            draw_row(ui, icons, v, &v.rows[i], key, st, &mut actions);
                         }
                     }
                 }
@@ -781,7 +853,7 @@ pub(crate) fn draw(
                         &mut actions,
                     );
                     for i in main {
-                        draw_row(ui, icons, v, &v.rows[i], key, st.pending_use, &mut actions);
+                        draw_row(ui, icons, v, &v.rows[i], key, st, &mut actions);
                     }
                 }
                 // Side packs with their contents.
@@ -808,15 +880,7 @@ pub(crate) fn draw(
                     if !folded {
                         ui.indent(p.guid, |ui| {
                             for i in inside {
-                                draw_row(
-                                    ui,
-                                    icons,
-                                    v,
-                                    &v.rows[i],
-                                    key,
-                                    st.pending_use,
-                                    &mut actions,
-                                );
+                                draw_row(ui, icons, v, &v.rows[i], key, st, &mut actions);
                             }
                         });
                     }
@@ -829,7 +893,7 @@ pub(crate) fn draw(
                         && !v.packs.iter().any(|p| p.guid == r.stats.container)
                 });
                 for i in stray {
-                    draw_row(ui, icons, v, &v.rows[i], key, st.pending_use, &mut actions);
+                    draw_row(ui, icons, v, &v.rows[i], key, st, &mut actions);
                 }
             });
     });
@@ -1044,6 +1108,7 @@ impl Inventory {
                 spare_foci: Vec::new(),
                 unappraised: 4,
                 give_to: None,
+                to_mule: Vec::new(),
             }),
             show: true,
             state: State::default(),
@@ -1090,6 +1155,15 @@ impl Plugin for Inventory {
         if let Some(g) = actions.use_on_from {
             self.state.pending_use = Some(g);
         }
+        flip_marks(&mut self.state.marked, &actions.mark, &v);
+        if actions.clear_marks {
+            self.state.marked.clear();
+        }
+        let to_mule = actions.mule_marked.then(|| {
+            let mut all = v.to_mule.clone();
+            all.append(&mut self.state.marked);
+            all
+        });
         if actions.cancel_use || egui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.state.pending_use = None;
         }
@@ -1130,6 +1204,13 @@ impl Plugin for Inventory {
             }
             for g in actions.inspect {
                 c.inspect(g);
+            }
+            if actions.clear_marks {
+                c.set_mule_asked(Vec::new());
+            }
+            if let Some(items) = to_mule {
+                tracing::info!("muling: {} item(s) picked for a mule", items.len());
+                c.set_mule_asked(items);
             }
             for g in actions.activated {
                 c.interact(g);
@@ -1225,6 +1306,27 @@ mod tests {
         assert_eq!(give_target(&c), None, "a carried thing is no receiver");
         c.selected = Some(me);
         assert_eq!(give_target(&c), None, "nor the character itself");
+    }
+
+    #[test]
+    fn marks_flip_a_row_at_a_time_and_go_with_what_is_no_longer_carried() {
+        let v = demo_view();
+        let loose: Vec<u32> = (v.rows.iter().filter(|r| !r.item.wielded))
+            .map(|r| r.item.guid)
+            .collect();
+        let (a, b) = (loose[0], loose[1]);
+        let worn = v.rows.iter().find(|r| r.item.wielded).unwrap().item.guid;
+        let mut none = Vec::new();
+        flip_marks(&mut none, &[worn], &v);
+        assert!(none.is_empty(), "something worn marked");
+        let mut marked = Vec::new();
+        flip_marks(&mut marked, &[a, b], &v);
+        assert_eq!(marked, vec![a, b]);
+        flip_marks(&mut marked, &[a], &v);
+        assert_eq!(marked, vec![b], "a second click unmarks");
+        marked.push(0xDEAD_0001);
+        flip_marks(&mut marked, &[], &v);
+        assert_eq!(marked, vec![b], "a mark of something given away");
     }
 
     #[test]
