@@ -541,9 +541,9 @@ fn an_escort_goes_to_an_errand_by_the_planners_route_flown_high_and_lands_on_it(
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
-fn a_journey_with_no_job_is_flown_high_over_its_route_and_lands_at_its_end() {
+fn a_walk_back_to_the_area_with_no_job_is_flown_high_and_lands_at_its_end() {
     // Parked, hunting alone, he walked 2.8 km of Tusker Island to the Lacuna through every pack
-    // on it (2026-12-17): any row's journey is flown high, not a job's only.
+    // on it (2026-12-17): the walk back to the area is flown high, not a job's journeys only.
     let mut c = testkit::character_of_level(testkit::game_data(), 120);
     let (me, cell) = {
         let at = Vec3::new(84.0, 84.0, 500.0) + ac_world::landblock_origin(HOLTBURG);
