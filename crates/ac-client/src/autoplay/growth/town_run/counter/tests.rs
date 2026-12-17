@@ -237,18 +237,11 @@ fn a_counter_that_buys_none_of_the_loot_is_walked_past_on_a_run_to_sell() {
         c.autoplay.status
     );
     assert!(c.world.open_vendor.is_none(), "the window was left open");
+    // Never shunned for it (the user, 2026-12-17): held an hour, Master Celdiseth sold him no
+    // tapers either and he flew to Mayoi's archmage for them.
     assert!(
-        c.autoplay.growth.skip_vendors.held(&spot(me), now),
-        "Rakk is not left alone"
-    );
-    // And left alone past the next run, which follows with no wait: on the half minute a
-    // blocked counter gets, tidied away at the end of the run, Rakk was chosen again.
-    assert!(
-        c.autoplay
-            .growth
-            .skip_vendors
-            .held(&spot(me), now + BUYS_NONE_HOLD - Duration::from_secs(1)),
-        "Rakk is the next run's counter"
+        !c.autoplay.growth.skip_vendors.held(&spot(me), now),
+        "Rakk is shunned"
     );
     // Not standing at Rakk's counter selling nothing: on to a
     // counter that buys peas, of which Holtburg has one.

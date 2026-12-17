@@ -13,13 +13,10 @@ use crate::autoplay::Doing;
 use crate::did::Did;
 use crate::{Client, Goal};
 
-/// How long a counter whose window bought none of the pack is left out of the choice: a shelf
-/// list does not change between runs, and runs follow each other with no wait.
 /// Journeys to one call that may end short of it, with no word why, before it is crossed off:
 /// a heal cast across a recall or a gem ended three in a row on Blargerton's way to town.
 pub(super) const SHORT_ENDS: u8 = 3;
 
-const BUYS_NONE_HOLD: Duration = Duration::from_secs(60 * 60);
 /// The MMD's face value in pyreals (`ac_world::shops::MMD`, a 250,000 trade note).
 const MMD_FACE: u32 = 250_000;
 
@@ -490,16 +487,6 @@ impl Client {
                             run.vendor
                         );
                         self.autoplay.note(why.clone(), now);
-                        // The window is the server's own word on what
-                        // this counter takes, and it is not going to
-                        // change by the next run. Left on the half
-                        // minute a blocked counter gets, and tidied
-                        // away at the end of the run, this counter was
-                        // the best-paying choice again on the next run.
-                        self.autoplay
-                            .growth
-                            .skip_vendors
-                            .hold(spot(run.at), BUYS_NONE_HOLD, now);
                         if run.errand == Errand::Sell {
                             self.autoplay.say(Doing::Shopping, why);
                             return Turn::after_stop(self.grow_run_next(
@@ -645,8 +632,14 @@ impl Client {
         if self.world.open_vendor.is_some() {
             self.close_vendor();
         }
+        let left_why = left;
         let left = left.map(|why| format!("{} {why}", run.vendor));
-        if let Some(why) = left.as_deref() {
+        // One that bought none is never shunned: its shelf is as good as ever, and this run has
+        // it in `visited` (a_counter_that_buys_none_of_the_loot_is_walked_past_on_a_run_to_sell).
+        if let Some(why) = left
+            .as_deref()
+            .filter(|_| left_why != Some("buys none of this"))
+        {
             self.autoplay.growth.skip_vendors.note(
                 spot(run.at),
                 &crate::did::Did::blocked(why),
