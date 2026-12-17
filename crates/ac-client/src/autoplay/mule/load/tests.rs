@@ -161,6 +161,45 @@ fn what_the_player_picked_goes_to_a_mule_now_whatever_its_tag_but_never_what_is_
 }
 
 #[test]
+fn a_spare_wand_and_a_kept_letter_go_to_a_mule_and_a_scroll_stays() {
+    // Twelve spare sceptres and ten Lucky Gold Letters filled his pack (2026-12-17): a loot wand's
+    // Usable (0x600004, wielded on a target) read as a tool's, and Writable was no kind loaded.
+    let mut c = hunter();
+    let (wand, letter, scroll, best) = (0x8000_0061, 0x8000_0062, 0x8000_0063, 0x8000_0064);
+    // Two alike: the best for the magic stance stays in the pack, the spare goes.
+    for g in [wand, best] {
+        carried(
+            &mut c,
+            g,
+            "Slashing Sceptre",
+            kind::CASTER,
+            LootAction::Keep,
+        );
+        c.world.objects.get_mut(&g).unwrap().usable = 0x0060_0004;
+    }
+    carried(
+        &mut c,
+        letter,
+        "Lucky Gold Letter",
+        kind::WRITABLE,
+        LootAction::Keep,
+    );
+    carried(
+        &mut c,
+        scroll,
+        "Scroll of Blade Arc VI",
+        kind::WRITABLE,
+        LootAction::Keep,
+    );
+    c.world.objects.get_mut(&scroll).unwrap().spell_id = 2758;
+    let load = c.mule_load();
+    let wands = load.iter().filter(|g| [wand, best].contains(g)).count();
+    assert_eq!(wands, 1, "the spare wand stays: {load:x?}");
+    assert!(load.contains(&letter), "the letter stays: {load:x?}");
+    assert!(!load.contains(&scroll), "the scroll goes: {load:x?}");
+}
+
+#[test]
 fn a_full_bag_of_salvage_goes_to_a_mule_and_a_part_bag_stays_to_be_topped_up() {
     let mut c = hunter();
     let (full, part) = (0x8000_0011, 0x8000_0012);

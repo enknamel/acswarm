@@ -33,9 +33,11 @@ const LOADED_KINDS: u32 = kind::MELEE_WEAPON
     | kind::CRAFT_FLETCHING_INTERMEDIATE
     | kind::TINKERING_MATERIAL;
 
-/// A kind a mule holds (`LOADED_KINDS`), or a legendary key.
+/// A kind a mule holds (`LOADED_KINDS`), a legendary key, or a letter or book (Writable with no
+/// spell: a scroll stays to be read).
 fn is_loaded_kind(s: &crate::items::ItemStats) -> bool {
-    s.item_type & LOADED_KINDS != 0 || is_legendary_key(s.wcid)
+    let written = s.item_type & kind::WRITABLE != 0 && !s.is_scroll();
+    s.item_type & LOADED_KINDS != 0 || is_legendary_key(s.wcid) || written
 }
 
 /// The mule being loaded: met at `place` once its host says where it stands.
@@ -282,13 +284,13 @@ impl Client {
         load.into_iter().filter(|g| of(g) == Some(shelf)).collect()
     }
 
-    /// Whether `guid` is applied to something (a kit, a lockpick, a mana stone): ACE `Usable`'s
-    /// target bits.
+    /// Whether `guid` is applied to something from the pack (a kit, a lockpick, a mana stone): ACE
+    /// `Usable`'s target bits with source contained (0x8); a wand's is wielded, 0x600004 (Usable.cs:31).
     fn is_tool(&self, guid: u32) -> bool {
         self.world
             .objects
             .get(&guid)
-            .is_some_and(|o| o.usable > 0xFFFF)
+            .is_some_and(|o| o.usable > 0xFFFF && o.usable & 0x8 != 0)
     }
 
     /// The muling row: loading the mule its host logged in, else fetching a delivery from one.
