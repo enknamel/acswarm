@@ -167,7 +167,7 @@ target covers its submodules, and a rule's own status line (`note`, `say`) comes
   An escort's squad (docs/squad-design.md) follows it into dungeons (`follow_into()`), holds while it fights, parks, and does its own errand once the escort stands at it (`is_released()`); on a job's road the escort fights nothing (`autoplay_escort()`).
 - Played by hand, `autoplay_by_hand()`: with autoplay off only the team's own rules run -- invites,
   a leader's or squad founder's fellowship, following (an escort's squad: none, it is his errands), assisting and recounting what it is short of (`autoplay_stock`). Nothing takes the legs or the hands for an errand
-  of its own: no town run, no ground, no experience spent, no weapon changed, no target picked.
+  of its own (no town run, ground, experience spent, weapon changed, target picked) but the player's pick for a mule (`load_mule_by_hand()`).
   The assist asks only `joins_the_team_on()`: the player's rules, not `can_take_on()`.
 - Refusals table: `refused()` quotes ACE's words with `File.cs:line` and `answer()` sets the wait;
   `hear_refusal()` hands each to the waiting system. A new one is a row, a test in the exact words,
