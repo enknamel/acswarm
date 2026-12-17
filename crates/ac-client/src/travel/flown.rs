@@ -56,7 +56,7 @@ impl Client {
     }
 
     /// Whether the journey's walk under way is flown high out of every creature's reach: the body
-    /// may fly (every one of its party always may), its intent wants it (`is_job_flown_high`), and it
+    /// may fly (every one of its party always may), on a job or any row's journey but a fight's, and it
     /// stands outdoors, as the walk's end does (a portal's mouth, an NPC, the goal). The trip stays
     /// the planner's (the user's rule).
     pub(crate) fn is_walk_flown_high(&self) -> bool {
@@ -66,8 +66,10 @@ impl Client {
         // One shorter than `SHORT_LEG` from where the step began is walked (the user's choice).
         let from = self.travel.state.from;
         let long = end.is_some_and(|e| from.is_none_or(|f| f.distance(e.at) >= SHORT_LEG));
+        // Every journey but a fight's or a body's own walk (the user, 2026-12-17: fly everywhere).
+        let fought = matches!(self.journey_row(), Some("fight" | "loot" | "summon"));
         self.movement_rules.limits().noclip
-            && self.is_job_flown_high()
+            && (self.is_job_flown_high() || !fought)
             && outdoors(mine)
             && end.is_some_and(|e| outdoors(e.cell))
             && long

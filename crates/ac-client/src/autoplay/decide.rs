@@ -120,6 +120,8 @@ pub struct FightFacts {
     pub engaged: bool,
     /// Hit, or the creature fought alive within the fight radius (`in_a_fight`).
     pub in_a_fight: bool,
+    /// On a road with everything walked past (`walk_past_on_the_way`): nothing is fought, hit or not.
+    pub on_road: bool,
 }
 
 /// The town run's facts.
@@ -396,9 +398,10 @@ fn allowed(name: &str, f: &Facts) -> bool {
                 && !p.kept_waiting
                 && !f.mule.wanted
                 && !others_visit
-                && !f.fight.under_attack
-                && !f.fight.targeted
-                && f.bodies.is_empty()
+                // On its road blows end no walk (the user: walk past, never cancel a journey;
+                // a_walk_back_to_the_area_goes_on_under_blows).
+                && (f.fight.on_road
+                    || (!f.fight.under_attack && !f.fight.targeted && f.bodies.is_empty()))
         }
         // A run holds the legs, even on a tick it gave a fight. A follower goes with its leader,
         // and an escort on a job walks to no ground of its own.
@@ -420,7 +423,7 @@ fn allowed(name: &str, f: &Facts) -> bool {
         // Its own gives go on; a new one waits for no target, no blows and no body open.
         "give" => f.giving || (!f.fight.swinging && !f.fight.under_attack && !f.looting),
         // The creature joins a fight, never starts one.
-        "summon" => f.fight.in_a_fight,
+        "summon" => f.fight.in_a_fight && !f.fight.on_road,
         // On a journey the top-ups wait: every cast roots the character where it stands, and one
         // with a hundred buffs to put back would never leave town. What is about to run out still
         // goes back up on the way (the urgent reflex).
@@ -651,6 +654,10 @@ impl Client {
                     .flatten()
                     .any(|g| (self.world.objects.get(&g)).is_none_or(|o| o.alive_or_unknown())),
                 in_a_fight: self.in_a_fight(),
+                on_road: self.autoplay.config.fight.walk_past_on_the_way
+                    && self.on_its_way()
+                    && self.escort_job().is_none()
+                    && !self.is_clearing_ground(),
             },
             escort_due: self.escort_due(now),
             run: self.run_facts(now),

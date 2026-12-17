@@ -109,6 +109,33 @@ fn a_town_run_under_way_holds_the_legs_from_exploring_and_grow() {
 }
 
 #[test]
+fn a_walk_back_to_the_area_goes_on_under_blows() {
+    // Hit on the walk into the Tusker Lacuna, the row was left out, its journey cancelled, and
+    // with no road everything about was fought (2026-12-17); a pet is summoned to no road either.
+    let hit = FightFacts {
+        under_attack: true,
+        in_a_fight: true,
+        ..Default::default()
+    };
+    let plan = decide(&Facts {
+        fight: FightFacts {
+            on_road: true,
+            ..hit
+        },
+        ..quiet()
+    });
+    assert!(plan.has_goal("keep to the area"), "{:?}", goals(&plan));
+    assert!(!plan.has_goal("summon"), "{:?}", goals(&plan));
+    // Stood off any road it is fought where it stands.
+    let plan = decide(&Facts {
+        fight: hit,
+        ..quiet()
+    });
+    assert!(!plan.has_goal("keep to the area"));
+    assert!(plan.has_goal("summon"));
+}
+
+#[test]
 fn a_town_run_that_may_not_happen_is_never_tried() {
     let plan = decide(&Facts {
         run: RunFacts::default(),

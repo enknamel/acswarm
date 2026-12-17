@@ -541,6 +541,41 @@ fn an_escort_goes_to_an_errand_by_the_planners_route_flown_high_and_lands_on_it(
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
+fn a_journey_with_no_job_is_flown_high_over_its_route_and_lands_at_its_end() {
+    // Parked, hunting alone, he walked 2.8 km of Tusker Island to the Lacuna through every pack
+    // on it (2026-12-17): any row's journey is flown high, not a job's only.
+    let mut c = testkit::character_of_level(testkit::game_data(), 120);
+    let (me, cell) = {
+        let at = Vec3::new(84.0, 84.0, 500.0) + ac_world::landblock_origin(HOLTBURG);
+        testkit::stand(&mut c, HOLTBURG, at - ac_world::landblock_origin(HOLTBURG));
+        crate::walk_trial::on_floor(&mut c, at)
+    };
+    testkit::stand(&mut c, cell, me - ac_world::landblock_origin(cell));
+    c.world.player_guid = Some(0x5000_0001);
+    let (at, cell) = crate::walk_trial::on_floor(&mut c, me + Vec3::new(400.0, 0.0, 500.0));
+    c.autoplay.running = Some("keep to the area");
+    assert!(c.journey_to(ac_world::Place { at, cell }, 3.0));
+    c.autoplay.running = None;
+    let mut high = f32::MIN;
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    for _ in 0..40 * 20 {
+        now += dt;
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(Duration::from_secs(5));
+        let p = c.my_position().unwrap();
+        let ground = c.travel_terrain().unwrap().0.height_at(p.truncate());
+        high = high.max(p.z - ground);
+    }
+    let p = c.my_position().unwrap();
+    assert!(high > 70.0, "flew {high:.0} m over the ground");
+    let off = p.truncate().distance(at.truncate());
+    assert!(off < 5.0, "at {p}, {off:.0} m off {at}");
+    assert!(!c.noclip(), "still flying at {p}");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
 fn an_escort_walks_a_job_leg_under_twenty_metres_never_flown_high() {
     // A 3 m walk back to the gathering took him up to 190 m and down; the user (2026-11-28):
     // a leg under 20 m is walked, longer ones flown high.
