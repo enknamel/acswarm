@@ -306,6 +306,18 @@ impl Client {
         }
     }
 
+    /// The muling row with autoplay off, for what the player picked (`set_mule_asked`): the press
+    /// of the button is the order, so the legs and the hands go to the mule for it.
+    pub(crate) fn load_mule_by_hand(&mut self, now: Instant) -> bool {
+        if self.autoplay.config.enabled || self.autoplay.muling.asked.is_empty() {
+            return false;
+        }
+        self.autoplay.running = Some("mule");
+        let on = self.autoplay_mule(now);
+        self.autoplay.running = None;
+        on
+    }
+
     /// To a mule with a delivery, and standing by it while it hands things over.
     fn fetch_from_mule(&mut self, meet: Meet) -> bool {
         let Some(me) = self.my_position() else {

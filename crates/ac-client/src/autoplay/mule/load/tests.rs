@@ -197,6 +197,40 @@ fn a_summoning_essence_kept_stays_with_the_summoner() {
 }
 
 #[test]
+fn what_the_player_picked_is_taken_to_the_mule_and_given_with_autoplay_off() {
+    let now = Instant::now();
+    let mut c = hunter();
+    c.autoplay.config.enabled = false;
+    c.autoplay.config.growth.mule_runs = false;
+    carried(
+        &mut c,
+        0x8000_0051,
+        "Rusty Mace",
+        kind::MELEE_WEAPON,
+        LootAction::Sell,
+    );
+    c.set_mule_asked(vec![0x8000_0051]);
+    assert!(c.is_mule_wanted(), "the pick wants a mule");
+    let place = mule_at(&mut c, 2.0);
+    c.set_mule_meet(Some(Meet {
+        name: "Mule".into(),
+        place,
+        shelf: None,
+    }));
+    c.tick_autoplay(now);
+    assert_eq!(
+        c.giving.as_ref().map(|g| g.to),
+        Some(MULE),
+        "nothing was given: {:?}",
+        c.autoplay.status
+    );
+    assert!(
+        c.autoplay.status.contains("loading"),
+        "the status was wiped"
+    );
+}
+
+#[test]
 fn a_low_pack_wants_a_mule_goes_to_it_loads_it_and_lets_it_go() {
     let now = Instant::now();
     let mut c = hunter();

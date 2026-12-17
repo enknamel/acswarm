@@ -751,7 +751,7 @@ impl Client {
             // (see [`Client::autoplay_by_hand`]). None of the rest runs:
             // the player has the legs and the hands. No row ran, so none is said to have acted.
             self.autoplay.step = None;
-            let helping = self.autoplay_by_hand(now);
+            let helping = self.autoplay_by_hand(now) || self.load_mule_by_hand(now);
             // The status goes with autoplay -- unless one of those wrote
             // it, or the vendoring panel is running a town run with
             // autoplay off, whose turns say what they are doing. Cleared
