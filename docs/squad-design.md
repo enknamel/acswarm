@@ -144,17 +144,22 @@ were `@create`d (their drops are in the data). Every timer is 72000 s (ace_world
 Asked for by the user on 2026-11-21: "The squad needs to form an xp sharing fellowship". This
 replaces the earlier "no fellowship for the squad".
 
-- **The eight, never Blargerton.** XP is shared only while every fellow is within 10 levels of the
-  founder, or all are 50+ (Fellowship.cs:451-492). Blargerton (122) in it would switch sharing off,
-  so it holds the squad only.
+- **The eight, never Blargerton**, but for the one case below. XP is shared only while every
+  fellow is within 10 levels of the founder, or all are 50+ (Fellowship.cs:451-492). Blargerton
+  (122) in it would switch sharing off, so it holds the squad only.
+- **While the squad hides in the dungeon he hunts (section 13), the fellowship is his.** He founds
+  one with share-XP asked and takes in only the members his XP is still shared with
+  (`leech_fellows`); he names himself founder (`SquadWord::founder`), so the squad's own founder
+  disbands (`squad_rival`). When the order ends he disbands his (only one he founded) and names
+  the squad's first member again. A member is in one fellowship at a time.
 - **Founded by the first of the squad** by name, Squad A of the chain (`is_squad_founder`), with
   share-XP asked (the founding's flag, Player_Fellowship.cs:19-28; Fellowship.cs:51-54). The rest
   accept the invitations (`autoplay_accept_invites`). A fellowship is closed: only its leader
   recruits (Fellowship.cs:65).
 - **The team's own recruiting**, not a new path: the founder gathers from the team's housekeeping,
   autoplay on or off and parked alike, since catch up holds a parked member's tick.
-- **The escort stays out.** He founds none and turns down every invitation, and the recruiter never
-  asks him.
+- **The escort stays out of the squad's own.** Outside section 13 he founds none; he turns down
+  every invitation always, and the recruiter never asks him.
 - **What it shares.** Fixed `AwardXP` is split flat across the fellows (Fellowship.cs:508-520).
   Level-scaled and no-share awards never touch the fellowship. Loot needs none: Blargerton's open
   and close lets the squad loot (Corpse.cs:207-233).
@@ -244,7 +249,8 @@ town. The fleet panel's Make squad button makes it for the session being played:
 
 The user approved all nine, with N = 20 m for rule 2. Between jobs (every member's 20 h timers
 running), the squad waits at a town lifestone, logged in, while Blargerton hunts alone; then he
-collects them for the next job. Follow-up answers the same day reshaped rules 1, 2 and 8 (section
+collects them for the next job. Since 2026-12-17, with a dungeon for his hunt, it hides in that
+dungeon instead and shares his XP (section 13). Follow-up answers the same day reshaped rules 1, 2 and 8 (section
 10): recovery, not timeouts; nothing fought on the road; jobs only when due for every member;
 drops for the squad alone. Anything beyond these is asked first.
 
@@ -298,7 +304,7 @@ found no way to him. He says his job (`EscortJob`: quest, squad by name, stage).
 
 | stage | he | the squad |
 |---|---|---|
-| Park | goes to the lifestone he is bound to (the squad's own town); once they are there and all sworn (an oath is sent from beside the patron), hunts alone | stands at it |
+| Park | goes to the lifestone he is bound to (the squad's own town); once they are there and all sworn (an oath is sent from beside the patron), hunts alone; with a dungeon for his hunt and all sworn, hunts alone at once and founds his XP fellowship (section 13) | stands at it; or hides past the bounds of the dungeon he hunts (section 13) |
 | Gather | goes to where they are parked | follows him |
 | Work | leads to each member's errand: a hunt while any still hunts, else a fetch while any still fetches, else the first member's hand-in by name; stands by there | does what he assigns it (`team/assign.rs`): hovers over his errand, or is sent down to it, its own (`Assignment::Errand`, `is_released`); calls on a giver only then |
 | Fetch | goes back to the member that died (it rises at its lifestone) or is stuck: lost or waited for, it gained no metre on him in 5 s (`is_stuck`) | follows |
@@ -408,6 +414,7 @@ step taken when none does. That step is always the stage's own, never another in
 | Group stage | Begins when | The escort is assigned | The squad is assigned | Ends when |
 |---|---|---|---|---|
 | Park | no job is part done, nor due for every member | go to the lifestone he is bound to, then hunt alone once all stand there sworn | stand at the stone | a job is part done or due for every member, all sworn: Gather |
+| Park, hiding (section 13) | parked, all sworn, his hunting area or ground a dungeon every member may enter, `Team.while_hunting` = `HideAndLeech` | hunt alone at once; found his XP fellowship with the members it is shared with | hide: into the dungeon, then 80 m above its top, held there | as Park; the order also ends when he hunts open ground or the setting changes: stand at the stone |
 | Gather | a job is due | go to where the squad stands | follow him, meeting him on the way; **NEW:** hover, if within 100 m of an errand with something to clear | all within 20 m of him, or hovering over the errand: Work |
 | Work, on the road | Gather done, or an errand done with more left | lead to the next errand (`errand_of`) | follow | he stands on the errand's landblock |
 | Work, clearing | something he would fight would notice the squad at the errand | clear it, flying back on if 40 m off | hover 80 m above it, within 100 m of it | nothing there would notice: at the errand |
@@ -431,6 +438,7 @@ from the board.
 |---|---|---|
 | Park, going to the stone | escort, team, buffs | walk to the stone |
 | Park, hunting alone | every row, as a hunter alone | grow |
+| Park, the squad hiding (section 13) | every row, as a hunter alone; his fellowship is seen to every tick (`is_fellowship_owed`) | grow |
 | Gather | escort, team (heals and protections, rules 4-5), buffs | go to the squad |
 | Work, on the road | escort, team, buffs; fight nothing (rule 1); **NEW:** no loot on the road ("ignores what he passes", section 10) | walk on along the route |
 | Work, clearing | escort, fight (only what is on him or a member, section 11), summon as fight, loot (bodies within 5 m), team, buffs | fly back to the errand and stand on it |
@@ -451,6 +459,7 @@ Its role already turns fight and the party restock off (sections 6, 10).
 | Stage | Rows allowed (plus the reflexes) | When none acts |
 |---|---|---|
 | Stand (Park, Halt) | team, buffs, read scrolls, town run between jobs if needed | stand at the stone |
+| Hide (Park, section 13) | catch up, follow, team, buffs; no town run from hiding | take the dungeon's portal, fly up out past its bounds, hold there |
 | Gather | catch up, follow, team, buffs | follow him; **NEW:** hover if the group says the errand is dangerous |
 | Follow (Work on the road, Fetch) | catch up, follow, team, buffs; holds while he fights (rule 6) | follow him |
 | Hover (Work, clearing) | team, buffs | hover 80 m above the errand |
@@ -495,3 +504,75 @@ Each on main with a test that fails without it:
 - Dead on a job he goes back to the squad (`watch_own_death`), which holds where it is.
 - He names the founder (`SquadWord::founder`); members found or give way by that one answer.
 - Already the group's own: the gather spot (`JobStage::Gather`) and the next errand (`errand_of`).
+
+## 13. Hidden in the dungeon he hunts, sharing his XP (the user's rule, 2026-12-17)
+
+The user's words: "For escorting on a hunting ground, I want the squad to go to the dungeon, then
+hide outside the dungeon bounds by flying. They should also be in an xp sharing fellowship with
+the escort. Escort will be hunting normally, squad stays hidden in the dungeon leeching xp from
+the escort."
+
+**The setting.** `Team.while_hunting` on the escort (`SquadIdle`): `HideAndLeech` by default, or
+`WaitInTown`. The autoplay panel shows it for the Escort role. It reaches the members as his
+assignment on the board (`Assignment::Hide { cell }`, a landblock alone), one order for all.
+
+**When the order stands** (`watch_hide`, the escort's housekeeping, every tick). All of:
+- his job stage is Park, and the setting is `HideAndLeech`;
+- every member is sworn (an oath is sent from beside the patron, at the stone);
+- flying is allowed by his movement rules;
+- he hunts a dungeon: his hunting area is a dungeon, else his ground is one entered by a portal
+  (`hunted_dungeon`). With no ground chosen (dead, between grounds) the last order stands, so the
+  squad is not walked to town and back; on open ground it ends;
+- every member may enter it by the game's rules (`quest_chain::can_enter`: each portal's level
+  band and flag) and a portal outdoors leads in. One kept out, none is sent;
+- it is a dungeon's own landblock, flat with no terrain (`WorldGrid::is_dungeon_block`). A dungeon
+  under a surface landblock is left out: flown up, a body would rise through the ground into an
+  outdoor cell.
+
+While it stands he is free to hunt alone at once, the squad not at the stone (`is_squad_parked`).
+Anything else leaves today's Park: the squad at the town lifestone.
+
+**What a member does** (`hide_for_escort`, in the follow rows; duty `MemberFollowing`).
+1. Outside the dungeon: its portal (`follow_into`, the nearest by `hunt::entrance`), the way
+   planned whole and its long walks flown high (`is_job_flown_high`).
+2. Inside: flying on, straight up out through the ceiling, then across to the hide spot, and held
+   there. Its cell stays the dungeon cell it left by (`Player::fly`).
+
+**The hide spot** (`hide_spot`): over the middle of the dungeon's collision bounds
+(`CollisionWorld::bounds`, every triangle of the block), 80 m above their top (`HIDE_PAST`). Every
+room lies at or under the top, so the spot is 80 m or more, in 3D, from any place a creature
+stands. Above, never below: a flight down sets down on each floor it meets.
+
+**Why nothing notices it there.** ACE starts a monster on a player only within its visual
+awareness, 18 m by default and 75 m at most (Monster_Awareness.cs:377, 382), measured in 3D
+between the two bodies (:288).
+
+**Why the XP is shared there.** For kill XP ACE gives a fellow nothing when one of the two is
+indoors and the other outdoors, or both are indoors in different landblocks; else a full share
+within 600 m on the flat (Fellowship.cs:639-668, `MaxDistance` :633). Indoors is the cell id the
+client reports (0x100 up), which the member keeps.
+
+**Who is in his fellowship** (`sharing_fellows`). Sharing is on only with every fellow at 50 or
+above, him too, or every fellow within 10 levels of him (Fellowship.cs:453-492;
+`fellowship_even_share_level`, PropertyManager.cs:624). He takes in the larger of those two sets,
+eight at most with himself the ninth (`MaxFellows`, Fellowship.cs:26), the highest levels left
+out. One in it that stops qualifying (levels gained) is dismissed. With nobody qualifying he
+founds none and the squad keeps its own. The server sets no distance on recruiting
+(Fellowship.cs:76-134), so members are asked on their way.
+
+**Leaving.** A job due gathers the squad as before: with all of it flying, the gathering spot is
+where he stands (`gather_spot`), in the dungeon, and each flies down to him. A town run or a death
+of his changes nothing: the squad stays hidden. Told to stand at the stone, a member's journey out
+is planned from the hide spot and flown to the dungeon's way out.
+
+**Tested offline** with the game's data, autoplay and body at 20 Hz in dungeon 0x01F6: up to the
+spot and held a minute in a cell of the dungeon; down to a gathering in it; to its Surface portal
+when told to stand in town.
+
+**Not yet checked on a live server.**
+- Whether ACE keeps a body flown out through a dungeon's ceiling where the client says, or holds
+  it at the wall (`update_object_server`, Player_Tick.cs:463-478). Outdoors the hover works live.
+- Whether its creatures, 80 m under, stay idle in practice, and the XP share as read above.
+- The fellowship hand-over both ways (his founded, the squad's disbanded, and back).
+- A squad under level 50 with an escort more than 10 levels above gets no XP by ACE's rule: it
+  hides and nobody is in his fellowship.
