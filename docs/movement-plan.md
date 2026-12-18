@@ -208,6 +208,9 @@ graph scope, and one meaning of "walkable".
   second's takeoff hold later.
 - A flight that stalls is planned again from where it stands by the planner, on foot first, never
   kept refused (the user, 2026-12-01: "Flying isn't always right. Always use the planner").
+- A body waiting out its takeoff's second on the floor is not stalled: the follower's clock of no
+  progress waits with it (`Ground::is_held`). Counted, each wait read as a stall, was planned
+  again on foot, and a step on foot began the wait anew (7 min at the Tusker Abode's exit).
 - A leader followed plans only hops his followers can take after him: portals, and of his recalls
   and gems only those every follower has one of its own landing alike (within 24 m, one
   landblock); a follower heard only on the board has none (`followable_hops`). A follower beside
