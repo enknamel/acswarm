@@ -298,11 +298,11 @@ found no way to him. He says his job (`EscortJob`: quest, squad by name, stage).
 
 | stage | he | the squad |
 |---|---|---|
-| Park | goes to the town lifestone nearest; once they are there and all sworn (an oath is sent from beside the patron), hunts alone | stands at it |
+| Park | goes to the lifestone he is bound to (the squad's own town); once they are there and all sworn (an oath is sent from beside the patron), hunts alone | stands at it |
 | Gather | goes to where they are parked | follows him |
 | Work | leads to each member's errand: a hunt while any still hunts, else a fetch while any still fetches, else the first member's hand-in by name; stands by there | does what he assigns it (`team/assign.rs`): hovers over his errand, or is sent down to it, its own (`Assignment::Errand`, `is_released`); calls on a giver only then |
 | Fetch | goes back to the member that died (it rises at its lifestone) or is stuck: lost or waited for, it gained no metre on him in 5 s (`is_stuck`) | follows |
-| Halt | goes to the town lifestone nearest and stands; status and a warning name the member and why | stands at it |
+| Halt | goes to the lifestone he is bound to and stands; status and a warning name the member and why | stands at it |
 
 - A job is the first of `Team.jobs` some members have done and others not (the rest finish it
   before anything new, user 2026-11-27), else the first whose timers run for no member; every
@@ -323,8 +323,7 @@ found no way to him. He says his job (`EscortJob`: quest, squad by name, stage).
 - While he leads (Work) and one is more than 20 m behind, he stands still until all are within
   10 m: a journey under way is put down and planned again once the squad is up. One on its way
   (closing on him) is waited for, never fetched.
-- The parking stone is chosen from where he last stood on the map (outdoors or in a building),
-  else a member outdoors; never from a dungeon's own coordinates (the Academy).
+- The parking stone is the lifestone he is bound to (the squad's own town), wherever he stands.
 - The Escort and Squad roles turn the party restock off: a member's empty pack would hold the
   party in Restocking, and growth (the pursuit's row) steps aside while it restocks.
 - Only quests with a timer belong in `Team.jobs`: one without never shows a member as done.
@@ -408,13 +407,13 @@ step taken when none does. That step is always the stage's own, never another in
 
 | Group stage | Begins when | The escort is assigned | The squad is assigned | Ends when |
 |---|---|---|---|---|
-| Park | no job is part done, nor due for every member | go to the nearest town lifestone, then hunt alone once all stand there sworn | stand at the stone | a job is part done or due for every member, all sworn: Gather |
+| Park | no job is part done, nor due for every member | go to the lifestone he is bound to, then hunt alone once all stand there sworn | stand at the stone | a job is part done or due for every member, all sworn: Gather |
 | Gather | a job is due | go to where the squad stands | follow him, meeting him on the way; **NEW:** hover, if within 100 m of an errand with something to clear | all within 20 m of him, or hovering over the errand: Work |
 | Work, on the road | Gather done, or an errand done with more left | lead to the next errand (`errand_of`) | follow | he stands on the errand's landblock |
 | Work, clearing | something he would fight would notice the squad at the errand | clear it, flying back on if 40 m off | hover 80 m above it, within 100 m of it | nothing there would notice: at the errand |
 | Work, at the errand | on its landblock, nothing to clear | stand by it; fight only what the job seeks or what is after the squad | do their errands: loot, pick up, hand in | every member has handed in: next job due, else Park |
 | Fetch | a member dead or stuck | go back for it | follow him | it is alive and within 20 m: Work |
-| Halt | a member gone from the board, unreachable, or its errand unable to go on | stand at the nearest town lifestone | stand at it | a human changes something |
+| Halt | a member gone from the board, unreachable, or its errand unable to go on | stand at the lifestone he is bound to | stand at it | a human changes something |
 
 **NEW: the group decides these once for everyone.** Today each member works them out for itself
 from the board.
