@@ -16,6 +16,9 @@ pub enum Assignment {
     Gather { cell: u32, at: Vec3 },
     /// Stand at this lifestone: the squad parked or halted.
     Stand { cell: u32, at: Vec3 },
+    /// Into the dungeon of landblock `cell` he hunts alone, then flown out past its bounds and
+    /// held there, out of every creature's reach, sharing his XP (section 13).
+    Hide { cell: u32 },
     /// Hold where it is, aloft if flying: he comes back to the squad from his death.
     Hold,
     /// Walk his route after him: a hunt's source, a dungeon, or flying refused.
@@ -40,10 +43,15 @@ impl Client {
         let flown = self.movement_rules.limits().noclip;
         let errand = (self.errand_ahead()).filter(|e| flown && e.is_pickup_outdoors());
         let down = self.member_let_down();
+        let hide = self.squad_hide();
         let of = |m: &super::view::Mate| match &job.stage {
-            JobStage::Park { cell, at } | JobStage::Halt { cell, at, .. } => Assignment::Stand {
-                cell: *cell,
-                at: *at,
+            // Parked, the hide order stands for all at once (`squad_hide`, none while halted).
+            JobStage::Park { cell, at } | JobStage::Halt { cell, at, .. } => match hide {
+                Some(cell) => Assignment::Hide { cell },
+                None => Assignment::Stand {
+                    cell: *cell,
+                    at: *at,
+                },
             },
             _ if self.autoplay.escort_returning => Assignment::Hold,
             JobStage::Gather { cell, at } => Assignment::Gather {
@@ -89,6 +97,7 @@ impl Assignment {
             Gather { cell, at } => (0, *cell, *at),
             Stand { cell, at } => (1, *cell, *at),
             Hold => (2, 0, Vec3::ZERO),
+            Hide { cell } => (5, *cell, Vec3::ZERO),
             Follow => (3, 0, Vec3::ZERO),
             Hover { errand } | Protect { errand, .. } | Errand { errand } => {
                 (4, errand.cell, errand.at)

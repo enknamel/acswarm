@@ -31,7 +31,7 @@ impl Client {
                 job: self.autoplay.job.clone(),
                 clearing: self.errand_to_clear(),
                 assigned: self.assignments(),
-                founder: self.squad().first().map(|m| m.name.clone()),
+                founder: self.squad_founder(),
                 fighting: self.is_escort_fighting(Instant::now()),
                 ..Default::default()
             };

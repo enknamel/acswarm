@@ -134,7 +134,7 @@ pub enum Duty {
     EscortAtErrand,
     /// A squad member standing at the stone, parked or halted.
     MemberStanding,
-    /// A squad member waiting, following or hovering.
+    /// A squad member waiting, following, hovering or hiding.
     MemberFollowing,
     /// A squad member at a hunt errand.
     MemberAtHunt,
@@ -184,6 +184,8 @@ impl Client {
             return Duty::Free;
         };
         match job.stage {
+            // Sent to hide in the dungeon he hunts: the follow rows take it there and hold it.
+            JobStage::Park { .. } if self.squad_hideout().is_some() => Duty::MemberFollowing,
             JobStage::Park { .. } | JobStage::Halt { .. } => Duty::MemberStanding,
             JobStage::Gather { .. } | JobStage::Fetch { .. } => Duty::MemberFollowing,
             JobStage::Work if self.is_released() => Duty::MemberOnErrand,
@@ -300,6 +302,8 @@ impl Client {
             "do the errand"
         } else if self.autoplay.hover.is_some() {
             "hover"
+        } else if self.squad_hideout().is_some() {
+            "hide"
         } else {
             "follow"
         }

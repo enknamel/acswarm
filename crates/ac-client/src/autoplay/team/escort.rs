@@ -2,7 +2,7 @@
 //! every member of the squad, which goes everywhere together, so their timers stay in step. The
 //! escort leads to each member's errand, kills only at a hunt's source, fetches a member that died
 //! or lost the way, and halts at a town lifestone when one cannot be fetched. Between jobs the
-//! squad is parked at a town lifestone while the escort hunts alone. The members' side: `escorted`.
+//! squad parks at a town lifestone or hides in his dungeon (`hide`). Members' side: `escorted`.
 
 use std::time::{Duration, Instant};
 
@@ -48,7 +48,7 @@ pub enum JobStage {
     Work,
     /// The squad goes back with him for `who`: dead, or with no way to him.
     Fetch { who: String },
-    /// The squad waits at a town lifestone, logged in, while he hunts alone.
+    /// The squad waits at a town lifestone, or hides in the dungeon he hunts (`Assignment::Hide`).
     Park { cell: u32, at: Vec3 },
     /// Everyone waits at a town lifestone for a human: `why` names the member.
     Halt { cell: u32, at: Vec3, why: String },
@@ -440,6 +440,7 @@ impl Client {
         if !team.enabled || team.role != Role::Escort || !self.autoplay.team.leader {
             // No escort now, no retreat of his: left set, his heals ran to its end for good.
             self.autoplay.retreating = false;
+            self.autoplay.squad_hide = None;
             return;
         }
         let Some(me) = self.my_position() else { return };
@@ -476,6 +477,7 @@ impl Client {
             self.autoplay.note(said, now);
             self.autoplay.job = Some(next);
         }
+        self.watch_hide(&squad);
     }
 
     /// Rule 2's wait, held from one past `ESCORT_BEHIND` until all are inside `squad_inner()`, and
@@ -801,9 +803,11 @@ impl Client {
         }
     }
 
-    /// Whether the whole squad stands sworn at the stone `at`, parked: he is free to hunt alone.
+    /// Whether the whole squad stands sworn at the stone `at`, parked, or is sent to hide in the
+    /// dungeon he hunts (`squad_hide`): he is free to hunt alone.
     fn is_squad_parked(&self, at: Vec3) -> bool {
-        (self.squad().iter()).all(|m| m.squad.sworn && m.world.distance(at) <= ESCORT_PARKED)
+        self.squad_hide().is_some()
+            || (self.squad().iter()).all(|m| m.squad.sworn && m.world.distance(at) <= ESCORT_PARKED)
     }
 
     /// Whether he stands idle at his stage's place for the squad, within `ESCORT_BEHIND` of it (room

@@ -16,7 +16,7 @@ One `Client` per game session: connection, `World`, body, the manual actions a U
 - once no leader is followed, whatever switched it off: `stop_following()`, which lets go of only
   the walk and the journey following planted; on the tick one is, its own plans for the road go
 - with the team on, even with autoplay off: `autoplay_accept_invites()`, and `autoplay_fellowship()`
-  for a leader played by hand, and a squad's founder (`is_squad_founder`) always; always `autoplay_close_unwanted_window()`
+  for a leader played by hand, and a squad's founder or escort (`is_fellowship_owed`) always; always `autoplay_close_unwanted_window()`
 - with autoplay off, `autoplay_by_hand()`: the team rules a player keeps, and then it returns, as
   it does with no character in the world
 - `autoplay_watch_the_ground()`, then `perceive()`: what any row reads, kept current every tick
@@ -84,8 +84,8 @@ target covers its submodules, and a rule's own status line (`note`, `say`) comes
 | ammo | `ready_ammo`, `autoplay_craft_ammo`, `choose_recipe`, `ammo_carried` | `autoplay/hands/ammo.rs` | `Autoplay.crafting`, `Autoplay.wanted_ammo` | arrow | autoplay::hands::ammo | ammo |
 | healing | `autoplay_survive`, `choose_heal`, `self_heals`, `autoplay_vitals`, `bar_under_slider` | `autoplay/vitals/heal.rs`, `autoplay/vitals/floors.rs` | `Autoplay.config.survive`, `Autoplay.last_heal`, `Autoplay.last_vital` | heal, floors | autoplay::vitals::heal | heal, vitals |
 | buffs | `autoplay_buff`, `wanted_buffs`, `due_buff`, `wanted`, `autoplay_mana_stones` | `autoplay/vitals/buffs.rs`, `buffs.rs`, `autoplay/mana_stones.rs` | `Autoplay.config.buffs`, `Autoplay.last_buff`, `Autoplay.item_buffs`, `Autoplay.mana_stones` | buff | autoplay::vitals::buffs | buff |
-| recruiting | `autoplay_fellowship`, `autoplay_accept_invites`, `next_invitee`, `hear_recruit_refusal` | `autoplay/team/fellowship.rs` | `Autoplay.recruited`, `Autoplay.held_off`, `Team.fellowship` | invit | autoplay::team::fellowship | recruit |
-| team board, escort jobs | `autoplay_team`, `leader_mate`, `worst_hurt`, `rival_leader`, `autoplay_escort`, `autoplay_escort_job`, `autoplay_buff_squad`, `squad_word`, `autoplay_take_job`, `is_released` | `autoplay/team/mod.rs`, `autoplay/team/view.rs`, `crates/ac-plugin/src/team.rs`, `autoplay/team/escort.rs`, `autoplay/team/escorted.rs` | `Autoplay.team` (`TeamView.mates`), `Config.team`, `Autoplay.job`, `Team.jobs`, `Mate.squad` | leader, escort | autoplay::team | mate |
+| recruiting | `autoplay_fellowship`, `autoplay_accept_invites`, `next_invitee`, `hear_recruit_refusal`, `leech_fellows` | `autoplay/team/fellowship.rs` | `Autoplay.recruited`, `Autoplay.held_off`, `Team.fellowship` | invit | autoplay::team::fellowship | recruit |
+| team board, escort jobs | `autoplay_team`, `leader_mate`, `worst_hurt`, `rival_leader`, `autoplay_escort`, `autoplay_escort_job`, `autoplay_buff_squad`, `squad_word`, `autoplay_take_job`, `is_released`, `watch_hide`, `hide_for_escort` | `autoplay/team/mod.rs`, `autoplay/team/view.rs`, `crates/ac-plugin/src/team.rs`, `autoplay/team/escort.rs`, `autoplay/team/escorted.rs`, `autoplay/team/hide.rs` | `Autoplay.team` (`TeamView.mates`), `Config.team`, `Autoplay.job`, `Team.jobs`, `Team.while_hunting`, `Autoplay.squad_hide`, `Mate.squad` | leader, escort, hide:: | autoplay::team | mate |
 | fellowship planner | `plan_for_team`, `take_orders`, `assign_targets`, `deal_bodies`, `stragglers` | `autoplay/team/orders.rs`, `plan.rs` | `Autoplay.planner`, `Autoplay.orders` | plan:: | autoplay::team::orders | plan, order |
 | follow, the party's one journey | `autoplay_follow`, `stop_following`, `followed_leader`, `is_led`, `team_leader`, `follow_break`, `follow_into`, `party_means` | `autoplay/team/follow.rs`, `autoplay/team/party.rs` | `Autoplay.follow_trip`, `Autoplay.followed`, `Team.follow`, `Client.going` (`FOLLOW_ROWS`' walks) | follow | autoplay::team::follow | follow |
 | played by hand | `autoplay_by_hand`, `autoplay_assist` | `autoplay/team/by_hand.rs` | `Team.follow`, `Team.focus_fire` | by_hand | autoplay::team::by_hand | assist |
@@ -164,7 +164,7 @@ target covers its submodules, and a rule's own status line (`note`, `say`) comes
   vitae's `shy_of()`); `can_keep_target()` holds the fight in hand, wherever the leader is.
 - Going with the leader, `is_led()`: keep to the area (bar into its dungeon after a leader in it),
   resume the journey, explore and a ground step aside, none is put aside; the area limits its fights.
-  An escort's squad (docs/squad-design.md) follows it into dungeons (`follow_into()`), holds while it fights, parks, and does its own errand once the escort stands at it (`is_released()`); on a job's road the escort fights nothing (`autoplay_escort()`).
+  An escort's squad (docs/squad-design.md) follows it into dungeons (`follow_into()`), holds while it fights, parks (hidden past the bounds of a dungeon he hunts alone, in his XP fellowship: `hide_for_escort()`), and does its own errand once the escort stands at it (`is_released()`); on a job's road the escort fights nothing (`autoplay_escort()`).
 - Played by hand, `autoplay_by_hand()`: with autoplay off only the team's own rules run -- invites,
   a leader's or squad founder's fellowship, following (an escort's squad: none, it is his errands), assisting and recounting what it is short of (`autoplay_stock`). Nothing takes the legs or the hands for an errand
   of its own (no town run, ground, experience spent, weapon changed, target picked) but the player's pick for a mule (`load_mule_by_hand()`).

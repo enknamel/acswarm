@@ -1,6 +1,6 @@
 use super::{
-    next_invitee, rival_leader, HELD_OFF_FIRST, RECRUIT_AGAIN, RECRUIT_FLOOR, TEAM_OPTIONS,
-    YIELD_AFTER,
+    next_invitee, rival_leader, sharing_fellows, HELD_OFF_FIRST, RECRUIT_AGAIN, RECRUIT_FLOOR,
+    TEAM_OPTIONS, YIELD_AFTER,
 };
 use crate::autoplay::{Mate, TeamView};
 use crate::did::Patience;
@@ -764,4 +764,149 @@ fn the_squad_founder_is_the_one_its_escort_names_not_one_each_member_works_out()
     assert!(!b.is_squad_founder(), "the escort names A");
     b.autoplay.team.mates[0].squad.founder = None;
     assert!(!b.is_squad_founder(), "none named yet: none founds");
+}
+
+#[test]
+fn an_escort_takes_in_only_fellows_his_xp_is_still_shared_with() {
+    // Fellowship.cs:453-492: shared with all at 50 up, or all within 10 levels of the leader; one
+    // outside both switches it off for everyone. MaxFellows 9 (:26): he and eight.
+    let at = |levels: &[u32]| -> Vec<(u32, u32)> { (1u32..).zip(levels.iter().copied()).collect() };
+    assert_eq!(sharing_fellows(122, &at(&[1, 20, 49])), Vec::<u32>::new());
+    assert_eq!(sharing_fellows(122, &at(&[50, 49, 75])), vec![1, 3]);
+    assert_eq!(sharing_fellows(45, &at(&[36, 40, 55, 56])), vec![1, 2, 3]);
+    // Both rules cannot hold at once: the one that takes more in.
+    assert_eq!(sharing_fellows(55, &at(&[45, 46, 47, 70])), vec![1, 2, 3]);
+    assert_eq!(sharing_fellows(55, &at(&[45, 60, 70])), vec![2, 3]);
+    // Not yet heard (level 0): not asked.
+    assert_eq!(sharing_fellows(5, &at(&[0, 3])), vec![2]);
+    // Nine that would share: the highest is left out.
+    let nine = at(&[50, 51, 52, 53, 99, 54, 55, 56, 57]);
+    let taken = sharing_fellows(122, &nine);
+    assert_eq!(taken.len(), 8);
+    assert!(!taken.contains(&5), "the level 99 was taken: {taken:?}");
+}
+
+/// An escort of level 60 named Blargerton, his squad on the board at `levels` (Squad A on, guids
+/// from 0x5000_0010), each in the squad's own fellowship, ordered to hide.
+fn escort_of_a_hidden_squad(levels: &[u32]) -> Client {
+    let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 60);
+    crate::testkit::stand(&mut c, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    c.world.stats.name = "Blargerton".into();
+    let team = &mut c.autoplay.config.team;
+    team.enabled = true;
+    team.role = crate::autoplay::Role::Escort;
+    team.lead = true;
+    team.fellowship = false;
+    let squad = (0x5000_0010..)
+        .zip(levels)
+        .zip('A'..)
+        .map(|((guid, level), letter)| {
+            let mut m = crate::testkit::mate(guid, &format!("Squad {letter}"));
+            m.following = true;
+            m.in_fellowship = true;
+            // Up past the dungeon's bounds, far from him.
+            m.world = glam::Vec3::new(0.0, 0.0, 500.0);
+            m.squad.level = *level;
+            m
+        });
+    c.autoplay.team = crate::testkit::view_of(squad.collect());
+    c.autoplay.team.leader = true;
+    c.autoplay.team.settled = true;
+    c.autoplay.squad_hide = Some(0x01F6_0000);
+    c
+}
+
+/// The body of each `action` queued.
+fn sent(c: &Client, action: u32) -> Vec<Vec<u8>> {
+    let word = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    (c.session.queued().iter())
+        .filter(|(_, b)| b.len() >= 12 && word(b, 0) == 0xF7B1 && word(b, 8) == action)
+        .map(|(_, b)| b[12..].to_vec())
+        .collect()
+}
+
+#[test]
+fn an_escort_whose_squad_hides_founds_one_xp_sharing_fellowship_and_the_squads_own_comes_back() {
+    // The user (2026-12-17): hidden in his dungeon the squad is "in an xp sharing fellowship with
+    // the escort". Squad C, 30 levels under him, would switch the sharing off: never asked.
+    let t0 = Instant::now();
+    let mut c = escort_of_a_hidden_squad(&[55, 50, 30]);
+    let (a, b, low) = (0x5000_0010, 0x5000_0011, 0x5000_0012);
+    assert_eq!(c.leech_fellows(), vec![b, a]);
+    // He names himself founder, so the squad's own gives way (`squad_rival`), and founds at once,
+    // the squad still in its own.
+    assert_eq!(c.squad_word().founder.as_deref(), Some("Blargerton"));
+    assert!(c.is_fellowship_owed());
+    assert!(c.autoplay_fellowship(t0), "{}", c.autoplay.status);
+    assert_eq!(foundings(&c), [1], "share-XP asked at the founding");
+    // His stands, the squad's is disbanded: each free member is asked, wherever it hides.
+    leading_a_fellowship(&mut c, &[], t0);
+    c.autoplay.config.team.fellowship = false;
+    for m in &mut c.autoplay.team.mates {
+        m.in_fellowship = false;
+    }
+    // Each is asked once the one before is in; with both in, nobody.
+    let mut at = t0;
+    for joined in [&[][..], &[a][..], &[a, b][..]] {
+        at += RECRUIT_AGAIN;
+        leading_a_fellowship(&mut c, joined, t0);
+        c.autoplay.config.team.fellowship = false;
+        c.autoplay_fellowship(at);
+    }
+    let recruit = ac_net::messages::action::FELLOWSHIP_RECRUIT;
+    let asked: std::collections::BTreeSet<Vec<u8>> = sent(&c, recruit).into_iter().collect();
+    let want = [a, b].map(|g: u32| g.to_le_bytes().to_vec());
+    assert_eq!(asked, want.into_iter().collect(), "Squad C at 30 was asked");
+    // One in it that he no longer shares with (levels gained) is dismissed.
+    leading_a_fellowship(&mut c, &[a, b, low], at);
+    c.autoplay.config.team.fellowship = false;
+    c.autoplay.last_recruit = None;
+    assert!(c.autoplay_fellowship(at));
+    let dismiss = ac_net::messages::action::FELLOWSHIP_DISMISS;
+    assert_eq!(sent(&c, dismiss), vec![low.to_le_bytes().to_vec()]);
+    // A job taken, the order ends: his is disbanded and the squad's first founds its own again.
+    c.autoplay.squad_hide = None;
+    assert_eq!(c.squad_word().founder.as_deref(), Some("Squad A"));
+    assert!(c.autoplay_fellowship(at));
+    let quit = ac_net::messages::action::FELLOWSHIP_QUIT;
+    assert_eq!(
+        sent(&c, quit),
+        vec![1u32.to_le_bytes().to_vec()],
+        "not disbanded"
+    );
+    assert!(c.autoplay.founded.is_none());
+}
+
+#[test]
+fn an_escort_whose_hidden_squad_would_share_nothing_leaves_it_its_own_fellowship() {
+    let t0 = Instant::now();
+    let mut c = escort_of_a_hidden_squad(&[5, 12]);
+    assert!(c.leech_fellows().is_empty());
+    assert_eq!(c.squad_word().founder.as_deref(), Some("Squad A"));
+    assert!(!c.autoplay_fellowship(t0));
+    assert!(foundings(&c).is_empty());
+}
+
+#[test]
+fn a_hiding_squads_founder_gives_its_fellowship_up_to_its_escorts_on_its_own_tick() {
+    // Parked, catch up holds its tick and it is the named founder no more: the housekeeping
+    // still sees to the fellowship it leads (`is_fellowship_owed`).
+    let t0 = Instant::now();
+    let mut a = squad_member("Blargerton Squad A", &["Blargerton Squad B"], true, true);
+    leading_a_fellowship(&mut a, &[0x5000_0010], t0);
+    a.autoplay.team.mates[0].squad.founder = Some("Blargerton".into());
+    a.autoplay.team.mates[0].in_fellowship = true;
+    // His own guid: the builder's is the test character's (`testkit::ME`).
+    a.autoplay.team.mates[0].guid = 0x5000_0099;
+    a.autoplay.team.mates[1].in_fellowship = true;
+    a.tick_autoplay(t0);
+    a.tick_autoplay(t0 + YIELD_AFTER);
+    let quit = ac_net::messages::action::FELLOWSHIP_QUIT;
+    assert_eq!(
+        sent(&a, quit),
+        vec![1u32.to_le_bytes().to_vec()],
+        "{}",
+        a.autoplay.status
+    );
+    assert!(a.autoplay.founded.is_none());
 }

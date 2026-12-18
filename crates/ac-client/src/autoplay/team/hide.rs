@@ -1,0 +1,171 @@
+//! A squad hidden while its escort hunts a dungeon alone between jobs (docs/squad-design.md
+//! section 13): he orders it into the dungeon (`Assignment::Hide`), and each member flies out
+//! past its bounds and holds there, past every creature's awareness, in a cell of the dungeon
+//! still, so his fellowship shares his XP with it (`leech_fellows`).
+
+use std::time::Instant;
+
+use glam::Vec3;
+
+use super::assign::Assignment;
+use super::escort::JobStage;
+use super::view::Mate;
+use crate::autoplay::{Doing, Role, SquadIdle};
+use crate::body::server_walk::reached;
+use crate::{Client, Goal};
+
+/// Metres past a dungeon's bounds its squad hides: past the widest creature awareness, 75 m
+/// (`VisualAwarenessRange_Highest`, Monster_Awareness.cs:382), which ACE measures in 3D (:288).
+pub(crate) const HIDE_PAST: f32 = super::hover::HOVER_ABOVE;
+
+/// Where a squad hides for a dungeon whose geometry lies within `lo..hi` (world): over its
+/// middle, [`HIDE_PAST`] above its top. Above, never below: a flight down sets down on each floor.
+pub(crate) fn hide_spot(lo: Vec3, hi: Vec3) -> Vec3 {
+    let mid = (lo + hi) / 2.0;
+    Vec3::new(mid.x, mid.y, hi.z + HIDE_PAST)
+}
+
+impl Client {
+    /// The dungeon (landblock, `xxyy0000`) an escort's squad hides in while he hunts alone,
+    /// parked: his one order for every member (`Assignment::Hide`), kept by `watch_hide`.
+    pub(crate) fn squad_hide(&self) -> Option<u32> {
+        let team = &self.autoplay.config.team;
+        (self.autoplay.squad_hide).filter(|_| team.enabled && team.role == Role::Escort)
+    }
+
+    /// Where he hunts: `Some(Some(block))` a dungeon (his hunting area's, else his ground's when
+    /// a portal leads into it), `Some(None)` open ground, `None` with neither chosen.
+    fn hunted_dungeon(&self) -> Option<Option<u32>> {
+        use crate::hunt::Shape;
+        if let Some(area) = self.hunting_area() {
+            return Some(match &area.shape {
+                Shape::Dungeon { landblock, .. } => Some(landblock & 0xFFFF_0000),
+                Shape::Outline { .. } => None,
+            });
+        }
+        // A ground is named by its landblock's high half (`Ground::landblock`).
+        let (ground, ..) = self.hunting_ground()?;
+        let dungeon = ac_world::hunting::at(ground).is_some_and(|g| g.is_dungeon());
+        Some(dungeon.then_some(ground << 16))
+    }
+
+    /// Whether `block` is a dungeon's own landblock, flat with no terrain to rise through: a
+    /// body flown up out of one keeps its cell (`Player::fly`). Unknown with no world grid: yes.
+    fn is_dungeon_block(&mut self, block: u32) -> bool {
+        self.travel_terrain()
+            .is_none_or(|(grid, _)| grid.is_dungeon_block(block))
+    }
+
+    /// Housekeeping: his hide order for `squad`. Parked with `SquadIdle::HideAndLeech`, all sworn,
+    /// flying allowed: the dungeon he hunts if it lets every member in; between grounds, the last.
+    pub(super) fn watch_hide(&mut self, squad: &[Mate]) {
+        let team = &self.autoplay.config.team;
+        let parked =
+            (self.autoplay.job.as_ref()).is_some_and(|j| matches!(j.stage, JobStage::Park { .. }));
+        let asked = team.while_hunting == SquadIdle::HideAndLeech
+            && parked
+            && self.movement_rules.limits().noclip;
+        let ready = !squad.is_empty() && squad.iter().all(|m| m.squad.sworn);
+        if !asked || !ready {
+            self.autoplay.squad_hide = None;
+            return;
+        }
+        let block = match self.hunted_dungeon() {
+            Some(hunted) => hunted,
+            None => self.autoplay.squad_hide,
+        };
+        // By the game's rules (`quest_chain::can_enter`): one member kept out, none is sent.
+        let lets_in = |b: u32| {
+            crate::hunt::entrance(b, glam::Vec2::ZERO).is_some()
+                && (squad.iter()).all(|m| {
+                    ac_world::quest_chain::can_enter(b >> 16, m.squad.level, &m.squad.flags)
+                })
+        };
+        let block = block.filter(|b| lets_in(*b));
+        self.autoplay.squad_hide = block.filter(|b| self.is_dungeon_block(*b));
+    }
+
+    /// The dungeon (landblock) this squad member is ordered to hide in (`Assignment::Hide`).
+    pub(crate) fn squad_hideout(&self) -> Option<u32> {
+        match self.assignment()? {
+            Assignment::Hide { cell } => Some(cell & 0xFFFF_0000),
+            _ => None,
+        }
+    }
+
+    /// The hide spot of the dungeon `block` this member stands in (`hide_spot` of its collision's
+    /// bounds), worked out once; `None` for a block that is no dungeon's own.
+    fn hideout_spot(&mut self, block: u32) -> Option<Vec3> {
+        if let Some((_, spot)) = self.autoplay.hide.filter(|(b, _)| *b == block) {
+            return Some(spot);
+        }
+        let assets = self.assets.clone();
+        let world = self.player.as_mut()?.collision(&assets, block)?;
+        let (lo, hi) = world.bounds().filter(|_| world.dungeon)?;
+        let spot = hide_spot(lo, hi);
+        self.autoplay.hide = Some((block, spot));
+        Some(spot)
+    }
+
+    /// Its escort `leader`'s hide order done: into his dungeon by its portal, then flown straight
+    /// up and out past its bounds, and held there. True while ordered; false with flying refused.
+    pub(crate) fn hide_for_escort(&mut self, leader: &Mate, now: Instant) -> bool {
+        let Some(block) = self.squad_hideout() else {
+            self.autoplay.hide = None;
+            return false;
+        };
+        let (Some(me), Some(pl)) = (self.my_position(), self.player.as_ref()) else {
+            return false;
+        };
+        let owner = self.step_owner();
+        if !pl.is_indoors() || pl.landblock() != block {
+            self.autoplay.hide = None;
+            // Its portal, the way planned whole and flown high (`is_job_flown_high`).
+            if !self.follow_into(block, &leader.name, me, now) {
+                self.stop_going(Some(owner), "no way into the escort's dungeon");
+                let line = format!("no way into the dungeon {} hunts", leader.name);
+                self.autoplay.say(Doing::Following, line);
+            }
+            return true;
+        }
+        let Some(spot) = self.hideout_spot(block) else {
+            self.stop_going(Some(owner), "no bounds to hide past");
+            return true;
+        };
+        if !self.set_noclip(true) {
+            return false;
+        }
+        if reached(me, spot, crate::travel::ARRIVE) {
+            self.stop_going(Some(owner), "hidden past the dungeon's bounds");
+            let line = format!("hidden out of reach while {} hunts", leader.name);
+            self.autoplay.say(Doing::Following, line);
+            return true;
+        }
+        if self.traveling() {
+            self.cancel_travel();
+        }
+        // Straight up first, out through the ceiling: across inside it would pass every room.
+        let to = match me.z < spot.z - 1.0 {
+            true => Vec3::new(me.x, me.y, spot.z),
+            false => spot,
+        };
+        // Named by the dungeon's block: flown out of its rooms the body keeps the cell it left by.
+        let goal = Goal::At {
+            place: ac_world::Place {
+                at: to,
+                cell: block,
+            },
+            within: ac_nav::steering::ARRIVE,
+        };
+        let _ = self.go(owner, goal, now);
+        let line = format!(
+            "flying out past the dungeon's bounds to hide for {}",
+            leader.name
+        );
+        self.autoplay.say(Doing::Following, line);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests;

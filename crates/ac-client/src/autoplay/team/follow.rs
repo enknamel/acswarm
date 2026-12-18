@@ -381,6 +381,11 @@ impl Client {
                 self.autoplay.say(Doing::Following, line);
                 return true;
             }
+            // Parked while he hunts a dungeon alone, it hides past its bounds (squad-design 13).
+            if self.hide_for_escort(&leader, now) {
+                self.leave_his_route();
+                return true;
+            }
             if self.squad_stand().is_some() {
                 self.leave_his_route();
                 return self.stand_for_escort(now);
@@ -517,7 +522,8 @@ impl Client {
             let indoors = leader.cell & 0xFFFF >= 0x100;
             let my_block = self.player.as_ref().map(|p| p.landblock());
             if indoors && my_block != Some(leader.cell & 0xFFFF_0000) {
-                if leader.role == Role::Escort && self.follow_into(&leader, me, now) {
+                let after = &leader.name;
+                if leader.role == Role::Escort && self.follow_into(leader.cell, after, me, now) {
                     return true;
                 }
                 self.stop_going(Some(self.step_owner()), "the leader is indoors elsewhere");
@@ -767,24 +773,31 @@ impl Client {
         self.autoplay.lead_track = Some(track);
     }
 
-    /// After an escort into the dungeon it stands in, through the portal nearest (`hunt::entrance`),
-    /// the visit planning the way there whole as keep_to_area's does. False with no way in.
-    fn follow_into(&mut self, leader: &Mate, me: glam::Vec3, now: Instant) -> bool {
+    /// After the escort named `after` into the dungeon of `cell`, where he stands or hunts, through
+    /// the portal nearest (`hunt::entrance`), the visit planning the way there whole as
+    /// keep_to_area's does. False with no way in.
+    pub(super) fn follow_into(
+        &mut self,
+        cell: u32,
+        after: &str,
+        me: glam::Vec3,
+        now: Instant,
+    ) -> bool {
         if self.visiting().is_some() {
             if self.is_own_visit() {
                 self.tick_visit(now);
             }
             return true;
         }
-        let Some(portal) = crate::hunt::entrance(leader.cell, me.truncate()) else {
+        let Some(portal) = crate::hunt::entrance(cell, me.truncate()) else {
             return false;
         };
         if !self.visit_portal(portal) {
-            let why = format!("no way to {} after {}", portal.name, leader.name);
+            let why = format!("no way to {} after {after}", portal.name);
             self.autoplay.note(why, now);
             return false;
         }
-        let into = format!("into {} after {}", portal.name, leader.name);
+        let into = format!("into {} after {after}", portal.name);
         self.autoplay.say(Doing::Following, into);
         true
     }

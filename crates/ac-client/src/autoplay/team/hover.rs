@@ -109,10 +109,13 @@ impl Client {
     }
 
     /// Whether this character's journeys are flown high (`is_walk_flown_high`): an escort on a
-    /// job's way, or a member of his squad (the user: fly above ground for safety on a route).
+    /// job's way, or a member of his squad (the user: fly above ground for safety on a route),
+    /// on a job or sent to hide in the dungeon he hunts.
     pub(crate) fn is_job_flown_high(&self) -> bool {
         let together = |j: &EscortJob| j.stage.is_together();
-        self.escort_job().is_some() || self.escorted_job().is_some_and(together)
+        self.escort_job().is_some()
+            || self.escorted_job().is_some_and(together)
+            || self.squad_hideout().is_some()
     }
 
     /// Where the squad gathers for his gathering at `at` (cell `cell`): [`HOVER_ABOVE`] over it

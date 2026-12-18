@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::quest_book::{self, BookState, BookView, Me};
 use super::{caption, title, title_bar, window, Source};
 use crate::{egui, Client, Ctx, Plugin, Settings};
-use ac_client::autoplay::{Buffs, Config, Fight, Loot, Role, Style, Survive};
+use ac_client::autoplay::{Buffs, Config, Fight, Loot, Role, SquadIdle, Style, Survive};
 use ac_client::logistics::Plan;
 
 /// What the panel draws: the rules, what the character is doing, and how
@@ -545,6 +545,26 @@ pub(crate) fn draw(
                             }
                         });
                 });
+                if cfg.team.role == Role::Escort {
+                    ui.horizontal(|ui| {
+                        ui.label("squad, while he hunts");
+                        egui::ComboBox::from_id_salt("autoplay.while_hunting")
+                            .selected_text(cfg.team.while_hunting.label())
+                            .show_ui(ui, |ui| {
+                                for idle in [SquadIdle::HideAndLeech, SquadIdle::WaitInTown] {
+                                    let said = idle.label();
+                                    ui.selectable_value(&mut cfg.team.while_hunting, idle, said);
+                                }
+                            });
+                    })
+                    .response
+                    .on_hover_text(
+                        "Between jobs, with a dungeon for his hunting area or ground: the \
+                         squad flies out past its bounds, out of every creature's reach, \
+                         and shares his XP in one fellowship. On open ground, or told to \
+                         wait, it stands at the town lifestone",
+                    );
+                }
                 ui.checkbox(&mut cfg.team.focus_fire, "fight what the leader fights")
                     .on_hover_text(
                         "The leader is the one that leads, else whoever's name sorts \

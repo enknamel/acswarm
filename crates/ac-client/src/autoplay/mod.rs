@@ -68,8 +68,8 @@ mod vitals;
 
 pub use cast::cast_problem;
 pub use config::{
-    quest_ends, Buffs, Config, Fight, Loot, Pursuit, QuestEnd, Quests, Role, Style, Survive, Team,
-    ITEM_GOAL,
+    quest_ends, Buffs, Config, Fight, Loot, Pursuit, QuestEnd, Quests, Role, SquadIdle, Style,
+    Survive, Team, ITEM_GOAL,
 };
 #[cfg(any(test, feature = "testkit"))]
 pub(crate) use fight::critter::CREATURE_LEVEL;
@@ -366,6 +366,10 @@ pub struct Autoplay {
     pub(crate) lost_leader: bool,
     /// The errand this squad member hovers above, out of reach, while its escort clears it.
     pub(crate) hover: Option<crate::autoplay::team::escort::JobPlace>,
+    /// The dungeon (landblock) an escort's squad hides in while he hunts alone (`watch_hide`).
+    pub(crate) squad_hide: Option<u32>,
+    /// The dungeon this squad member hides in and its spot past the bounds (`hide_for_escort`).
+    pub(crate) hide: Option<(u32, glam::Vec3)>,
     /// Sworn to its patron by this process's fealty roster (`ac_plugin::fealty`): known at login,
     /// where ACE says an allegiance only at an oath or when asked (Player_Allegiance.cs:134).
     pub roster_sworn: bool,
@@ -726,7 +730,7 @@ impl Client {
         if self.autoplay.config.team.enabled && self.world.player_guid.is_some() {
             self.autoplay_accept_invites();
             let by_hand = self.autoplay.config.team.lead && !self.autoplay.config.enabled;
-            if by_hand || self.is_squad_founder() {
+            if by_hand || self.is_fellowship_owed() {
                 self.autoplay_fellowship(now);
             }
         }

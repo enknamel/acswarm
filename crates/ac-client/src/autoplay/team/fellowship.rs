@@ -74,6 +74,28 @@ const MAX_FELLOWS: usize = 9;
 /// `WeenieError.YourFellowshipIsFull`).
 pub(crate) const FELLOWSHIP_FULL: u32 = 0x041e;
 
+/// Levels a fellow may stand from the leader with XP still shared (Fellowship.cs:477-481).
+const SHARE_WITHIN: u32 = 10;
+/// The level from which fellows share XP however far apart (PropertyManager.cs:624).
+const SHARE_FROM: u32 = 50;
+
+/// Of `squad` (guid, level; 0 unheard), whom a leader of level `leader` shares XP with: all at
+/// `SHARE_FROM` up with him, or all within `SHARE_WITHIN` (Fellowship.cs:453-492); eight at most.
+pub(crate) fn sharing_fellows(leader: u32, squad: &[(u32, u32)]) -> Vec<u32> {
+    let heard = || squad.iter().copied().filter(|(_, level)| *level > 0);
+    let near: Vec<(u32, u32)> = heard()
+        .filter(|(_, level)| level.abs_diff(leader) <= SHARE_WITHIN)
+        .collect();
+    let high: Vec<(u32, u32)> = heard()
+        .filter(|(_, level)| leader >= SHARE_FROM && *level >= SHARE_FROM)
+        .collect();
+    let mut fellows = if high.len() >= near.len() { high } else { near };
+    fellows.sort_by_key(|(guid, level)| (*level, *guid));
+    // Him and eight (`MaxFellows`, Fellowship.cs:26): the highest are left out.
+    fellows.truncate(MAX_FELLOWS - 1);
+    fellows.into_iter().map(|(guid, _)| guid).collect()
+}
+
 /// Who to ask into the fellowship next, out of the mates standing by:
 /// the nearest one that has not been asked in the last
 /// [`RECRUIT_AGAIN`] and is not being held off after a refusal in words
@@ -274,6 +296,65 @@ impl Client {
         !me.is_empty() && founder == Some(me)
     }
 
+    /// The squad members an escort takes into his own fellowship while the squad hides in the
+    /// dungeon he hunts (`squad_hide`): those his XP is still shared with ([`sharing_fellows`]).
+    pub(crate) fn leech_fellows(&self) -> Vec<u32> {
+        let team = &self.autoplay.config.team;
+        if !team.enabled || team.role != Role::Escort || self.squad_hide().is_none() {
+            return Vec::new();
+        }
+        let squad: Vec<(u32, u32)> = (self.squad().iter())
+            .map(|m| (m.guid, m.squad.level))
+            .collect();
+        sharing_fellows(self.world.stats.level.max(1) as u32, &squad)
+    }
+
+    /// Who founds the squad's fellowship, as its escort names it: he himself while it hides and
+    /// any of it would share his XP (`leech_fellows`), else its first member by name.
+    pub(crate) fn squad_founder(&self) -> Option<String> {
+        if !self.leech_fellows().is_empty() {
+            return Some(self.world.stats.name.clone());
+        }
+        self.squad().first().map(|m| m.name.clone())
+    }
+
+    /// Whether its fellowship is seen to every tick, whatever row holds it: a squad's founder,
+    /// one in a squad still leading what it founded (it gives way), and an escort (his leech).
+    pub(crate) fn is_fellowship_owed(&self) -> bool {
+        let gives_way = self.escort_leader().is_some() && self.autoplay.founded.is_some();
+        self.is_squad_founder() || gives_way || self.autoplay.config.team.role == Role::Escort
+    }
+
+    /// An escort's fellowship with no one to share with (the squad out of hiding, a job taken):
+    /// the one he founded and leads is disbanded, the squad's own coming back. True when sent.
+    fn disband_leech(&mut self) -> bool {
+        let leads = (self.world.fellowship.as_ref())
+            .is_some_and(|f| Some(f.leader) == self.world.player_guid);
+        if !leads || self.autoplay.founded.is_none() {
+            return false;
+        }
+        self.fellowship_quit(true);
+        self.autoplay.founded = None;
+        self.autoplay
+            .say(Doing::Helping, "disbanding the fellowship: the squad's own");
+        true
+    }
+
+    /// A fellow of an escort's own fellowship his XP is no longer shared with (a level gained):
+    /// dismissed, one at a time, so the rest share on. True when one was.
+    fn dismiss_leech(&mut self, fellows: &[u32], joined: &[u32], now: Instant) -> bool {
+        let me = self.world.player_guid.unwrap_or(0);
+        let paced =
+            (self.autoplay.last_recruit).is_some_and(|t| now.duration_since(t) < RECRUIT_FLOOR);
+        let out = (joined.iter()).find(|g| **g != me && !fellows.contains(g));
+        let Some(guid) = out.copied().filter(|_| !paced) else {
+            return false;
+        };
+        self.fellowship_dismiss(guid);
+        self.autoplay.last_recruit = Some(now);
+        true
+    }
+
     /// In an escort's squad, the founder its escort names when it leads a fellowship of its own
     /// that this character is not in: the one this character gives way to.
     fn squad_rival(&self, members: &[u32]) -> Option<String> {
@@ -333,11 +414,18 @@ impl Client {
     /// one invitation at a time. True when one went out.
     pub(crate) fn autoplay_fellowship(&mut self, now: Instant) -> bool {
         let team = self.autoplay.config.team.clone();
-        if !team.enabled || !team.fellowship || team.role == Role::Escort {
+        // An escort's is his hiding squad's alone (docs/squad-design.md section 13), whatever
+        // his own fellowship setting; with none of it to share with he keeps none he founded.
+        let escort = team.role == Role::Escort;
+        if !team.enabled || !(team.fellowship || escort) {
             return false;
         }
-        if self.autoplay_yield_fellowship(now) {
-            return true;
+        let leech = escort.then(|| self.leech_fellows());
+        match &leech {
+            Some(fellows) if fellows.is_empty() => return self.disband_leech(),
+            Some(_) => {}
+            None if self.autoplay_yield_fellowship(now) => return true,
+            None => {}
         }
         // Who gathers: the team's leader founds the fellowship, and
         // whoever leads a fellowship brings the team's mates into it --
@@ -386,8 +474,11 @@ impl Client {
             // An escort is never asked: with it in, levels 10 apart share nothing (Fellowship.cs:477-492).
             .filter(|m| !m.in_fellowship && m.guid != 0 && !joined.contains(&m.guid))
             .filter(|m| m.role != Role::Escort)
+            // An escort asks only whom his XP is shared with, wherever each is on its way to
+            // hide: the server sets no distance on recruiting (Fellowship.cs:76-134).
+            .filter(|m| leech.as_ref().is_none_or(|f| f.contains(&m.guid)))
             .map(|m| (m.guid, m.world.distance(me)))
-            .filter(|(_, away)| *away < RECRUIT_RANGE)
+            .filter(|(_, away)| leech.is_some() || *away < RECRUIT_RANGE)
             .collect();
         if self.world.fellowship.is_none() {
             // A founding already asked for and not yet answered: the
@@ -404,7 +495,9 @@ impl Client {
             // either way there is none to vouch for now.
             self.autoplay.founded = None;
             self.autoplay.said_not_sharing = false;
-            if waiting.is_empty() {
+            // An escort founds with his squad still in its own: seeing his, its founder gives
+            // way (`squad_rival`), and only then is anyone free to be asked.
+            if waiting.is_empty() && leech.is_none() {
                 return false;
             }
             // Not until the roster has stood a full board round: until
@@ -426,7 +519,8 @@ impl Client {
             // through them in that order, so all this has to wait for is
             // our own asking, which `autoplay_accept_invites` does at the
             // top of the same tick.
-            if !self.shares_fellowship_loot() {
+            // An escort's options stay the player's, and his hidden squad loots nothing.
+            if leech.is_none() && !self.shares_fellowship_loot() {
                 self.autoplay.note(
                     "waiting for loot sharing before founding the fellowship",
                     now,
@@ -468,6 +562,11 @@ impl Client {
         // into a mate's fellowship leaves the gathering to that mate.
         if !leads_this {
             return false;
+        }
+        if let Some(fellows) = &leech {
+            if self.dismiss_leech(fellows, &joined, now) {
+                return true;
+            }
         }
         // A fellowship holds nine (ACE `Fellowship.MaxFellows`), and the
         // tenth asked is refused (0x041E) as often as it is asked. Said

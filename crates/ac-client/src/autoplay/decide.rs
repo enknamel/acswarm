@@ -228,7 +228,8 @@ const MEMBER_STANDING: &[&str] = &[
     "read scrolls",
     "town run",
 ];
-/// The goal rows a squad member may run waiting, following or hovering; the follow rows do each.
+/// The goal rows a squad member may run waiting, following, hovering or hiding past the bounds of
+/// the dungeon its escort hunts (section 13); the follow rows do each.
 const MEMBER_FOLLOWING: &[&str] = &["catch up", "follow", "team", "buffs"];
 /// The goal rows a squad member may run at a hunt errand: it loots the bodies he opens.
 const MEMBER_AT_HUNT: &[&str] = &["catch up", "follow", "loot", "team", "buffs"];

@@ -268,9 +268,9 @@ pub enum Role {
     /// Heals whoever is worst off, and fights only when everyone is
     /// healthy.
     Healer,
-    /// Kills for a squad of low levels that follows it: never in a fellowship (one more than 10
-    /// levels apart shares nothing, Fellowship.cs:477-492), and what a mate's quest wants is left
-    /// on the bodies it opens for that mate to loot.
+    /// Kills for a squad of low levels that follows it: in no fellowship but his own with those of
+    /// it he shares XP with while it hides (Fellowship.cs:477-492), and what a mate's quest wants
+    /// is left on the bodies it opens for that mate to loot.
     Escort,
 }
 
@@ -288,6 +288,25 @@ impl Role {
     /// (docs/squad-design.md section 9, rule 5).
     pub fn heals_mates(self) -> bool {
         matches!(self, Role::Healer | Role::Escort)
+    }
+}
+
+/// What an escort's squad does while he hunts alone between jobs (docs/squad-design.md section 13).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SquadIdle {
+    /// Stands at the town lifestone.
+    WaitInTown,
+    /// In the dungeon he hunts, flown out past its bounds, sharing his XP in his fellowship.
+    #[default]
+    HideAndLeech,
+}
+
+impl SquadIdle {
+    pub fn label(self) -> &'static str {
+        match self {
+            SquadIdle::WaitInTown => "wait in town",
+            SquadIdle::HideAndLeech => "hide and leech",
+        }
     }
 }
 
@@ -326,6 +345,8 @@ pub struct Team {
     /// An escort's jobs, best first: quest ids with a timer, each taken when due for the whole
     /// squad (docs/squad-design.md section 10).
     pub jobs: Vec<String>,
+    /// An escort's order for his squad while he hunts alone between jobs.
+    pub while_hunting: SquadIdle,
 }
 
 impl Default for Team {
@@ -344,6 +365,7 @@ impl Default for Team {
             fight_radius: 25.0,
             restock: crate::logistics::Restock::default(),
             jobs: super::team::escort::JOBS.map(String::from).to_vec(),
+            while_hunting: SquadIdle::default(),
         }
     }
 }
