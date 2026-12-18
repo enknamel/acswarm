@@ -145,16 +145,34 @@ fn the_squad_is_led_to_an_errand_where_he_stands_then_a_hand_in_then_a_hunt_then
 }
 
 #[test]
-fn the_squad_parks_at_a_town_lifestone() {
-    let holtburg = ac_world::towns::find("Holtburg").unwrap().world_xy();
-    let stone = town_lifestone(holtburg + glam::Vec2::new(300.0, 0.0)).expect("a lifestone");
-    assert!(stone.at.truncate().distance(holtburg) < 500.0, "{stone:?}");
+fn the_squad_parks_at_the_lifestone_he_is_bound_to() {
+    // Live 2026-12-18: logged in at the Tusker grounds, the squad was parked at the stone outside
+    // Dryreach among Tumerok Priests, every one of them bound in Holtburg.
+    let now = Instant::now();
+    let mut c = escort_of(&["Squad A"]);
+    testkit::stand(&mut c, 0xF478_000B, Vec3::new(36.8, 67.5, 55.1));
+    c.autoplay_escort_job(now);
+    let stage = c.autoplay.job.as_ref().map(|j| j.stage.clone());
+    let at = ac_world::landblock_origin(0xA9B4_0019) + Vec3::new(84.0, 7.1, 94.0);
+    let park = JobStage::Park {
+        cell: 0xA9B4_0019,
+        at,
+    };
+    assert_eq!(stage, Some(park));
+}
+
+/// Bound at the Holtburg lifestone, as every character past the Academy is.
+fn bound_in_holtburg(c: &mut Client) {
+    let bound = ac_world::Position::new_flat(0xA9B4_0019, Vec3::new(84.0, 7.1, 94.0));
+    let kind = ac_world::recalls::position_type::SANCTUARY;
+    c.world.stats.set_recall_position(kind, bound);
 }
 
 /// A level-120 escort in the Holtburg field leading `squad`, each following and alive beside him.
 fn escort_of(squad: &[&str]) -> Client {
     let mut c = testkit::character_of_level(testkit::no_data(), 120);
     testkit::stand(&mut c, 0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
+    bound_in_holtburg(&mut c);
     c.autoplay.config.enabled = true;
     let team = &mut c.autoplay.config.team;
     team.enabled = true;
@@ -185,6 +203,7 @@ fn a_supply_run_out_parks_the_squad_with_a_body_out_and_never_gathers_it_again()
     // gathered it there again, and the two swapped every tick for 57 minutes till he died.
     let now = Instant::now();
     let mut c = testkit::standing_in_the_field(120, 0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
+    bound_in_holtburg(&mut c);
     testkit::with_a_pack(&mut c, 20);
     testkit::with_a_buy_list(&mut c, &[("Prismatic Taper", 1000, 200)]);
     testkit::thing_in_the_pack(&mut c, 0x8000_0040, "Prismatic Taper", 2);
@@ -453,7 +472,6 @@ fn a_job_a_member_cannot_go_on_with_halts_for_a_human() {
     let now = Instant::now();
     let mut c = escort_of(&["Squad A", "Squad B"]);
     c.autoplay.config.team.jobs = vec![first.clone(), second];
-    c.autoplay.on_map = c.my_position();
     c.autoplay.job = Some(EscortJob {
         quest: first.clone(),
         squad: vec!["Squad A".into(), "Squad B".into()],
@@ -476,7 +494,6 @@ fn a_job_with_no_timer_is_never_taken() {
     assert!(timers_of("give:31346").is_empty());
     let now = Instant::now();
     let mut c = escort_of(&["Squad A"]);
-    c.autoplay.on_map = c.my_position();
     c.autoplay.config.team.jobs = vec!["give:31346".into(), first.clone()];
     c.autoplay_escort_job(now);
     assert_eq!(c.autoplay.job.as_ref().unwrap().quest, first);
@@ -487,7 +504,6 @@ fn a_member_fetched_but_still_lost_is_waited_on_not_flapped() {
     let (first, _) = two_timed();
     let now = Instant::now();
     let mut c = escort_of(&["Squad A"]);
-    c.autoplay.on_map = c.my_position();
     c.autoplay.job = Some(EscortJob {
         quest: first,
         squad: vec!["Squad A".into()],
@@ -719,40 +735,6 @@ fn an_escorts_job_crosses_the_board() {
     let heard: Mate =
         serde_json::from_value(said.clone()).unwrap_or_else(|e| panic!("{e}: {said}"));
     assert_eq!(heard, m);
-}
-
-#[test]
-#[ignore = "needs AC_DATA_DIR"]
-fn the_squad_is_parked_by_a_stone_on_the_map_never_from_the_academy() {
-    // The Academy (0x8602) is a dungeon: its own coordinates put the nearest town at Qalaba'r.
-    let now = Instant::now();
-    let mut c = testkit::standing_in_the_field(120, 0x8602_01AD, Vec3::new(60.0, -40.0, 0.0));
-    c.autoplay.config.enabled = true;
-    let team = &mut c.autoplay.config.team;
-    team.enabled = true;
-    team.role = Role::Escort;
-    team.lead = true;
-    team.jobs = Vec::new();
-    let mut a = testkit::mate(0x5000_0002, "Squad A");
-    a.following = true;
-    a.health = 1.0;
-    a.world = c.my_position().unwrap();
-    a.cell = 0x8602_01AD;
-    c.autoplay.team = testkit::view_of(vec![a]);
-    c.autoplay.team.leader = true;
-    c.autoplay_escort_job(now);
-    assert_eq!(
-        c.autoplay.job, None,
-        "a stone chosen from inside the Academy"
-    );
-    // Fort Tethana's stone: where he last stood on the map.
-    c.autoplay.on_map = Some(Vec3::new(7510.0, 24713.7, 144.0));
-    c.autoplay_escort_job(now);
-    let stage = &c.autoplay.job.as_ref().unwrap().stage;
-    assert!(
-        matches!(stage, JobStage::Park { cell, .. } if cell >> 16 == 0x2780),
-        "{stage:?}"
-    );
 }
 
 /// [`escort_of`] at work on a job, `squad` each `off` metres east of him in his cell.

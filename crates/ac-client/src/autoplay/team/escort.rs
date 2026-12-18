@@ -287,20 +287,6 @@ fn has_body_out(m: &Mate) -> bool {
     m.squad.errand.as_ref().is_some_and(|e| e.corpse)
 }
 
-/// The town lifestone nearest `from`: the lifestone nearest the town nearest it.
-pub(crate) fn town_lifestone(from: glam::Vec2) -> Option<ac_world::Place> {
-    let town = ac_world::towns::PLACES.iter().min_by(|a, b| {
-        a.world_xy()
-            .distance(from)
-            .total_cmp(&b.world_xy().distance(from))
-    })?;
-    let stone = ac_world::landmarks::nearest_lifestone(town.world_xy())?;
-    Some(ac_world::Place {
-        at: stone.at,
-        cell: stone.cell,
-    })
-}
-
 /// Where the squad gathers for a job: the stone it stands parked at, every member there; else
 /// where most of it stands, him counted, his own spot on a tie (a_squad_gathers_where_most_stand).
 pub(crate) fn gather_spot(
@@ -458,20 +444,6 @@ impl Client {
         }
         let Some(me) = self.my_position() else { return };
         let squad: Vec<Mate> = self.squad().into_iter().cloned().collect();
-        // A stone is chosen from the map: in a dungeon (the Academy) the last spot on it, else a
-        // member's; with none yet, nothing is decided.
-        let assets = self.assets.clone();
-        let underground =
-            (self.player.as_mut()).is_some_and(|p| p.is_indoors() && p.in_dungeon(&assets));
-        if !underground {
-            self.autoplay.on_map = Some(me);
-        }
-        let on_map = |m: &&Mate| m.cell & 0xFFFF < 0x100;
-        let Some(map) =
-            (self.autoplay.on_map).or_else(|| squad.iter().find(on_map).map(|m| m.world))
-        else {
-            return;
-        };
         let unix = crate::holdings::unix_now();
         self.watch_squad(&squad, me, now);
         self.watch_own_death(me);
@@ -479,7 +451,7 @@ impl Client {
         self.autoplay.running_in = self.member_let_down();
         let job = self.autoplay.job.clone();
         let next = match job {
-            None => self.park_or_gather(&squad, map, unix, None),
+            None => self.park_or_gather(&squad, unix, None),
             Some(job) => match &job.stage {
                 JobStage::Halt { .. } => None,
                 JobStage::Park { cell, at } => {
@@ -487,10 +459,10 @@ impl Client {
                         at: *at,
                         cell: *cell,
                     };
-                    self.park_or_gather(&squad, map, unix, Some(parked))
+                    self.park_or_gather(&squad, unix, Some(parked))
                         .filter(|j| j.stage != job.stage)
                 }
-                _ => self.job_goes_on(&job, &squad, me, map, unix, now),
+                _ => self.job_goes_on(&job, &squad, me, unix, now),
             },
         };
         if let Some(next) = next {
@@ -595,12 +567,18 @@ impl Client {
             .is_some_and(|&(_, _, since)| now.duration_since(since) >= STUCK_FOR)
     }
 
+    /// Where the squad parks: the lifestone he is bound to, the squad's own town
+    /// (the_squad_parks_at_the_lifestone_he_is_bound_to).
+    fn park_stone(&self) -> Option<ac_world::Place> {
+        let bound = ac_world::recalls::position_type::SANCTUARY;
+        (self.world.stats.recall_position(bound)).map(|p| ac_world::Place::of_position(&p))
+    }
+
     /// With no job in hand: one due for the whole squad, all sworn, gathers it where it stands
-    /// (`parked` only with every member at it); else it is parked at the town lifestone nearest.
+    /// (`parked` only with every member at it); else it is parked at the lifestone he is bound to.
     fn park_or_gather(
         &self,
         squad: &[Mate],
-        map: Vec3,
         unix: u64,
         parked: Option<ac_world::Place>,
     ) -> Option<EscortJob> {
@@ -641,7 +619,7 @@ impl Client {
                 },
             });
         }
-        let stone = parked.or_else(|| town_lifestone(map.truncate()))?;
+        let stone = parked.or_else(|| self.park_stone())?;
         Some(EscortJob {
             quest: String::new(),
             squad: names,
@@ -660,7 +638,6 @@ impl Client {
         job: &EscortJob,
         squad: &[Mate],
         me: Vec3,
-        map: Vec3,
         unix: u64,
         now: Instant,
     ) -> Option<EscortJob> {
@@ -675,7 +652,7 @@ impl Client {
             .iter()
             .find(|n| !squad.iter().any(|m| &m.name == *n));
         if let Some(who) = gone {
-            let stone = town_lifestone(map.truncate())?;
+            let stone = self.park_stone()?;
             return with(JobStage::Halt {
                 cell: stone.cell,
                 at: stone.at,
@@ -684,7 +661,7 @@ impl Client {
         }
         // A supply at its urgent level parks the squad for his town run, the job taken up again after.
         if job.stage.is_together() && !self.has_supplies_for_job() {
-            let stone = town_lifestone(map.truncate())?;
+            let stone = self.park_stone()?;
             return with(JobStage::Park {
                 cell: stone.cell,
                 at: stone.at,
@@ -695,7 +672,7 @@ impl Client {
             // One that cannot be gone back for is a human's to see to.
             JobStage::Fetch { who } if self.autoplay.no_way_back.as_ref() == Some(who) => {
                 let why = format!("no way back to {who}");
-                let stone = town_lifestone(map.truncate())?;
+                let stone = self.park_stone()?;
                 with(JobStage::Halt {
                     cell: stone.cell,
                     at: stone.at,
@@ -744,7 +721,7 @@ impl Client {
                     (!done).then(|| format!("{} cannot go on with {}: {why}", m.name, job.quest))
                 });
                 if let Some(why) = stuck {
-                    let stone = town_lifestone(map.truncate())?;
+                    let stone = self.park_stone()?;
                     return with(JobStage::Halt {
                         cell: stone.cell,
                         at: stone.at,
@@ -772,7 +749,7 @@ impl Client {
                         ..job.clone()
                     }),
                     None => {
-                        let stone = town_lifestone(map.truncate())?;
+                        let stone = self.park_stone()?;
                         with(JobStage::Park {
                             cell: stone.cell,
                             at: stone.at,

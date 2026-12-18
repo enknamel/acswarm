@@ -358,9 +358,6 @@ pub struct Autoplay {
     /// Where the body stood lately, and when (`TRAIL_FOR`): a mate's row is measured against where
     /// it stood when the row was heard (`Client::offset_of`).
     pub(crate) trail: std::collections::VecDeque<(Instant, glam::Vec3)>,
-    /// Where an escort last stood on the map (outdoors or in a building): its parking stone is
-    /// chosen from here, never from a dungeon's own coordinates.
-    pub(crate) on_map: Option<glam::Vec3>,
     /// A squad member's escort job it pursues now (`Client::autoplay_take_job`).
     pub(crate) job_taken: Option<String>,
     /// When it was taken up: a pursuit worked out since says whether it can go on.
