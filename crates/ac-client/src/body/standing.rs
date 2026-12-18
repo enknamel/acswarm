@@ -34,6 +34,10 @@ impl ac_nav::Ground for Standing<'_> {
         self.player.is_airborne()
     }
 
+    fn is_held(&self) -> bool {
+        self.player.is_takeoff_pending()
+    }
+
     fn ask(&mut self, goal: Place, within: f32, now: std::time::Instant) {
         let me = Place {
             at: self.player.world_position(),

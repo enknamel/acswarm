@@ -220,6 +220,10 @@ pub trait Ground {
     fn at(&self) -> Vec3;
     /// Off its feet: on a drop or a fall.
     fn is_airborne(&self) -> bool;
+    /// Held where it stands by its own rule (a takeoff's wait): standing so is no stall.
+    fn is_held(&self) -> bool {
+        false
+    }
     /// Have the planner plan the whole walk from where the body stands to within `within` of `goal`.
     fn ask(&mut self, goal: Place, within: f32, now: Instant);
     /// The planner's answer to the walk to within `within` of `goal` once it is back: the place it
@@ -393,6 +397,10 @@ impl Steering {
         }
         self.stalls
             .retain(|s| s.goal.distance(goal.at) <= REPLAN_DISTANCE);
+        // Held, the clock of no progress waits with the body (a_takeoff_held_long_is_no_stall).
+        if let Some(c) = self.route.as_mut().filter(|_| ground.is_held()) {
+            c.since = now;
+        }
         if self.notice(goal, within, me, ground.is_airborne(), now) {
             return self.refuse(goal, Unreachable::Stalled);
         }

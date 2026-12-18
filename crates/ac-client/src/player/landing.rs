@@ -88,6 +88,11 @@ impl Player {
         self.still_for = 0.0;
     }
 
+    /// Flying, and still waiting out `TAKEOFF_STILL` on the floor it rises from.
+    pub(crate) fn is_takeoff_pending(&self) -> bool {
+        self.noclip && self.still_for < TAKEOFF_STILL
+    }
+
     pub(super) fn is_takeoff_held(&mut self, dt: f32) -> bool {
         if self.still_for >= TAKEOFF_STILL {
             return false;

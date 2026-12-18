@@ -1760,3 +1760,33 @@ fn a_retreat_is_not_over_under_a_heal_line_set_above_its_end() {
     c.autoplay_escort_job(now);
     assert!(!c.autoplay.retreating, "left set with no escort");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_takeoff_held_long_is_no_stall() {
+    // Out of the Tusker Abode he stood 7 min at its exit, each takeoff's wait called a stall
+    // and planned again on foot, which began the wait anew (2026-12-18).
+    let mut c = testkit::character_of_level(testkit::game_data(), 120);
+    testkit::stand(&mut c, 0xF67B_000C, Vec3::new(26.259, 84.692, -0.09));
+    c.world.player_guid = Some(0x5000_0001);
+    let me = c.my_position().unwrap();
+    let (at, cell) = crate::walk_trial::on_floor(&mut c, Vec3::new(46244.1, 22092.5, 500.0));
+    c.autoplay.running = Some("keep to the area");
+    assert!(c.journey_to(ac_world::Place { at, cell }, 3.0));
+    c.autoplay.running = None;
+    let mut now = Instant::now();
+    let dt = Duration::from_millis(50);
+    for i in 0..8 * 20 {
+        now += dt;
+        // The wait begun again 0.8 s in, as a step on its feet or a portal's exit begins it.
+        if i == 16 {
+            c.player.as_mut().unwrap().restart_takeoff_hold();
+        }
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(Duration::from_secs(5));
+        let no = c.steering.unreachable(at);
+        assert!(no.is_none(), "{no:?} after {i} frames");
+    }
+    let p = c.my_position().unwrap();
+    assert!(p.z > me.z + 50.0, "at {p}, from {me}");
+}
