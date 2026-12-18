@@ -630,3 +630,29 @@ fn a_counter_is_asked_for_the_named_stock_the_trip_was_made_for() {
     // A shelf without it: nothing is asked for.
     assert!(c.vendor_shortfall_at(&cfg, &stats, &[]).is_empty());
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn what_the_spells_burn_is_kept_with_the_spells_cast_and_worked_out_again_with_them() {
+    // The town run, the burden and the team's panel each asked it afresh several times a tick,
+    // the spellbook walked each time: frames took seconds over a full pack (2026-12-18).
+    let mut c = standing_at(0xA9B4_0019, glam::Vec3::new(84.0, 7.1, 94.0));
+    c.world.stats.level = 20;
+    with_a_pack(&mut c, 20);
+    as_a_war_mage(&mut c);
+    let cfg = c.autoplay.config.growth.clone();
+    let first = c.burns(&cfg);
+    assert!(!first.is_empty());
+    let kept = |c: &Client| c.autoplay.burns_memo.borrow().as_ref().map(|m| m.0);
+    let at = kept(&c).expect("kept");
+    assert_eq!(c.burns(&cfg), first);
+    assert_eq!(kept(&c), Some(at), "worked out again in the same tick");
+    // The spells cast worked out again (a spell learned): so is what they burn.
+    *c.autoplay.spells_cast_memo.borrow_mut() = None;
+    assert_eq!(c.burns(&cfg), first);
+    assert_ne!(
+        kept(&c),
+        Some(at),
+        "kept past the spells it was worked out from"
+    );
+}

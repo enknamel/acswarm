@@ -290,9 +290,28 @@ impl Client {
         // is the player's word, which is not a shopping list, and goes
         // (`ac_loot::sale::offer_to_vendor` reads the tag first).
         const ENOUGH_TO_NAME_THEM: u32 = 1_000;
-        self.component_targets(ENOUGH_TO_NAME_THEM)
+        // Asked several times a tick (town run, burden, the team's panel): kept for as long as
+        // the spells cast it is worked out from (`spells_cast_memo`).
+        self.spells_cast();
+        let cast_at = self
+            .autoplay
+            .spells_cast_memo
+            .borrow()
+            .as_ref()
+            .map(|m| m.0);
+        if let Some((at, burns)) = self.autoplay.burns_memo.borrow().as_ref() {
+            if Some(*at) == cast_at {
+                return burns.clone();
+            }
+        }
+        let burns: Vec<u32> = self
+            .component_targets(ENOUGH_TO_NAME_THEM)
             .keys()
             .filter_map(|id| mapper.component_wcid(*id))
-            .collect()
+            .collect();
+        if let Some(at) = cast_at {
+            *self.autoplay.burns_memo.borrow_mut() = Some((at, burns.clone()));
+        }
+        burns
     }
 }

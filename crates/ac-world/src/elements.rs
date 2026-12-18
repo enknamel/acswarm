@@ -35,7 +35,8 @@
 //! it will attack, and its level. A Rabbit and a Revenant both stand
 //! there until they are hit; only the level tells them apart.
 
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 
 /// A kind of damage. The values are the game's own `DamageType` bits, so
 /// they can be compared with what the server sends.
@@ -350,8 +351,25 @@ pub fn creature_by_id(wcid: u32) -> Option<&'static Creature> {
 /// counts, or "Nothing In Particular" would be the creature called
 /// "Nothing".
 pub fn creature(name: &str) -> Option<&'static Creature> {
-    let all = creatures();
+    // Asked per corpse in view on every tick: each name's answer is kept, the table being fixed
+    // (a_creature_asked_by_name_again_is_not_searched_for_again).
+    type Found = Mutex<HashMap<String, Option<&'static Creature>>>;
+    static FOUND: OnceLock<Found> = OnceLock::new();
     let lower = name.trim().to_lowercase();
+    let found = FOUND.get_or_init(Default::default);
+    if let Some(hit) = found.lock().ok().and_then(|f| f.get(&lower).copied()) {
+        return hit;
+    }
+    let hit = creature_searched(&lower);
+    if let Ok(mut f) = found.lock() {
+        f.insert(lower, hit);
+    }
+    hit
+}
+
+/// [`creature`] worked out from the table: `lower` is the name trimmed and in lower case.
+fn creature_searched(lower: &str) -> Option<&'static Creature> {
+    let all = creatures();
     let mut exact = None;
     let mut suffix: Option<&'static Creature> = None;
     for c in all {
@@ -614,5 +632,19 @@ mod tests {
             Element::from_bits(0x11),
             vec![Element::Slash, Element::Fire]
         );
+    }
+
+    #[test]
+    fn a_creature_asked_by_name_again_is_not_searched_for_again() {
+        // Every corpse in view asked the whole table each tick, a string made per row: with a
+        // field of bodies a frame took seconds and the character stood still (2026-12-18).
+        assert!(creature("Drudge Skulker").is_some());
+        let t0 = std::time::Instant::now();
+        for _ in 0..20_000 {
+            assert!(creature("Drudge Skulker").is_some());
+            assert!(creature("Nobody At All Here").is_none());
+        }
+        let took = t0.elapsed();
+        assert!(took.as_millis() < 500, "40,000 lookups took {took:?}");
     }
 }

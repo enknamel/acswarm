@@ -274,6 +274,8 @@ pub struct Autoplay {
     pub(crate) aetheria_sent: Option<(u32, Instant)>,
     /// The last `Client::spells_cast` answer: when, for how big a spellbook, and the spells.
     pub(crate) spells_cast_memo: std::cell::RefCell<Option<(Instant, usize, Vec<u32>)>>,
+    /// The last `Client::burns` answer and the `spells_cast_memo` it was worked out from.
+    pub(crate) burns_memo: std::cell::RefCell<Option<(Instant, Vec<u32>)>>,
     /// The weapon put down to cast an urgent buff mid-fight, to be taken
     /// up again once the buffing is done (see `Client::autoplay_rearm`).
     put_down: Option<u32>,
