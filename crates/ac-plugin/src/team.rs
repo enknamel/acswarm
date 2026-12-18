@@ -37,6 +37,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+pub(crate) use ac_client::autoplay::leader_name;
 use ac_client::autoplay::{Mate, Release, TeamView};
 use ac_client::plan::Plan;
 use serde_json::Value;
@@ -102,35 +103,15 @@ impl Roster {
             .retain(|_, h| now.duration_since(h.at) < FORGET_AFTER);
     }
 
-    /// The team as one session sees it: everyone else on the roster,
-    /// and whether this session's character leads. The leader is the
-    /// character that asked to lead (the one played by hand), or else
-    /// the one whose name sorts first, this one included. What the
-    /// session said about itself goes with it, so that the turns at a
-    /// newly fallen body read it as the others read it.
+    /// The team as one session sees it ([`TeamView::seen_by`]), each mate as old as its word.
     pub(crate) fn view_for(&self, me: &Mate) -> TeamView {
-        let mut mates: Vec<Mate> = self
-            .heard
-            .values()
-            .map(|h| Mate {
+        TeamView::seen_by(
+            me,
+            self.heard.values().map(|h| Mate {
                 heard: Some(h.at),
                 ..h.mate.clone()
-            })
-            .filter(|m| !(m.name == me.name && m.guid == me.guid))
-            .collect();
-        let first = leader_name(mates.iter().chain(std::iter::once(me)));
-        let leader = first.as_deref() == Some(me.name.as_str());
-        for m in &mut mates {
-            m.leader = first.as_deref() == Some(m.name.as_str());
-        }
-        TeamView {
-            mates,
-            leader,
-            me: Some(me.clone()),
-            // Whether the roster has stood a round is the plugin's to say
-            // (see `Settling`); a view read straight off the roster has not.
-            settled: false,
-        }
+            }),
+        )
     }
 
     /// Everyone heard, with where each spoke from (process, session).
@@ -184,21 +165,6 @@ impl Settling {
         self.since
             .is_some_and(|t| now.duration_since(t) >= SETTLE_AFTER)
     }
-}
-
-/// Who leads among `mates`: the first by name of those that asked to,
-/// else the first by name of all. `None` when nobody has a name.
-pub(crate) fn leader_name<'a>(mates: impl Iterator<Item = &'a Mate> + Clone) -> Option<String> {
-    let named = |lead_only: bool| {
-        mates
-            .clone()
-            .filter(|m| !lead_only || m.leads)
-            .map(|m| m.name.as_str())
-            .filter(|n| !n.is_empty())
-            .min()
-            .map(str::to_string)
-    };
-    named(true).or_else(|| named(false))
 }
 
 /// What the fleet view can ask of a session, its own or another

@@ -237,6 +237,21 @@ impl Mate {
     }
 }
 
+/// Who leads among `mates`: the first by name of those that asked to,
+/// else the first by name of all. `None` when nobody has a name.
+pub fn leader_name<'a>(mates: impl Iterator<Item = &'a Mate> + Clone) -> Option<String> {
+    let named = |lead_only: bool| {
+        mates
+            .clone()
+            .filter(|m| !lead_only || m.leads)
+            .map(|m| m.name.as_str())
+            .filter(|n| !n.is_empty())
+            .min()
+            .map(str::to_string)
+    };
+    named(true).or_else(|| named(false))
+}
+
 /// The team as the host last saw it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -261,6 +276,30 @@ pub struct TeamView {
 }
 
 impl TeamView {
+    /// The team as `me` sees it: everyone else `heard`, and whether `me`
+    /// leads. The leader is the character that asked to lead (the one
+    /// played by hand), or else the one whose name sorts first, `me`
+    /// included. What the session said about itself goes with it, so that
+    /// the turns at a newly fallen body read it as the others read it.
+    pub fn seen_by(me: &Mate, heard: impl Iterator<Item = Mate>) -> TeamView {
+        let mut mates: Vec<Mate> = heard
+            .filter(|m| !(m.name == me.name && m.guid == me.guid))
+            .collect();
+        let first = leader_name(mates.iter().chain(std::iter::once(me)));
+        let leader = first.as_deref() == Some(me.name.as_str());
+        for m in &mut mates {
+            m.leader = first.as_deref() == Some(m.name.as_str());
+        }
+        TeamView {
+            mates,
+            leader,
+            me: Some(me.clone()),
+            // Whether the roster has stood a round is the plugin's to say
+            // (`ac_plugin::team`); a view read straight off the roster has not.
+            settled: false,
+        }
+    }
+
     /// The one leading, if it is one of the others.
     pub fn leader_mate(&self) -> Option<&Mate> {
         self.mates.iter().find(|m| m.leader)
