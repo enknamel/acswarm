@@ -3186,3 +3186,38 @@ fn the_trips_planned_badly_live_are_short_ones_over_the_real_landmasses() {
         thief.summary()
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_journey_held_aloft_is_not_given_up() {
+    // Flying a job's walk he hovered 20 s healing the squad, and the walk taken up again was
+    // given up and flown straight across, the squad left behind on his route (2026-12-18).
+    let mut c = crate::testkit::character_of_level(crate::testkit::game_data(), 120);
+    crate::testkit::stand(&mut c, 0xF67B_000C, glam::Vec3::new(26.259, 84.692, -0.09));
+    c.world.player_guid = Some(0x5000_0001);
+    let (at, cell) = crate::walk_trial::on_floor(&mut c, glam::Vec3::new(46244.1, 22092.5, 500.0));
+    c.autoplay.running = Some("keep to the area");
+    assert!(c.journey_to(ac_world::Place { at, cell }, 3.0));
+    c.autoplay.running = None;
+    let mut now = std::time::Instant::now();
+    let dt = std::time::Duration::from_millis(50);
+    let mut left_held = 0.0;
+    for i in 0..34 * 20 {
+        now += dt;
+        // Up and on his way 6 s in, another row acts for 24 s; then the walk is taken up again.
+        c.travel.held = (6 * 20..30 * 20).contains(&i);
+        c.tick_player(crate::player::Input::default(), dt.as_secs_f32(), now);
+        c.pathfinder.settle(std::time::Duration::from_secs(5));
+        // A walk given up is answered in its own frame: the journey flown across says so.
+        assert!(!c.is_journey_flown(), "given up after {i} frames");
+        if i == 30 * 20 - 1 {
+            assert!(c.is_held_aloft(), "not held in the air");
+            left_held = c.my_position().unwrap().truncate().distance(at.truncate());
+        }
+    }
+    let left = c.my_position().unwrap().truncate().distance(at.truncate());
+    assert!(
+        left < left_held - 20.0,
+        "{left} m left, {left_held} m when held"
+    );
+}

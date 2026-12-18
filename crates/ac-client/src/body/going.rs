@@ -503,6 +503,10 @@ impl Client {
             if !self.is_held_aloft() {
                 self.stop_stretch("held");
             }
+            // Hovering held, the give-up clock waits with it (a_journey_held_aloft_is_not_given_up).
+            if let Some(g) = self.going.as_mut().filter(|g| g.journey) {
+                g.progressed = now;
+            }
             return None;
         }
         if std::mem::take(&mut self.travel.replan_due) {
