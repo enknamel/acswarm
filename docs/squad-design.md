@@ -144,22 +144,27 @@ were `@create`d (their drops are in the data). Every timer is 72000 s (ace_world
 Asked for by the user on 2026-11-21: "The squad needs to form an xp sharing fellowship". This
 replaces the earlier "no fellowship for the squad".
 
-- **The eight, never Blargerton**, but for the one case below. XP is shared only while every
-  fellow is within 10 levels of the founder, or all are 50+ (Fellowship.cs:451-492). Blargerton
-  (122) in it would switch sharing off, so it holds the squad only.
-- **While the squad hides in the dungeon he hunts (section 13), the fellowship is his.** He founds
-  one with share-XP asked and takes in only the members his XP is still shared with
-  (`leech_fellows`); he names himself founder (`SquadWord::founder`), so the squad's own founder
-  disbands (`squad_rival`). When the order ends he disbands his (only one he founded) and names
-  the squad's first member again. A member is in one fellowship at a time.
-- **Founded by the first of the squad** by name, Squad A of the chain (`is_squad_founder`), with
+- **One fellowship per group** (the user, 2026-12-19: "why are these 2 different things. It
+  should be 1"; "I should be able to specify who is in the fellowship. Escort may or may not be").
+  Who is in it is the group's `fellows` list, set on its header in the fleet window (section 14).
+- **A list set**: exactly those named, nine at most (`MaxFellows`, Fellowship.cs:26). With the
+  escort on it he founds and asks the listed members, sharing or not; off it, the first listed
+  member founds and asks only the listed, and the escort founds none.
+- **No list (best XP share)**: XP is shared only while every fellow is within 10 levels of the
+  founder, or all are 50+ (Fellowship.cs:451-492). The escort founds one with the members his XP
+  is shared with (`leech_fellows`), on a job, parked or hiding alike, and names himself founder
+  (`SquadWord::founder`); with none to share with, the squad's first member founds the squad's
+  own. Nobody is named until every member's level is heard.
+- **A change of founder**: the one who leads a fellowship it founded and is named no longer
+  disbands it (`squad_rival`, `disband_leech`). A member is in one fellowship at a time.
+- **A member founding** is the one its escort names (`is_squad_founder`), with
   share-XP asked (the founding's flag, Player_Fellowship.cs:19-28; Fellowship.cs:51-54). The rest
   accept the invitations (`autoplay_accept_invites`). A fellowship is closed: only its leader
   recruits (Fellowship.cs:65).
 - **The team's own recruiting**, not a new path: the founder gathers from the team's housekeeping,
   autoplay on or off and parked alike, since catch up holds a parked member's tick.
-- **The escort stays out of the squad's own.** Outside section 13 he founds none; he turns down
-  every invitation always, and the recruiter never asks him.
+- **The escort is never recruited.** In it he is its founder; he turns down every invitation
+  always, and a member founding never asks him.
 - **What it shares.** Fixed `AwardXP` is split flat across the fellows (Fellowship.cs:508-520).
   Level-scaled and no-share awards never touch the fellowship. Loot needs none: Blargerton's open
   and close lets the squad loot (Corpse.cs:207-233).
@@ -647,3 +652,6 @@ Not built: several escorts sharing one squad's duties (docs/intent-tree.md, the 
 hunts, ticked from the default list (`escort::JOBS`), kept best first (`Group.jobs`: `None` his own
 list, empty none). A job unticked while under way is put down at once
 (`a_job_taken_off_the_list_is_put_down`); with none he only hunts and the leeches do as the group says.
+
+**Fellowship.** Beside it is the fellowship menu: a tick per member, escort included, for who is
+in the group's one fellowship (section 4), or "best XP share" for no list.
