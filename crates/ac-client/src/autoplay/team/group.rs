@@ -50,6 +50,8 @@ pub struct Group {
     pub leeches: SquadIdle,
     /// Its escort's jobs, best first: `None` his own list, an empty one none (he only hunts).
     pub jobs: Option<Vec<String>>,
+    /// Who is in its one fellowship, by name, its escort or not: `None` the best XP share.
+    pub fellows: Option<Vec<String>>,
 }
 
 /// Every group, as `groups.json` in the config directory holds them.
@@ -68,6 +70,8 @@ pub struct Seat {
     pub leeches: SquadIdle,
     /// The group's jobs for its escort, `None` his own.
     pub jobs: Option<Vec<String>>,
+    /// The group's fellowship, `None` the best XP share.
+    pub fellows: Option<Vec<String>>,
 }
 
 /// The jobs a group may be given, best first, each with its quest's title.
@@ -127,6 +131,7 @@ impl Groups {
             part,
             leeches: group.leeches,
             jobs: group.jobs.clone(),
+            fellows: group.fellows.clone(),
         })
     }
 
@@ -184,6 +189,7 @@ impl Seat {
     pub fn derive(&self, own: &Team) -> Team {
         let mut team = own.clone();
         team.enabled = true;
+        team.fellows = self.fellows.clone();
         match self.part {
             GroupPart::Escort => {
                 team.role = Role::Escort;
@@ -235,6 +241,9 @@ fn own_under(own: &Team, forced: &Team, now: &Team) -> Team {
     }
     if now.while_hunting == forced.while_hunting {
         team.while_hunting = own.while_hunting;
+    }
+    if now.fellows == forced.fellows {
+        team.fellows = own.fellows.clone();
     }
     if now.jobs == forced.jobs {
         team.jobs = own.jobs.clone();

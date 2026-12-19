@@ -296,12 +296,21 @@ impl Client {
         !me.is_empty() && founder == Some(me)
     }
 
-    /// The squad members an escort takes into his own fellowship while the squad hides in the
-    /// dungeon he hunts (`squad_hide`): those his XP is still shared with ([`sharing_fellows`]).
+    /// The squad members an escort takes into his fellowship, the squad's only one, on a job or
+    /// hiding: those his XP is still shared with ([`sharing_fellows`]).
     pub(crate) fn leech_fellows(&self) -> Vec<u32> {
         let team = &self.autoplay.config.team;
-        if !team.enabled || team.role != Role::Escort || self.squad_hide().is_none() {
+        if !team.enabled || team.role != Role::Escort {
             return Vec::new();
+        }
+        // The player's own list (`Team.fellows`): those on it, if he is; the game's cap stands.
+        if let Some(listed) = &team.fellows {
+            let me = listed.contains(&self.world.stats.name);
+            let squad = self.squad();
+            let on = squad.iter().filter(|m| me && listed.contains(&m.name));
+            let mut fellows: Vec<u32> = on.map(|m| m.guid).collect();
+            fellows.truncate(MAX_FELLOWS - 1);
+            return fellows;
         }
         let squad: Vec<(u32, u32)> = (self.squad().iter())
             .map(|m| (m.guid, m.squad.level))
@@ -309,11 +318,19 @@ impl Client {
         sharing_fellows(self.world.stats.level.max(1) as u32, &squad)
     }
 
-    /// Who founds the squad's fellowship, as its escort names it: he himself while it hides and
-    /// any of it would share his XP (`leech_fellows`), else its first member by name.
+    /// Who founds the squad's one fellowship, as its escort names it: he himself when any of it
+    /// would share his XP (`leech_fellows`), else its first member; nobody till every level is heard.
     pub(crate) fn squad_founder(&self) -> Option<String> {
         if !self.leech_fellows().is_empty() {
             return Some(self.world.stats.name.clone());
+        }
+        // A list he is not on: its first member founds.
+        if let Some(listed) = &self.autoplay.config.team.fellows {
+            let first = self.squad().into_iter().find(|m| listed.contains(&m.name));
+            return first.map(|m| m.name.clone());
+        }
+        if self.squad().iter().any(|m| m.squad.level == 0) {
+            return None;
         }
         self.squad().first().map(|m| m.name.clone())
     }
@@ -325,7 +342,7 @@ impl Client {
         self.is_squad_founder() || gives_way || self.autoplay.config.team.role == Role::Escort
     }
 
-    /// An escort's fellowship with no one to share with (the squad out of hiding, a job taken):
+    /// An escort's fellowship with no one left to share with (levels apart, the squad gone):
     /// the one he founded and leads is disbanded, the squad's own coming back. True when sent.
     fn disband_leech(&mut self) -> bool {
         let leads = (self.world.fellowship.as_ref())
@@ -414,7 +431,7 @@ impl Client {
     /// one invitation at a time. True when one went out.
     pub(crate) fn autoplay_fellowship(&mut self, now: Instant) -> bool {
         let team = self.autoplay.config.team.clone();
-        // An escort's is his hiding squad's alone (docs/squad-design.md section 13), whatever
+        // An escort's is his squad's one fellowship (docs/squad-design.md section 4), whatever
         // his own fellowship setting; with none of it to share with he keeps none he founded.
         let escort = team.role == Role::Escort;
         if !team.enabled || !(team.fellowship || escort) {
@@ -446,6 +463,12 @@ impl Client {
         if !self.autoplay.team.leader && !leads_this && !self.is_squad_founder() {
             return false;
         }
+        // A member founding by the player's list (`Team.fellows`) keeps to it as an escort does.
+        let leech = leech.or_else(|| {
+            let listed = team.fellows.as_ref()?;
+            let on = (self.autoplay.team.mates.iter()).filter(|m| listed.contains(&m.name));
+            Some(on.map(|m| m.guid).collect())
+        });
         let Some(me) = self.my_position() else {
             return false;
         };
@@ -474,11 +497,11 @@ impl Client {
             // An escort is never asked: with it in, levels 10 apart share nothing (Fellowship.cs:477-492).
             .filter(|m| !m.in_fellowship && m.guid != 0 && !joined.contains(&m.guid))
             .filter(|m| m.role != Role::Escort)
-            // An escort asks only whom his XP is shared with, wherever each is on its way to
-            // hide: the server sets no distance on recruiting (Fellowship.cs:76-134).
+            // An escort asks only whom his XP is shared with, wherever each is: the server sets
+            // no distance on recruiting (Fellowship.cs:76-134).
             .filter(|m| leech.as_ref().is_none_or(|f| f.contains(&m.guid)))
             .map(|m| (m.guid, m.world.distance(me)))
-            .filter(|(_, away)| leech.is_some() || *away < RECRUIT_RANGE)
+            .filter(|(_, away)| escort || *away < RECRUIT_RANGE)
             .collect();
         if self.world.fellowship.is_none() {
             // A founding already asked for and not yet answered: the
@@ -497,7 +520,7 @@ impl Client {
             self.autoplay.said_not_sharing = false;
             // An escort founds with his squad still in its own: seeing his, its founder gives
             // way (`squad_rival`), and only then is anyone free to be asked.
-            if waiting.is_empty() && leech.is_none() {
+            if waiting.is_empty() && !escort {
                 return false;
             }
             // Not until the roster has stood a full board round: until
@@ -519,8 +542,8 @@ impl Client {
             // through them in that order, so all this has to wait for is
             // our own asking, which `autoplay_accept_invites` does at the
             // top of the same tick.
-            // An escort's options stay the player's, and his hidden squad loots nothing.
-            if leech.is_none() && !self.shares_fellowship_loot() {
+            // An escort's options stay the player's: his squad takes quest items, which need no sharing.
+            if !escort && !self.shares_fellowship_loot() {
                 self.autoplay.note(
                     "waiting for loot sharing before founding the fellowship",
                     now,

@@ -995,7 +995,9 @@ fn an_escort_dead_on_a_job_goes_back_to_the_squad_which_holds_where_it_is() {
 
 #[test]
 fn an_escort_names_the_first_of_his_squad_by_name_to_found_its_fellowship() {
-    let c = escort_of(&["Squad B", "Squad A"]);
+    // Levels heard, and none he shares XP with: the squad's own.
+    let mut c = escort_of(&["Squad B", "Squad A"]);
+    (c.autoplay.team.mates.iter_mut()).for_each(|m| m.squad.level = 5);
     assert_eq!(c.squad_word().founder.as_deref(), Some("Squad A"));
 }
 

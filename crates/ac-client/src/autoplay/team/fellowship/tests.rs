@@ -864,17 +864,27 @@ fn an_escort_whose_squad_hides_founds_one_xp_sharing_fellowship_and_the_squads_o
     assert!(c.autoplay_fellowship(at));
     let dismiss = ac_net::messages::action::FELLOWSHIP_DISMISS;
     assert_eq!(sent(&c, dismiss), vec![low.to_le_bytes().to_vec()]);
-    // A job taken, the order ends: his is disbanded and the squad's first founds its own again.
+    // The user (2026-12-19): "why are these 2 different things. It should be 1." A job taken,
+    // the hide order over, his stays the squad's one fellowship: founder still, nothing quit.
+    leading_a_fellowship(&mut c, &[a, b], at);
+    c.autoplay.config.team.fellowship = false;
     c.autoplay.squad_hide = None;
-    assert_eq!(c.squad_word().founder.as_deref(), Some("Squad A"));
-    assert!(c.autoplay_fellowship(at));
+    assert_eq!(c.squad_word().founder.as_deref(), Some("Blargerton"));
+    c.autoplay_fellowship(at + RECRUIT_AGAIN);
     let quit = ac_net::messages::action::FELLOWSHIP_QUIT;
-    assert_eq!(
-        sent(&c, quit),
-        vec![1u32.to_le_bytes().to_vec()],
-        "not disbanded"
-    );
-    assert!(c.autoplay.founded.is_none());
+    assert!(sent(&c, quit).is_empty(), "his fellowship was disbanded");
+    assert!(c.autoplay.founded.is_some());
+}
+
+#[test]
+fn an_escort_names_no_founder_till_every_members_level_is_heard() {
+    // A level unheard at login, the first member founded the squad's own, given up a moment on.
+    let mut c = escort_of_a_hidden_squad(&[0, 0]);
+    c.autoplay.squad_hide = None;
+    assert_eq!(c.squad_word().founder, None);
+    c.autoplay.team.mates[0].squad.level = 5;
+    c.autoplay.team.mates[1].squad.level = 12;
+    assert_eq!(c.squad_word().founder.as_deref(), Some("Squad A"));
 }
 
 #[test]
@@ -909,4 +919,56 @@ fn a_hiding_squads_founder_gives_its_fellowship_up_to_its_escorts_on_its_own_tic
         a.autoplay.status
     );
     assert!(a.autoplay.founded.is_none());
+}
+
+#[test]
+fn a_groups_fellowship_is_whoever_the_player_lists_with_the_escort_or_without() {
+    // The user (2026-12-19): "I should be able to specify who is in the fellowship. Escort may
+    // or may not be". Listed with A and the low C, he founds and asks both, sharing or not.
+    let t0 = Instant::now();
+    let mut c = escort_of_a_hidden_squad(&[55, 50, 30]);
+    c.autoplay.squad_hide = None;
+    let (a, low) = (0x5000_0010, 0x5000_0012);
+    let list = |names: &[&str]| Some(names.iter().map(|n| n.to_string()).collect::<Vec<_>>());
+    c.autoplay.config.team.fellows = list(&["Blargerton", "Squad A", "Squad C"]);
+    assert_eq!(c.leech_fellows(), vec![a, low]);
+    assert_eq!(c.squad_word().founder.as_deref(), Some("Blargerton"));
+    // Off the list himself, he founds none and names its first listed member.
+    c.autoplay.config.team.fellows = list(&["Squad B", "Squad C"]);
+    assert!(c.leech_fellows().is_empty());
+    assert_eq!(c.squad_word().founder.as_deref(), Some("Squad B"));
+    assert!(!c.autoplay_fellowship(t0));
+    assert!(foundings(&c).is_empty());
+}
+
+#[test]
+fn a_member_founding_by_the_players_list_asks_only_those_on_it() {
+    let t0 = Instant::now();
+    let mut a = squad_member(
+        "Blargerton Squad A",
+        &["Blargerton Squad B", "Blargerton Squad C"],
+        true,
+        true,
+    );
+    a.autoplay.config.team.fellows = Some(vec![
+        "Blargerton Squad A".into(),
+        "Blargerton Squad C".into(),
+    ]);
+    leading_a_fellowship(&mut a, &[], t0);
+    a.autoplay.team.mates[0].squad.founder = Some("Blargerton Squad A".into());
+    for m in &mut a.autoplay.team.mates {
+        m.in_fellowship = false;
+    }
+    let mut at = t0;
+    for _ in 0..3 {
+        at += RECRUIT_AGAIN;
+        a.autoplay_fellowship(at);
+    }
+    let recruit = ac_net::messages::action::FELLOWSHIP_RECRUIT;
+    let asked: std::collections::BTreeSet<Vec<u8>> = sent(&a, recruit).into_iter().collect();
+    let c = (a.autoplay.team.mates.iter())
+        .find(|m| m.name.ends_with('C'))
+        .unwrap()
+        .guid;
+    assert_eq!(asked, [c.to_le_bytes().to_vec()].into_iter().collect());
 }

@@ -347,6 +347,8 @@ pub struct Team {
     pub jobs: Vec<String>,
     /// An escort's order for his squad while he hunts alone between jobs.
     pub while_hunting: SquadIdle,
+    /// Who is in its group's one fellowship, by name: `None` whoever shares the escort's XP.
+    pub fellows: Option<Vec<String>>,
 }
 
 impl Default for Team {
@@ -366,6 +368,7 @@ impl Default for Team {
             restock: crate::logistics::Restock::default(),
             jobs: super::team::escort::JOBS.map(String::from).to_vec(),
             while_hunting: SquadIdle::default(),
+            fellows: None,
         }
     }
 }

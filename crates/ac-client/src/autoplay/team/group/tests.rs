@@ -24,6 +24,7 @@ fn two_groups() -> Groups {
                 ],
                 leeches: SquadIdle::HideAndLeech,
                 jobs: None,
+                fellows: None,
             },
             Group {
                 name: "tuskers".into(),
@@ -33,6 +34,7 @@ fn two_groups() -> Groups {
                 ],
                 leeches: SquadIdle::WaitInTown,
                 jobs: Some(vec!["olthoihunting6".into()]),
+                fellows: None,
             },
         ],
     }

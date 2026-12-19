@@ -292,6 +292,7 @@ pub(super) fn header_cells(ui: &mut egui::Ui, s: &Section, v: &FleetView, a: &mu
         editing(v, a).groups[i].leeches = leeches;
     }
     jobs_menu(ui, i, g, v, a);
+    fellows_menu(ui, i, g, v, a);
     if ui
         .add(egui::Button::new("remove").small())
         .on_hover_text("Remove the group: its characters play by their own team settings again")
@@ -300,6 +301,51 @@ pub(super) fn header_cells(ui: &mut egui::Ui, s: &Section, v: &FleetView, a: &mu
         editing(v, a).groups.remove(i);
     }
     blanks(ui, 2);
+}
+
+/// How many a fellowship holds, its leader counted (ACE `Entity/Fellowship.cs`, `MaxFellows`).
+const MAX_FELLOWS: usize = 9;
+
+/// What a group's fellowship button says: how many the player put in it.
+pub(crate) fn fellows_label(g: &Group) -> String {
+    match &g.fellows {
+        None => "fellowship: best XP".to_string(),
+        Some(names) => format!("fellowship: {}", names.len()),
+    }
+}
+
+/// `g`'s fellowship with `name` put in or taken out, in its members' order, nine at most; a
+/// group on the best XP share starts from every member.
+pub(crate) fn fellows_with(g: &Group, name: &str, on: bool) -> Vec<String> {
+    let has = |n: &str| g.fellows.as_ref().is_none_or(|f| f.iter().any(|x| x == n));
+    (g.members.iter().map(|m| m.name.as_str()))
+        .filter(|n| if *n == name { on } else { has(n) })
+        .take(MAX_FELLOWS)
+        .map(String::from)
+        .collect()
+}
+
+/// A group's one fellowship: a menu of its members, ticked while in it.
+fn fellows_menu(ui: &mut egui::Ui, i: usize, g: &Group, v: &FleetView, a: &mut Actions) {
+    let menu = ui.menu_button(egui::RichText::new(fellows_label(g)).small(), |ui| {
+        if ui.button("best XP share").clicked() {
+            editing(v, a).groups[i].fellows = None;
+        }
+        ui.separator();
+        for m in &g.members {
+            let was = g.fellows.as_ref().is_none_or(|f| f.contains(&m.name));
+            let mut on = was;
+            ui.checkbox(&mut on, format!("{} ({})", m.name, m.part.label()));
+            if on != was {
+                editing(v, a).groups[i].fellows = Some(fellows_with(g, &m.name, on));
+            }
+        }
+    });
+    menu.response.on_hover_text(
+        "Who is in the group's one fellowship, its escort or not; a fellowship holds nine. \
+         Best XP share: the escort and every leech his XP is shared with (all level 50 or \
+         above, or within 10 levels of him), else the leeches alone",
+    );
 }
 
 /// What a group's jobs button says: how many of the jobs its escort runs.
@@ -397,12 +443,14 @@ pub(crate) fn demo_groups() -> Groups {
                 ],
                 leeches: SquadIdle::HideAndLeech,
                 jobs: None,
+                fellows: None,
             },
             Group {
                 name: "tuskers".into(),
                 members: vec![member("Brannoc", GroupPart::Leech)],
                 leeches: SquadIdle::WaitInTown,
                 jobs: Some(Vec::new()),
+                fellows: None,
             },
         ],
     }

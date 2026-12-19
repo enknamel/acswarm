@@ -15,6 +15,7 @@ fn group(name: &str, members: &[(&str, GroupPart)]) -> Group {
         members: members.iter().map(|(n, p)| member(n, *p)).collect(),
         leeches: SquadIdle::HideAndLeech,
         jobs: None,
+        fellows: None,
     }
 }
 
@@ -205,4 +206,24 @@ fn a_groups_jobs_are_ticked_off_from_every_job_and_kept_in_their_order() {
     );
     g.jobs = Some(Vec::new());
     assert_eq!(jobs_label(&g), "jobs: none");
+}
+
+#[test]
+fn a_groups_fellowship_is_ticked_off_from_every_member_and_holds_nine() {
+    let members = (0..11).map(|n| GroupMember {
+        name: format!("M{n:02}"),
+        ..Default::default()
+    });
+    let mut g = Group {
+        members: members.collect(),
+        ..Default::default()
+    };
+    assert_eq!(fellows_label(&g), "fellowship: best XP");
+    // One taken out of the best XP share: every other member, nine at most.
+    let left = fellows_with(&g, "M00", false);
+    assert_eq!(left.len(), 9);
+    assert!(!left.contains(&"M00".to_string()));
+    g.fellows = Some(vec!["M03".into()]);
+    assert_eq!(fellows_with(&g, "M01", true), ["M01", "M03"]);
+    assert_eq!(fellows_label(&g), "fellowship: 1");
 }
