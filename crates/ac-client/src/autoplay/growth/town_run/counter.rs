@@ -623,7 +623,7 @@ impl Client {
     /// for a reason. True while the run goes on.
     pub(super) fn grow_run_next(
         &mut self,
-        run: Run,
+        mut run: Run,
         now: Instant,
         cfg: &Growth,
         left: Option<&str>,
@@ -646,7 +646,16 @@ impl Client {
                 now,
             );
         }
-        let needs = self.grow_needs(cfg);
+        let mut needs = self.grow_needs(cfg);
+        // A line full at a counter this run is stocked once: a taper the recall home burned is
+        // no stop of its own (a_line_stocked_on_a_run_is_not_shopped_for_again_on_it).
+        for n in &mut needs {
+            if n.want == 0 && !run.stocked.contains(&n.name) {
+                run.stocked.push(n.name.clone());
+            } else if !n.urgent && run.stocked.contains(&n.name) {
+                n.want = 0;
+            }
+        }
         let still_full = self.pack_low_on_room();
         // Unpaid for want of a slot, no counter on can pay either: a tour of them followed one
         // Pyreal Pea through the Mountain Sewer (a_counter_with_no_room_to_pay_ends_the_run).
@@ -753,6 +762,7 @@ impl Client {
                         calls: run.calls,
                         for_quest: run.for_quest,
                         short_with: run.short_with,
+                        stocked: run.stocked,
                         looked_from: None,
                     });
                     return true;

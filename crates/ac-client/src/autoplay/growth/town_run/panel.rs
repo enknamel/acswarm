@@ -163,6 +163,7 @@ impl Client {
                     calls: Vec::new(),
                     for_quest: false,
                     short_with: None,
+                    stocked: Vec::new(),
                     looked_from: None,
                 });
                 self.autoplay

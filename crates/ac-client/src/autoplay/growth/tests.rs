@@ -23,6 +23,7 @@ pub(crate) fn run_to(at: Vec2, now: Instant) -> Run {
         calls: Vec::new(),
         for_quest: false,
         short_with: None,
+        stocked: Vec::new(),
         looked_from: None,
     }
 }

@@ -187,6 +187,8 @@ pub(crate) struct Run {
     /// The purse a counter on this run could not pay for a wanted ware from: the run buys on
     /// only with more, else it ends and the character hunts.
     pub(super) short_with: Option<u32>,
+    /// The buy lines found full on leaving a counter this run, by name: each is stocked once.
+    pub(super) stocked: Vec<String>,
     /// When the counter was first looked for in reach: absent then, it is waited for
     /// [`DESCRIBED_WITHIN`], as the server describes what stands round a teleport's landing.
     pub(super) looked_from: Option<Instant>,
@@ -806,6 +808,7 @@ impl Client {
             calls: Vec::new(),
             for_quest: false,
             short_with: None,
+            stocked: Vec::new(),
             looked_from: None,
         });
         self.autoplay.say(

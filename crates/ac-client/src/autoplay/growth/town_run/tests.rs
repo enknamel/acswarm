@@ -656,6 +656,43 @@ fn a_run_short_of_coin_goes_hunting_not_round_the_shops() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
+fn a_line_stocked_on_a_run_is_not_shopped_for_again_on_it() {
+    // Blargerton filled his tapers at one archmage, burned one recalling home to sell, and went
+    // 28 km on to Mayoi's archmage for it.
+    let holtburg = 0xA9B4_0019;
+    let mut c = standing_at(holtburg, glam::Vec3::new(84.0, 7.1, 94.0));
+    c.world.stats.level = 5;
+    with_a_pack(&mut c, 50);
+    coin_in_the_pack(&mut c, 0x8000_0030, 5_000);
+    with_a_buy_list(&mut c, &[("Prismatic Taper", 50, 10)]);
+    let cfg = c.autoplay.config.growth.clone();
+    let now = Instant::now();
+    assert!(
+        c.grow_town_run(now, &cfg),
+        "{}",
+        c.autoplay.growth.held_back
+    );
+    let mut run = c.autoplay.growth.run.take().expect("no run");
+    run.errand = Errand::Sell;
+    crate::testkit::tapers_in_the_pack(&mut c, 0x8000_0040, 49);
+    c.cancel_travel();
+    // One short of a line no counter has filled yet is bought on the way home.
+    assert!(
+        c.grow_run_next(run.clone(), now, &cfg, None),
+        "the fixture shops for nothing"
+    );
+    c.autoplay.growth.run = None;
+    c.cancel_travel();
+    run.stocked = vec!["Prismatic Taper".into()];
+    assert!(
+        !c.grow_run_next(run, now, &cfg, None),
+        "went on to another counter for one taper: {}",
+        c.autoplay.status
+    );
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
 fn coin_given_after_a_futile_run_ends_the_wait() {
     // Blargerton, with 1 coin and nothing to sell, found the trip not worth it and waited; handed
     // 181,000 coins, he still walked off to hunt with no Copper Scarabs, waiting out the clock.
