@@ -607,6 +607,8 @@ is tidied as it is read (`Groups::tidy`: groups named apart, a character kept wh
   so a character is placed before it is ever started. The compact view shows the sections and
   headers to read; changes are made in the table.
 - Each group has its own leader star and distance to leader (`rows`, by `Mate.group`).
+- A grouped character's Follow box is disabled, "set by group NAME", and the Regroup button asks
+  only the characters in no group: following in a group is its parts' (`free_rows`).
 
 **Every session reads it.** The store plugin (`GroupStore`, headless too) seats each session's
 character every tick (`Client::take_seat`). An edit in the window goes to it on the board
