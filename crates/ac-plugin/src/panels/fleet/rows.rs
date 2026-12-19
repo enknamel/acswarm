@@ -1,6 +1,6 @@
 //! The fleet panel's character rows: the header, the full table, the compact lines, their cells.
 
-use super::grouping::{absent_cells, group_cells, header_cells, header_line, sections};
+use super::grouping::{absent_cells, free_rows, group_cells, header_cells, header_line, sections};
 use super::{caption, fmt_distance, fmt_xp, Actions, FleetView, Request, Row};
 use crate::egui;
 
@@ -95,7 +95,7 @@ pub(super) fn flags(r: &Row) -> String {
 }
 
 /// The per-row controls: autoplay and follow toggles, and stop.
-pub(super) fn controls(ui: &mut egui::Ui, r: &Row, a: &mut Actions) {
+pub(super) fn controls(ui: &mut egui::Ui, r: &Row, v: &FleetView, a: &mut Actions) {
     let mut auto = r.autoplay;
     if ui
         .checkbox(&mut auto, "")
@@ -112,8 +112,12 @@ pub(super) fn controls(ui: &mut egui::Ui, r: &Row, a: &mut Actions) {
         ));
     }
     let mut follow = r.following;
+    // In a group, following is its part's: a request would only be undone by its seat.
+    let seat = v.groups.row_of(&r.name);
+    let by_group = seat.map(|(g, _)| format!("set by group {}", g.name));
     if ui
-        .checkbox(&mut follow, "")
+        .add_enabled(seat.is_none(), egui::Checkbox::new(&mut follow, ""))
+        .on_disabled_hover_text(by_group.unwrap_or_default())
         .on_hover_text("Follow the leader")
         .changed()
     {
@@ -174,10 +178,15 @@ pub(super) fn header(ui: &mut egui::Ui, v: &FleetView, compact: bool, a: &mut Ac
         }
         if ui
             .add(egui::Button::new("regroup").small())
-            .on_hover_text("Everyone drops their fight and comes to the leader")
+            .on_hover_text(
+                "Everyone in no group drops their fight and comes to the leader; who follows \
+                 in a group is set by its parts",
+            )
             .clicked()
         {
-            all(a, Request::Regroup);
+            for row in free_rows(v) {
+                a.ask.push((row.key.clone(), Request::Regroup));
+            }
         }
         if ui
             .add(egui::Button::new("stop").small())
@@ -272,7 +281,7 @@ fn row_cells(ui: &mut egui::Ui, r: &Row, v: &FleetView, a: &mut Actions) {
     let f = flags(r);
     cell(ui, 104.0, egui::RichText::new(&f).small(), &f);
     group_cells(ui, &r.name, &r.name, r.role, v, a);
-    controls(ui, r, a);
+    controls(ui, r, v, a);
 }
 
 /// One line per character, for a leader's screen.
@@ -284,7 +293,7 @@ pub(super) fn lines(ui: &mut egui::Ui, v: &FleetView, a: &mut Actions) {
         }
         for line in &s.lines {
             match line.row {
-                Some(r) => line_of(ui, r, a),
+                Some(r) => line_of(ui, r, v, a),
                 None => drop(ui.weak(format!("{}: not playing", line.name))),
             }
         }
@@ -292,7 +301,7 @@ pub(super) fn lines(ui: &mut egui::Ui, v: &FleetView, a: &mut Actions) {
 }
 
 /// One playing character's line.
-fn line_of(ui: &mut egui::Ui, r: &Row, a: &mut Actions) {
+fn line_of(ui: &mut egui::Ui, r: &Row, v: &FleetView, a: &mut Actions) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         name_cell(ui, r, a);
@@ -326,7 +335,7 @@ fn line_of(ui: &mut egui::Ui, r: &Row, a: &mut Actions) {
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            controls(ui, r, a);
+            controls(ui, r, v, a);
         });
     });
 }

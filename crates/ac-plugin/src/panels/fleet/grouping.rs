@@ -64,6 +64,12 @@ pub(crate) fn sections(v: &FleetView) -> Vec<Section<'_>> {
     out
 }
 
+/// The playing characters in no group: whom a fleet follow request is for, a grouped one
+/// following as its part says (its seat would undo the request next tick).
+pub(crate) fn free_rows(v: &FleetView) -> impl Iterator<Item = &Row> {
+    (v.rows.iter()).filter(|r| v.groups.row_of(&r.name).is_none())
+}
+
 /// How many lines the rows take, headers counted: what the window's height is worked from.
 pub(crate) fn line_count(v: &FleetView) -> usize {
     let sections = sections(v);

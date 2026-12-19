@@ -174,3 +174,14 @@ fn the_grouped_fleet_draws_as_a_table_and_as_lines_and_asks_nothing_untouched() 
     assert_eq!(drawn(&demo, false).groups, None);
     assert_eq!(drawn(&demo, true).groups, None);
 }
+
+#[test]
+fn regroup_asks_only_the_characters_in_no_group() {
+    let v = view();
+    let asked: Vec<&str> = free_rows(&v).map(|r| r.name.as_str()).collect();
+    assert_eq!(
+        asked,
+        ["Cole", "Dain"],
+        "a grouped one follows as its part says"
+    );
+}
