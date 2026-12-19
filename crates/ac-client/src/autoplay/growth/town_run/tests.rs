@@ -1011,6 +1011,7 @@ fn an_escort_with_a_supply_at_its_urgent_level_parks_his_job_for_a_town_run() {
     let now = Instant::now();
     let mut c =
         crate::testkit::standing_in_the_field(120, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    bound_in_holtburg(&mut c);
     let keep = c.autoplay.config.team.restock.money_slots;
     crate::testkit::with_a_pack(&mut c, 10 + keep);
     coin_in_the_pack(&mut c, 0x8000_0030, 50_000);
@@ -1098,6 +1099,7 @@ fn an_escort_with_loot_to_sell_and_his_pack_low_takes_up_no_job_till_a_town_run(
     let now = Instant::now();
     let mut c =
         crate::testkit::standing_in_the_field(120, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    bound_in_holtburg(&mut c);
     let keep = c.autoplay.config.team.restock.money_slots;
     crate::testkit::with_a_pack(&mut c, 3 + keep);
     crate::testkit::a_loot_profile(&mut c, "escort-room-test");
@@ -1163,6 +1165,13 @@ fn an_escort_with_loot_to_sell_and_his_pack_low_takes_up_no_job_till_a_town_run(
     );
 }
 
+/// `c` bound to Holtburg's lifestone, where its squad parks.
+fn bound_in_holtburg(c: &mut Client) {
+    let bound = ac_world::Position::new_flat(0xA9B4_0019, glam::Vec3::new(84.0, 7.1, 94.0));
+    let sanctuary = ac_world::recalls::position_type::SANCTUARY;
+    c.world.stats.set_recall_position(sanctuary, bound);
+}
+
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
 fn an_escort_parked_for_a_supply_at_its_urgent_level_runs_to_town_before_going_to_the_stone() {
@@ -1171,6 +1180,7 @@ fn an_escort_parked_for_a_supply_at_its_urgent_level_runs_to_town_before_going_t
     let now = Instant::now();
     let mut c =
         crate::testkit::standing_in_the_field(120, 0xA9B4_0019, glam::Vec3::new(84.0, 84.0, 94.0));
+    bound_in_holtburg(&mut c);
     let keep = c.autoplay.config.team.restock.money_slots;
     crate::testkit::with_a_pack(&mut c, 10 + keep);
     coin_in_the_pack(&mut c, 0x8000_0030, 50_000);
