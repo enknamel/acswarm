@@ -48,6 +48,8 @@ pub struct Group {
     pub members: Vec<GroupMember>,
     /// What its leeches do while its escort hunts alone between jobs.
     pub leeches: SquadIdle,
+    /// Its escort's jobs, best first: `None` his own list, an empty one none (he only hunts).
+    pub jobs: Option<Vec<String>>,
 }
 
 /// Every group, as `groups.json` in the config directory holds them.
@@ -64,6 +66,16 @@ pub struct Seat {
     /// The part it plays: a group's second escort sits as a hunter.
     pub part: GroupPart,
     pub leeches: SquadIdle,
+    /// The group's jobs for its escort, `None` his own.
+    pub jobs: Option<Vec<String>>,
+}
+
+/// The jobs a group may be given, best first, each with its quest's title.
+pub fn job_titles() -> Vec<(&'static str, &'static str)> {
+    let title = |id: &str| ac_world::quests::rows_of(id).next().map_or("", |r| r.title);
+    (super::escort::JOBS.iter())
+        .map(|id| (*id, title(id)))
+        .collect()
 }
 
 /// A seat held, with the team settings the character goes back to on leaving it.
@@ -114,6 +126,7 @@ impl Groups {
             group: group.name.clone(),
             part,
             leeches: group.leeches,
+            jobs: group.jobs.clone(),
         })
     }
 
@@ -178,6 +191,9 @@ impl Seat {
                 team.follow = false;
                 team.while_hunting = self.leeches;
                 team.restock.together = false;
+                if let Some(jobs) = &self.jobs {
+                    team.jobs = jobs.clone();
+                }
             }
             GroupPart::Leech => {
                 // An escort part would found no fellowship and say no oath (`squad_word`).
@@ -220,6 +236,9 @@ fn own_under(own: &Team, forced: &Team, now: &Team) -> Team {
     if now.while_hunting == forced.while_hunting {
         team.while_hunting = own.while_hunting;
     }
+    if now.jobs == forced.jobs {
+        team.jobs = own.jobs.clone();
+    }
     if now.restock.together == forced.restock.together {
         team.restock.together = own.restock.together;
     }
@@ -246,6 +265,12 @@ impl Client {
             return;
         };
         let forced = seat.derive(&own);
+        // A job taken off his list is put down at once (a_job_taken_off_the_list_is_put_down).
+        let unlisted = |q: &String| team.jobs.contains(q) && !forced.jobs.contains(q);
+        let job = &mut self.autoplay.job;
+        if (job.as_ref()).is_some_and(|j| j.stage.is_together() && unlisted(&j.quest)) {
+            *job = None;
+        }
         *team = forced.clone();
         self.autoplay.seated = Some(Seated { seat, own, forced });
     }

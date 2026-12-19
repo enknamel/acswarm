@@ -14,6 +14,7 @@ fn group(name: &str, members: &[(&str, GroupPart)]) -> Group {
         name: name.into(),
         members: members.iter().map(|(n, p)| member(n, *p)).collect(),
         leeches: SquadIdle::HideAndLeech,
+        jobs: None,
     }
 }
 
@@ -184,4 +185,24 @@ fn regroup_asks_only_the_characters_in_no_group() {
         ["Cole", "Dain"],
         "a grouped one follows as its part says"
     );
+}
+
+#[test]
+fn a_groups_jobs_are_ticked_off_from_every_job_and_kept_in_their_order() {
+    let mut g = group("g", &[("Aaron", GroupPart::Escort)]);
+    assert_eq!(jobs_label(&g), "jobs: his own");
+    let all = ac_client::autoplay::job_titles();
+    // The first untick, on his own list, leaves every other job.
+    let left = jobs_with(&g, "gottamiannote4award", false);
+    assert_eq!(left.len(), all.len() - 1);
+    assert!(!left.iter().any(|q| q == "gottamiannote4award"));
+    g.jobs = Some(vec!["olthoihunting6".into()]);
+    let both = jobs_with(&g, "gottamiannote4award", true);
+    assert_eq!(
+        both,
+        ["gottamiannote4award", "olthoihunting6"],
+        "best first"
+    );
+    g.jobs = Some(Vec::new());
+    assert_eq!(jobs_label(&g), "jobs: none");
 }

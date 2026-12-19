@@ -23,6 +23,7 @@ fn two_groups() -> Groups {
                     member("Cole", GroupPart::Hunter),
                 ],
                 leeches: SquadIdle::HideAndLeech,
+                jobs: None,
             },
             Group {
                 name: "tuskers".into(),
@@ -31,6 +32,7 @@ fn two_groups() -> Groups {
                     member("Edda", GroupPart::Leech),
                 ],
                 leeches: SquadIdle::WaitInTown,
+                jobs: Some(vec!["olthoihunting6".into()]),
             },
         ],
     }
@@ -274,4 +276,46 @@ fn the_groups_file_reads_back_and_an_older_one_reads_with_defaults() {
     // A mate said by a build that knew no groups is in none.
     let old: Mate = serde_json::from_str(r#"{"name":"Alys","guid":5}"#).unwrap();
     assert_eq!(old.group, "");
+}
+
+#[test]
+fn an_escort_seat_runs_its_groups_jobs_and_his_own_with_none_set() {
+    let groups = two_groups();
+    let own = Team::default().jobs;
+    assert!(own.len() > 1, "his own list is the default one");
+    // Aaron's group lists one job, Alys's none of its own.
+    let team = seated(&groups, "Aaron").autoplay.config.team;
+    assert_eq!(team.jobs, ["olthoihunting6"], "the group's");
+    let mut c = seated(&groups, "Aaron");
+    c.take_seat(None);
+    assert_eq!(
+        c.autoplay.config.team.jobs, own,
+        "his own again out of the group"
+    );
+    let mut bare = groups.clone();
+    bare.groups.iter_mut().for_each(|g| g.jobs = None);
+    assert_eq!(seated(&bare, "Aaron").autoplay.config.team.jobs, own);
+}
+
+#[test]
+fn a_job_taken_off_the_list_is_put_down() {
+    // The user, 2026-12-18: the note unticked in the fleet window, he hunts and they leech.
+    use crate::autoplay::team::escort::{EscortJob, JobStage};
+    let mut groups = two_groups();
+    let mut c = seated(&groups, "Aaron");
+    let working = |quest: &str| EscortJob {
+        quest: quest.into(),
+        squad: vec!["Edda".into()],
+        stage: JobStage::Work,
+    };
+    c.autoplay.job = Some(working("olthoihunting6"));
+    c.take_seat(groups.seat_of("Aaron"));
+    assert!(c.autoplay.job.is_some(), "listed still: it goes on");
+    groups.groups[1].jobs = Some(Vec::new());
+    c.take_seat(groups.seat_of("Aaron"));
+    assert_eq!(c.autoplay.job, None, "unticked: put down");
+    // One that was never on the list (a body fetched) is no list's to end.
+    c.autoplay.job = Some(working("a body"));
+    c.take_seat(groups.seat_of("Aaron"));
+    assert!(c.autoplay.job.is_some());
 }

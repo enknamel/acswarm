@@ -21,6 +21,7 @@ fn one_group(members: &[(&str, GroupPart)]) -> Groups {
                 })
                 .collect(),
             leeches: SquadIdle::WaitInTown,
+            jobs: None,
         }],
     }
 }

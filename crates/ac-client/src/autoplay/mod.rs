@@ -100,7 +100,7 @@ pub(crate) use team::fellowship::FELLOWSHIP_FULL;
 #[cfg(doc)]
 use team::fellowship::{FOUNDING_WAIT, HELD_OFF_FIRST, RECRUIT_AGAIN, RECRUIT_FLOOR, YIELD_AFTER};
 pub use team::follow::follow_break;
-pub use team::group::{is_same_character, Group, GroupMember, GroupPart, Groups, Seat};
+pub use team::group::{is_same_character, job_titles, Group, GroupMember, GroupPart, Groups, Seat};
 pub(crate) use team::hover::HOVER_ABOVE;
 pub(crate) use team::quartermaster::{GIVE_EVERY, GIVE_REACH};
 pub(crate) use team::shuts::Emptied;

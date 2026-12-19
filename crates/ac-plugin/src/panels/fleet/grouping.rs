@@ -291,6 +291,7 @@ pub(super) fn header_cells(ui: &mut egui::Ui, s: &Section, v: &FleetView, a: &mu
     if leeches != g.leeches {
         editing(v, a).groups[i].leeches = leeches;
     }
+    jobs_menu(ui, i, g, v, a);
     if ui
         .add(egui::Button::new("remove").small())
         .on_hover_text("Remove the group: its characters play by their own team settings again")
@@ -298,7 +299,53 @@ pub(super) fn header_cells(ui: &mut egui::Ui, s: &Section, v: &FleetView, a: &mu
     {
         editing(v, a).groups.remove(i);
     }
-    blanks(ui, 3);
+    blanks(ui, 2);
+}
+
+/// What a group's jobs button says: how many of the jobs its escort runs.
+pub(crate) fn jobs_label(g: &Group) -> String {
+    match &g.jobs {
+        None => "jobs: his own".to_string(),
+        Some(jobs) if jobs.is_empty() => "jobs: none".to_string(),
+        Some(jobs) => format!("jobs: {}", jobs.len()),
+    }
+}
+
+/// `g`'s jobs with `id` put on or taken off, in the order they are best in; a group on its
+/// escort's own list starts from every job.
+pub(crate) fn jobs_with(g: &Group, id: &str, on: bool) -> Vec<String> {
+    let all = ac_client::autoplay::job_titles();
+    let has = |q: &str| g.jobs.as_ref().is_none_or(|j| j.iter().any(|x| x == q));
+    (all.iter().map(|(q, _)| *q))
+        .filter(|q| if *q == id { on } else { has(q) })
+        .map(String::from)
+        .collect()
+}
+
+/// A group's jobs: a menu of every job, ticked while its escort runs it.
+fn jobs_menu(ui: &mut egui::Ui, i: usize, g: &Group, v: &FleetView, a: &mut Actions) {
+    let menu = ui.menu_button(egui::RichText::new(jobs_label(g)).small(), |ui| {
+        if ui.button("none: he only hunts").clicked() {
+            editing(v, a).groups[i].jobs = Some(Vec::new());
+        }
+        if ui.button("his own list").clicked() {
+            editing(v, a).groups[i].jobs = None;
+        }
+        ui.separator();
+        for (id, title) in ac_client::autoplay::job_titles() {
+            let was = g.jobs.as_ref().is_none_or(|j| j.iter().any(|x| x == id));
+            let mut on = was;
+            let name = if title.is_empty() { id } else { title };
+            ui.checkbox(&mut on, name).on_hover_text(id);
+            if on != was {
+                editing(v, a).groups[i].jobs = Some(jobs_with(g, id, on));
+            }
+        }
+    });
+    menu.response.on_hover_text(
+        "The quests the group's escort takes the squad through before he hunts, best first. \
+         One unticked is put down at once; with none he only hunts",
+    );
 }
 
 /// The cells of a member that is not playing: its name, and its group and part to change.
@@ -349,11 +396,13 @@ pub(crate) fn demo_groups() -> Groups {
                     member("Reborn Squad B", GroupPart::Leech),
                 ],
                 leeches: SquadIdle::HideAndLeech,
+                jobs: None,
             },
             Group {
                 name: "tuskers".into(),
                 members: vec![member("Brannoc", GroupPart::Leech)],
                 leeches: SquadIdle::WaitInTown,
+                jobs: Some(Vec::new()),
             },
         ],
     }
