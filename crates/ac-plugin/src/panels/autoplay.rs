@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::quest_book::{self, BookState, BookView, Me};
 use super::{caption, title, title_bar, window, Source};
 use crate::{egui, Client, Ctx, Plugin, Settings};
-use ac_client::autoplay::{Buffs, Config, Fight, Loot, Role, SquadIdle, Style, Survive};
+use ac_client::autoplay::{Buffs, Config, Fight, GroupPart, Loot, Role, SquadIdle, Style, Survive};
 use ac_client::logistics::Plan;
 
 /// What the panel draws: the rules, what the character is doing, and how
@@ -59,6 +59,8 @@ pub(crate) struct AutoplayView {
     pub quests_unsuited: BTreeSet<String>,
     /// Each pursued quest's step (`Client.pursuit`).
     pub pursuit: Vec<ac_client::autoplay::PursuitLine>,
+    /// Its seat in a group (`Client::group_seat`): what it derives is shown here, not edited.
+    pub group: Option<ac_client::autoplay::Seat>,
 }
 
 /// The line under the checkbox: what it is doing and the engine's own
@@ -526,15 +528,32 @@ pub(crate) fn draw(
                 ui.add_space(6.0);
 
                 title(ui, "Team");
-                ui.checkbox(&mut cfg.team.enabled, "hunt with the others")
-                    .on_hover_text(
-                        "Every character being played that has this on hears the \
+                // Seated in a group, what the seat derives is the Groups window's to set.
+                let own = v.group.is_none();
+                let by_group = (v.group.as_ref())
+                    .map(|s| format!("set by group {}", s.group))
+                    .unwrap_or_default();
+                let leech = (v.group.as_ref()).is_some_and(|s| s.part == GroupPart::Leech);
+                let hunter = (v.group.as_ref()).is_some_and(|s| s.part == GroupPart::Hunter);
+                if let Some(seat) = &v.group {
+                    caption(ui, format!("{by_group}, as its {}", seat.part.label()));
+                }
+                ui.add_enabled(
+                    own,
+                    egui::Checkbox::new(&mut cfg.team.enabled, "hunt with the others"),
+                )
+                .on_disabled_hover_text(by_group.as_str())
+                .on_hover_text(
+                    "Every character being played that has this on hears the \
                          others: the same target, the debuffs landed first, spare \
                          supplies handed over, one fellowship. With autoplay off it \
                          is narrower and it still holds: invitations answered, the \
                          leader followed, the leader's target hit",
-                    );
+                );
                 ui.horizontal(|ui| {
+                    if !own {
+                        ui.disable();
+                    }
                     ui.label("role");
                     egui::ComboBox::from_id_salt("autoplay.role")
                         .selected_text(cfg.team.role.label())
@@ -547,6 +566,9 @@ pub(crate) fn draw(
                 });
                 if cfg.team.role == Role::Escort {
                     ui.horizontal(|ui| {
+                        if !own {
+                            ui.disable();
+                        }
                         ui.label("squad, while he hunts");
                         egui::ComboBox::from_id_salt("autoplay.while_hunting")
                             .selected_text(cfg.team.while_hunting.label())
@@ -572,17 +594,26 @@ pub(crate) fn draw(
                          leader that asked to lead: the character hits what that \
                          leader is already on and picks nothing of its own",
                     );
-                ui.checkbox(
-                    &mut cfg.team.lead,
-                    "lead: the others come to me and follow me about",
+                ui.add_enabled(
+                    own,
+                    egui::Checkbox::new(
+                        &mut cfg.team.lead,
+                        "lead: the others come to me and follow me about",
+                    ),
                 )
+                .on_disabled_hover_text(by_group.as_str())
                 .on_hover_text(
                     "For the character played by hand. The others keep close, fly \
                      when it flies, and take a journey after it when it goes through \
                      a portal, whether their own autoplay is on or off",
                 );
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut cfg.team.follow, "follow the leader, keeping within")
+                    let follow = egui::Checkbox::new(
+                        &mut cfg.team.follow,
+                        "follow the leader, keeping within",
+                    );
+                    ui.add_enabled(own, follow)
+                        .on_disabled_hover_text(by_group.as_str())
                         .on_hover_text(
                             "Holds with autoplay off too: the character keeps up with its \
                              leader while its player plays it",
@@ -602,7 +633,10 @@ pub(crate) fn draw(
                     );
                 });
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut cfg.team.fellowship, "form a fellowship");
+                    let fellowship =
+                        egui::Checkbox::new(&mut cfg.team.fellowship, "form a fellowship");
+                    ui.add_enabled(!leech, fellowship)
+                        .on_disabled_hover_text(by_group.as_str());
                     ui.add(
                         egui::TextEdit::singleline(&mut cfg.team.fellowship_name)
                             .id_salt("autoplay.fellowship_name")
@@ -744,10 +778,14 @@ pub(crate) fn draw(
 
                 ui.add_space(6.0);
                 title(ui, "Restocking");
-                ui.checkbox(
-                    &mut cfg.team.restock.together,
-                    "restock as a party, not one at a time",
+                ui.add_enabled(
+                    own || hunter,
+                    egui::Checkbox::new(
+                        &mut cfg.team.restock.together,
+                        "restock as a party, not one at a time",
+                    ),
                 )
+                .on_disabled_hover_text(by_group.as_str())
                 .on_hover_text(
                     "The whole party stops hunting and goes together. Off, each \
                      character runs to town on its own when it is short, which \
@@ -857,6 +895,7 @@ pub(crate) fn view(c: &Client) -> AutoplayView {
         quests: c.quest_board.clone(),
         quests_unsuited: c.quests_unsuited.clone(),
         pursuit: c.pursuit.clone(),
+        group: c.group_seat().cloned(),
         at: c
             .player
             .as_ref()
@@ -973,6 +1012,7 @@ impl Autoplay {
                 quests_unsuited: ["give:35407".to_string()].into(),
                 pursuit: book.pursuit.clone(),
                 at: glam::Vec2::ZERO,
+                group: None,
             }),
             show: true,
             saved: config,

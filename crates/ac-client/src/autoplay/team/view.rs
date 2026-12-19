@@ -136,6 +136,8 @@ pub struct Mate {
     pub hit_by: Vec<String>,
     /// What it says for an escort's jobs (`Client::squad_word`).
     pub squad: crate::autoplay::SquadWord,
+    /// The group it is seated in (`Client::group_seat`), empty in none: who shares its board.
+    pub group: String,
     /// When this process heard the row, which its place is as old as (`ac_plugin::team`); unsaid.
     #[serde(skip)]
     pub heard: Option<std::time::Instant>,
@@ -282,8 +284,10 @@ impl TeamView {
     /// included. What the session said about itself goes with it, so that
     /// the turns at a newly fallen body read it as the others read it.
     pub fn seen_by(me: &Mate, heard: impl Iterator<Item = Mate>) -> TeamView {
+        // Groups do not mix: only `me`'s own group, or the ungrouped for one in none, is its team.
         let mut mates: Vec<Mate> = heard
             .filter(|m| !(m.name == me.name && m.guid == me.guid))
+            .filter(|m| m.group == me.group)
             .collect();
         let first = leader_name(mates.iter().chain(std::iter::once(me)));
         let leader = first.as_deref() == Some(me.name.as_str());

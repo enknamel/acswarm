@@ -376,6 +376,7 @@ fn describe_as(client: &ac_client::Client, session: usize, with_supplies: bool) 
         kept_off_bodies: !client.duty(Instant::now()).allows("loot"),
         hit_by: client.attackers_lately(),
         squad: client.squad_said(),
+        group: (client.group_seat()).map_or_else(String::new, |s| s.group.clone()),
         heard: None,
         live: None,
     })
