@@ -41,6 +41,9 @@ pub struct Course {
     /// Index of the waypoint being walked at.
     pub next: usize,
     pub planned: Instant,
+    /// The body flies set down on a floor (`Ground::is_set_down`): a flown waypoint under it is
+    /// reached at that floor (a_flown_waypoint_under_the_floor_is_reached_set_down_over_it).
+    pub set_down: bool,
     /// The route still to walk (metres, 3D) at the last progress, and when that was.
     best: f32,
     since: Instant,
@@ -55,6 +58,7 @@ impl Course {
             waypoints: route.waypoints,
             next: 0,
             planned: now,
+            set_down: false,
             best: f32::INFINITY,
             since: now,
         }
@@ -125,7 +129,7 @@ impl Course {
             let on = self.waypoints[self.next + 1];
             if here.kind == EdgeKind::Fly {
                 // Flown: reached on the spot and at the height, or the crossing cuts a corner.
-                if d > FLY_ARRIVE.0 || (w.z - me.z).abs() > FLY_ARRIVE.1 {
+                if !self.is_flown_to(w, me) {
                     break;
                 }
                 self.next += 1;
@@ -145,16 +149,20 @@ impl Course {
         self.aim()
     }
 
+    /// Whether `me` is at the flown waypoint `w`: within [`FLY_ARRIVE`], or over it set down on a
+    /// floor above it, as low as the body goes.
+    fn is_flown_to(&self, w: Vec3, me: Vec3) -> bool {
+        let level = (w.z - me.z).abs() <= FLY_ARRIVE.1 || (self.set_down && w.z < me.z);
+        flat(w - me).length() <= FLY_ARRIVE.0 && level
+    }
+
     /// Whether the leg being followed from `me` is flown ([`EdgeKind::Fly`]): not once landed on
     /// the last waypoint, which is never passed.
     pub fn is_flying(&self, me: Vec3) -> bool {
         let Some(w) = self.waypoints.get(self.next) else {
             return false;
         };
-        let d = w.place.at - me;
-        let landed = self.next + 1 == self.waypoints.len()
-            && flat(d).length() <= FLY_ARRIVE.0
-            && d.z.abs() <= FLY_ARRIVE.1;
+        let landed = self.next + 1 == self.waypoints.len() && self.is_flown_to(w.place.at, me);
         w.kind == EdgeKind::Fly && !landed
     }
 
@@ -222,6 +230,10 @@ pub trait Ground {
     fn is_airborne(&self) -> bool;
     /// Held where it stands by its own rule (a takeoff's wait): standing so is no stall.
     fn is_held(&self) -> bool {
+        false
+    }
+    /// Flying, set down on a floor: it goes no lower.
+    fn is_set_down(&self) -> bool {
         false
     }
     /// Have the planner plan the whole walk from where the body stands to within `within` of `goal`.
@@ -422,6 +434,9 @@ impl Steering {
                     return Aim::NoWay;
                 }
             }
+        }
+        if let Some(c) = self.route.as_mut() {
+            c.set_down = ground.is_set_down();
         }
         match self.route.as_mut() {
             Some(c) if ground.is_airborne() && !c.is_flying(me) => Aim::Go(c.aim()),

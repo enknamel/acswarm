@@ -178,6 +178,8 @@ pub struct Player {
     still_for: f32,
     /// Seconds held flying just over the floor before it sets down, counted to `SET_DOWN_STILL`.
     held_over_floor: f32,
+    /// Flying down, it rests on the floor it flew to (`set_down`): it goes no lower.
+    set_down: bool,
     /// What the movement rules allow here (see [`MovementRules`]).
     /// Server-safe until something says otherwise, so a character that
     /// is never told stays inside the rules.
@@ -449,6 +451,7 @@ impl Player {
             landing: false,
             still_for: 0.0,
             held_over_floor: 0.0,
+            set_down: false,
             last_jump: None,
             pending_commands: Vec::new(),
             jump_charge: None,
@@ -575,6 +578,7 @@ impl Player {
         if let Some(cap) = self.climb_cap {
             step.z = step.z.clamp(-cap, cap);
         }
+        self.set_down = false;
         if step.z < 0.0 {
             step.z = step.z.max(-landing::SAFE_DESCENT * dt);
             step.z = self.set_down(assets, old + step.with_z(0.0), step.z, dt);

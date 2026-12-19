@@ -166,7 +166,13 @@ impl Player {
             self.held_over_floor += dt;
             return 0.0;
         }
+        self.set_down = above <= 0.01;
         dz.max(-SET_DOWN_SPEED * dt).max(-above)
+    }
+
+    /// Flying, set down on the floor it flew down to: it goes no lower.
+    pub fn is_set_down(&self) -> bool {
+        self.noclip && self.set_down
     }
 }
 

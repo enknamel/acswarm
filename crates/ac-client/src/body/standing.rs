@@ -38,6 +38,10 @@ impl ac_nav::Ground for Standing<'_> {
         self.player.is_takeoff_pending()
     }
 
+    fn is_set_down(&self) -> bool {
+        self.player.is_set_down()
+    }
+
     fn ask(&mut self, goal: Place, within: f32, now: std::time::Instant) {
         let me = Place {
             at: self.player.world_position(),

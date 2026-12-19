@@ -3221,3 +3221,40 @@ fn a_journey_held_aloft_is_not_given_up() {
         "{left} m left, {left_held} m when held"
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_flown_stretch_down_onto_higher_ground_goes_on_to_its_portal() {
+    // Live 2026-12-19, Green Mire Grave's portal: the flown stretch came down 4 m short of it, the
+    // ground there 0.24 m over the portal's height; set down on it he was never "at" the waypoint,
+    // stood 47 s short of the portal and flew up and down again at each replan.
+    let portal = Vec3::new(41648.2, 17789.0, 13.0);
+    let from = portal + Vec3::new(-60.0, 0.0, 500.0);
+    let cell_of = |at: Vec3| {
+        let block = crate::player::block_of(at);
+        ac_world::outdoor_cell(block, at - ac_world::landblock_origin(block))
+    };
+    let cell = cell_of(from);
+    let local = from - ac_world::landblock_origin(cell);
+    let mut c = crate::testkit::standing_in_the_field(121, cell, local);
+    let (at, cell) = crate::walk_trial::on_floor(&mut c, from);
+    crate::testkit::stand(&mut c, cell, at - ac_world::landblock_origin(cell));
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let mouth = Place {
+        at: portal,
+        cell: cell_of(portal),
+    };
+    let trip = Trip {
+        steps: vec![Step::Walk(mouth)],
+        seconds: 60.0,
+    };
+    crate::testkit::set_out_on(&mut c, trip, within_reach(mouth));
+    c.travel.state.flown = true;
+    crate::walk_trial::play(&mut c, Instant::now(), 30.0);
+    let me = c.my_position().unwrap();
+    let short = me.truncate().distance(portal.truncate());
+    assert!(
+        short < 3.0,
+        "stood {short:.1} m short of the portal at {me}"
+    );
+}

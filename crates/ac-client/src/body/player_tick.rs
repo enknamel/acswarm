@@ -408,7 +408,9 @@ fn fly_at(pl: &mut player::Player, input: &mut player::Input, at: glam::Vec3) {
     input.forward = 0.0;
     // Up or down at the one run rate too (docs/movement-plan.md): at the walk's, 1.5 m/s.
     input.run = true;
-    if flat.length() > 0.05 && d.z.abs() < ac_nav::steering::FLY_ARRIVE.1 {
+    // Level across at its height, or set down on a floor over it, as low as it goes.
+    let level = d.z.abs() < ac_nav::steering::FLY_ARRIVE.1 || (pl.is_set_down() && d.z < 0.0);
+    if flat.length() > 0.05 && level {
         pl.heading = (-flat.x).atan2(flat.y);
         input.forward = flat.length().clamp(0.2, 1.0);
     }
