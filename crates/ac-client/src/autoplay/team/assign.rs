@@ -44,14 +44,22 @@ impl Client {
         let errand = (self.errand_ahead()).filter(|e| flown && e.is_pickup_outdoors());
         let down = self.member_let_down();
         let hide = self.squad_hide();
+        // The way in to hide, where none hovers over it: taken beside him, stood at it.
+        let way_in = self.errand_ahead().filter(|e| e.hide);
+        let beside = |m: &super::view::Mate| {
+            self.is_at_errand()
+                && (self.my_position())
+                    .is_some_and(|me| m.world.distance(me) <= crate::plan::ESCORT_BEHIND)
+        };
         let of = |m: &super::view::Mate| match &job.stage {
-            // Parked, the hide order stands for all at once (`squad_hide`, none while halted).
-            JobStage::Park { cell, at } | JobStage::Halt { cell, at, .. } => match hide {
-                Some(cell) => Assignment::Hide { cell },
-                None => Assignment::Stand {
-                    cell: *cell,
-                    at: *at,
-                },
+            // Hidden in the dungeon he hunts, it stays hidden whatever the stage; one outside it
+            // stands at the stone till led in (a_member_outside_his_dungeon_is_stood_at_the_stone).
+            _ if self.is_hidden(m) => Assignment::Hide {
+                cell: hide.unwrap_or(m.cell),
+            },
+            JobStage::Park { cell, at } | JobStage::Halt { cell, at, .. } => Assignment::Stand {
+                cell: *cell,
+                at: *at,
             },
             _ if self.autoplay.escort_returning => Assignment::Hold,
             JobStage::Gather { cell, at } => Assignment::Gather {
@@ -69,7 +77,10 @@ impl Client {
                     None => Assignment::Errand { errand: e.clone() },
                 },
                 Some(e) => Assignment::Hover { errand: e.clone() },
-                None => Assignment::Follow,
+                None => match way_in.clone().filter(|_| beside(m)) {
+                    Some(errand) => Assignment::Errand { errand },
+                    None => Assignment::Follow,
+                },
             },
         };
         (self.squad().into_iter())

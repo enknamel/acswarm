@@ -27,6 +27,7 @@ fn pickup(at: Vec3) -> JobPlace {
         hunt: Vec::new(),
         hand_in: false,
         corpse: false,
+        hide: false,
     }
 }
 
@@ -283,6 +284,7 @@ fn a_members_body_is_let_down_to_only_once_nothing_fights_us_about_it() {
     let (mut c, errand) = escort_with_pickup(5.0);
     let body = JobPlace {
         corpse: true,
+        hide: false,
         ..errand.clone()
     };
     c.autoplay.team.mates[0].squad.errand = Some(body.clone());
@@ -1403,6 +1405,7 @@ fn an_escort_at_a_body_left_aloft_over_the_tower_comes_down_under_it() {
     let errand = JobPlace {
         cell: TOWER,
         corpse: true,
+        hide: false,
         ..pickup(body)
     };
     let mut a = testkit::mate(0x5000_0002, "Squad A");
@@ -1529,6 +1532,7 @@ fn an_escort_at_a_body_by_the_south_uzis_villas_portal_lands_and_lets_one_down()
     let errand = JobPlace {
         cell: MOUTH,
         corpse: true,
+        hide: false,
         ..pickup(body)
     };
     let mut a = testkit::mate(0x5000_0002, "Squad A");
@@ -1578,6 +1582,7 @@ fn an_escort_flying_two_metres_over_the_ground_by_a_body_lands_and_lets_one_down
         let errand = JobPlace {
             cell: 0xA460_001C,
             corpse: true,
+            hide: false,
             ..pickup(body)
         };
         let mut a = testkit::mate(0x5000_0002, "Squad A");

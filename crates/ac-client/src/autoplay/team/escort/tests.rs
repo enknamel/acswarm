@@ -133,6 +133,7 @@ fn the_squad_is_led_to_an_errand_where_he_stands_then_a_hand_in_then_a_hunt_then
     let body = JobPlace {
         cell: 0x0005_0000,
         corpse: true,
+        hide: false,
         ..Default::default()
     };
     let all = [("A", &book), ("B", &giver), ("C", &hunt), ("D", &body)];
@@ -224,6 +225,7 @@ fn a_supply_run_out_parks_the_squad_with_a_body_out_and_never_gathers_it_again()
         cell: 0xA953_001D,
         at: Vec3::new(32532.0, 16043.0, 149.0),
         corpse: true,
+        hide: false,
         ..Default::default()
     });
     c.autoplay.team = testkit::view_of(vec![a]);
@@ -357,6 +359,7 @@ fn a_body_out_between_jobs_is_a_job_of_its_own_before_parking_or_a_new_quest() {
         cell: 0xA9B4_0020,
         at: Vec3::new(32600.0, 34600.0, 80.0),
         corpse: true,
+        hide: false,
         ..Default::default()
     };
     c.autoplay.team.mates[1].squad.errand = Some(body.clone());
@@ -544,6 +547,7 @@ fn a_timer_stamped_at_pickup_is_not_done_till_the_hand_in() {
         hunt: Vec::new(),
         hand_in: true,
         corpse: false,
+        hide: false,
     };
     let m = &mut c.autoplay.team.mates[0].squad;
     m.waits = waiting_on(&quest, unix + 72_000);
@@ -897,6 +901,7 @@ fn an_escort_taking_the_squad_on_is_on_its_way_with_or_without_a_journey() {
         hunt: Vec::new(),
         hand_in: false,
         corpse: false,
+        hide: false,
     });
     assert!(!c.traveling());
     assert!(
@@ -922,6 +927,7 @@ fn an_escort_at_its_source_hands_no_tick_to_a_fight_it_will_not_pick() {
         hunt: Vec::new(),
         hand_in: false,
         corpse: false,
+        hide: false,
     });
     testkit::standing_by(&mut c, 0x8000_0002, "Warlock of the Blood", 25.0);
     assert!(c.is_at_source());

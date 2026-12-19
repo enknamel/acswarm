@@ -33,6 +33,7 @@ impl Client {
                 assigned: self.assignments(),
                 founder: self.squad_founder(),
                 fighting: self.is_escort_fighting(Instant::now()),
+                hide: self.squad_hide(),
                 ..Default::default()
             };
         }
@@ -62,6 +63,7 @@ impl Client {
             hovering: self.autoplay.hover.is_some(),
             founder: None,
             fighting: false,
+            hide: None,
         }
     }
 
@@ -106,6 +108,9 @@ impl Client {
         if let Some(body) = self.corpse_errand() {
             return Some(body);
         }
+        if let Some(way_in) = self.hide_errand() {
+            return Some(way_in);
+        }
         let line = self.working_pursuit()?;
         let place = match &line.step {
             PursuitStep::Hunt { landblock, .. } => self.pursued_place(*landblock)?,
@@ -128,6 +133,7 @@ impl Client {
             hunt,
             hand_in: matches!(line.step, PursuitStep::HandIn { .. }),
             corpse: false,
+            hide: false,
         })
     }
 
@@ -149,6 +155,7 @@ impl Client {
             cell: body.cell,
             at: body.at,
             corpse: true,
+            hide: false,
             ..JobPlace::default()
         })
     }
@@ -192,7 +199,9 @@ impl Client {
         let Some(super::assign::Assignment::Errand { errand }) = self.assignment() else {
             return false;
         };
-        (self.errand()).is_some_and(|mine| super::hover::is_same_errand(&mine, &errand))
+        // The way in to hide is `hide_for_escort`'s to take, no pursuit's.
+        let same = |mine: JobPlace| super::hover::is_same_errand(&mine, &errand);
+        !errand.hide && self.errand().is_some_and(same)
     }
 
     /// Whether a giver may be called on: by anyone but a squad member, only once released at it.

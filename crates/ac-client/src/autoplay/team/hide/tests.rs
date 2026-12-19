@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use glam::Vec3;
 
 use super::*;
-use crate::autoplay::team::escort::{EscortJob, SquadWord};
+use crate::autoplay::team::escort::{EscortJob, JobPlace, SquadWord};
 use crate::autoplay::Duty;
 use crate::hunt::{HuntArea, Shape};
 use crate::testkit;
@@ -89,28 +89,116 @@ fn a_hide_spot_is_past_the_widest_creature_awareness_from_every_point_of_the_dun
     assert!((lo.x..=hi.x).contains(&spot.x) && (lo.y..=hi.y).contains(&spot.y));
 }
 
+/// The way into the dungeon of `block`, as a member outside it says it.
+fn way_in(block: u32) -> JobPlace {
+    let portal = crate::hunt::entrance(block, glam::Vec2::ZERO).expect("no way in");
+    JobPlace {
+        cell: portal.from_cell,
+        at: portal.from,
+        hide: true,
+        ..Default::default()
+    }
+}
+
 #[test]
-fn a_parked_escort_hunting_a_dungeon_sends_his_whole_squad_to_hide_in_it_and_hunts_on() {
-    // The user (2026-12-17): the squad goes to the dungeon and hides outside its bounds while
-    // the escort hunts normally. One order for all, and he does not go back to the stone for it.
+fn a_parked_escort_hunting_a_dungeon_has_his_squad_in_it_hide_and_hunts_on() {
+    // The user (2026-12-17): the squad hides outside the dungeon's bounds while the escort hunts
+    // normally. He does not go back to the stone for one hidden in it.
     let block = open_dungeon();
     let now = Instant::now();
     let mut c = parked_escort();
     c.autoplay.config.fight.area = Some(dungeon_area(block));
+    for m in &mut c.autoplay.team.mates {
+        m.cell = block | 0x0120;
+    }
     c.autoplay_escort_job(now);
     let hide = Assignment::Hide { cell: block };
     assert_eq!(orders(&c), vec![hide.clone(), hide], "{:?}", c.autoplay.job);
     assert!(!c.escort_due(now), "he went back to the stone for them");
     assert_eq!(c.duty(now), Duty::Free, "he hunts as one alone");
-    // A job due leaves Park: the order ends with it.
+    // A quest's job due leaves Park: the order ends with it.
     let me = c.my_position().unwrap();
-    c.autoplay.job.as_mut().unwrap().stage = JobStage::Gather {
+    for m in &mut c.autoplay.team.mates {
+        m.cell = HOLTBURG;
+    }
+    let job = c.autoplay.job.as_mut().unwrap();
+    job.quest = "a quest".into();
+    job.stage = JobStage::Gather {
         cell: HOLTBURG,
         at: me,
     };
     c.autoplay_escort_job(now);
     assert_eq!(c.autoplay.job.as_ref().unwrap().stage, JobStage::Work);
     assert_eq!(c.squad_hide(), None, "hidden on a job");
+}
+
+#[test]
+fn a_member_outside_his_dungeon_is_stood_at_the_stone() {
+    // Live 2026-12-19: every session dropped; logged back in, hidden, each member's oath unheard
+    // for a moment, all were stood at the stone and recalled out, then sent to the door alone.
+    let block = open_dungeon();
+    let now = Instant::now();
+    let mut c = parked_escort();
+    c.autoplay.config.fight.area = Some(dungeon_area(block));
+    c.autoplay.team.mates[0].cell = block | 0x0120;
+    c.autoplay.team.mates[0].squad.sworn = false;
+    c.autoplay.team.mates[0].squad.level = 0;
+    c.autoplay_escort_job(now);
+    let said = orders(&c);
+    assert_eq!(said[0], Assignment::Hide { cell: block }, "recalled out");
+    assert!(
+        matches!(said[1], Assignment::Stand { .. }),
+        "sent to the dungeon alone: {:?}",
+        said[1]
+    );
+    assert!(c.escort_due(now), "he hunts on with one out of hiding");
+}
+
+#[test]
+fn a_member_out_of_hiding_is_gathered_buffed_and_led_in() {
+    // The user (2026-12-19): one not safely parked travels buffed, with him, never alone.
+    let block = open_dungeon();
+    let now = Instant::now();
+    let mut c = parked_escort();
+    c.autoplay.config.fight.area = Some(dungeon_area(block));
+    c.autoplay.team.mates[0].cell = block | 0x0120;
+    c.autoplay_escort_job(now);
+    assert_eq!(c.squad_word().hide, Some(block), "he names no dungeon");
+    // Hearing it, the one outside says its way in.
+    c.autoplay.team.mates[1].squad.errand = Some(way_in(block));
+    c.autoplay_escort_job(now);
+    let job = c.autoplay.job.clone().unwrap();
+    assert!(matches!(job.stage, JobStage::Gather { .. }), "{job:?}");
+    let said = orders(&c);
+    assert_eq!(said[0], Assignment::Hide { cell: block }, "the hidden one");
+    assert!(
+        matches!(said[1], Assignment::Gather { .. }),
+        "{:?}",
+        said[1]
+    );
+    // Beside him with his protections up, it is led to the way in and hovers over it.
+    c.autoplay_escort_job(now);
+    assert_eq!(c.autoplay.job.as_ref().unwrap().stage, JobStage::Work);
+    assert_eq!(c.job_errand(), Some(way_in(block)));
+    let said = orders(&c);
+    assert_eq!(said[0], Assignment::Hide { cell: block });
+    let hover = Assignment::Hover {
+        errand: way_in(block),
+    };
+    assert_eq!(said[1], hover);
+    assert!(c.squad_behind(now).iter().all(|s| s.name != "Squad A"));
+    // In, it hides: the job is done and he hunts on.
+    let bound = ac_world::Position::new_flat(HOLTBURG, Vec3::new(84.0, 7.1, 94.0));
+    let kind = ac_world::recalls::position_type::SANCTUARY;
+    c.world.stats.set_recall_position(kind, bound);
+    c.autoplay.team.mates[1].cell = block | 0x0120;
+    c.autoplay.team.mates[1].squad.errand = None;
+    c.autoplay_escort_job(now);
+    let job = c.autoplay.job.clone().unwrap();
+    assert!(matches!(job.stage, JobStage::Park { .. }), "{job:?}");
+    let hide = Assignment::Hide { cell: block };
+    assert_eq!(orders(&c), vec![hide.clone(), hide]);
+    assert!(!c.escort_due(now), "he went back to the stone");
 }
 
 #[test]
@@ -227,8 +315,43 @@ fn ordered_to_hide(mut c: Client, block: u32) -> Client {
         },
     });
     him.squad.assigned = vec![("Squad A".into(), Assignment::Hide { cell: block })];
+    him.squad.hide = Some(block);
     c.autoplay.team = testkit::view_of(vec![him]);
     c
+}
+
+#[test]
+fn a_member_outside_the_dungeon_says_its_way_in_as_its_errand_and_goes_in_only_when_sent() {
+    let block = open_dungeon();
+    let mut c = testkit::character_of_level(testkit::no_data(), 60);
+    testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 84.0, 94.0));
+    let mut c = ordered_to_hide(c, block);
+    let stone = c.autoplay.team.mates[0].world;
+    let stand = Assignment::Stand {
+        cell: HOLTBURG,
+        at: stone,
+    };
+    c.autoplay.team.mates[0].squad.assigned = vec![("Squad A".into(), stand)];
+    let errand = c.errand().expect("no errand said");
+    assert!(errand.hide, "{errand:?}");
+    let portal = crate::hunt::entrance(block, c.my_position().unwrap().truncate()).unwrap();
+    assert_eq!((errand.cell, errand.at), (portal.from_cell, portal.from));
+    let now = Instant::now();
+    c.tick_autoplay(now);
+    assert!(
+        !c.autoplay.status.contains(&portal.name),
+        "set off alone: {}",
+        c.autoplay.status
+    );
+    assert_eq!(c.squad_hideout(), None);
+    // Sent down to it by him, the way in is taken; no pursuit's errand, it is not released.
+    let sent = Assignment::Errand { errand };
+    c.autoplay.team.mates[0].squad.assigned = vec![("Squad A".into(), sent)];
+    assert_eq!(c.squad_hideout(), Some(block));
+    assert!(!c.is_released());
+    c.tick_autoplay(now);
+    let said = c.autoplay.status.clone();
+    assert!(said.contains(&portal.name), "{said}");
 }
 
 #[test]

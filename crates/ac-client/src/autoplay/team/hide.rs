@@ -8,7 +8,7 @@ use std::time::Instant;
 use glam::Vec3;
 
 use super::assign::Assignment;
-use super::escort::JobStage;
+use super::escort::{JobPlace, JobStage};
 use super::view::Mate;
 use crate::autoplay::{Doing, Role, SquadIdle};
 use crate::body::server_walk::reached;
@@ -25,7 +25,35 @@ pub(crate) fn hide_spot(lo: Vec3, hi: Vec3) -> Vec3 {
     Vec3::new(mid.x, mid.y, hi.z + HIDE_PAST)
 }
 
+/// Whether `cell` is a room of the dungeon of landblock `block`: one flown out past its bounds
+/// keeps the cell it left by.
+pub(crate) fn is_inside(cell: u32, block: u32) -> bool {
+    cell & 0xFFFF_0000 == block & 0xFFFF_0000 && cell & 0xFFFF >= 0x100
+}
+
 impl Client {
+    /// Whether his squad's member `m` is in the dungeon he has it hide in (`squad_hide`).
+    pub(crate) fn is_hidden(&self, m: &Mate) -> bool {
+        self.squad_hide().is_some_and(|b| is_inside(m.cell, b))
+    }
+
+    /// This member's way into the dungeon its escort has the squad hide in, as its errand, while
+    /// it stands outside it: `hunt::entrance`, led to like any errand, never gone to alone.
+    pub(crate) fn hide_errand(&self) -> Option<JobPlace> {
+        let block = self.escort_leader()?.squad.hide?;
+        let (pl, me) = (self.player.as_ref()?, self.my_position()?);
+        if is_inside(pl.cell, block) {
+            return None;
+        }
+        let way_in = crate::hunt::entrance(block, me.truncate())?;
+        Some(JobPlace {
+            cell: way_in.from_cell,
+            at: way_in.from,
+            hide: true,
+            ..Default::default()
+        })
+    }
+
     /// The dungeon (landblock, `xxyy0000`) an escort's squad hides in while he hunts alone,
     /// parked: his one order for every member (`Assignment::Hide`), kept by `watch_hide`.
     pub(crate) fn squad_hide(&self) -> Option<u32> {
@@ -56,17 +84,21 @@ impl Client {
             .is_none_or(|(grid, _)| grid.is_dungeon_block(block))
     }
 
-    /// Housekeeping: his hide order for `squad`. Parked with `SquadIdle::HideAndLeech`, all sworn,
-    /// flying allowed: the dungeon he hunts if it lets every member in; between grounds, the last.
+    /// Housekeeping: the dungeon `squad` hides in. With `SquadIdle::HideAndLeech`, parked or on no
+    /// quest's job, flying allowed: the one he hunts if it lets every member in; else the last.
     pub(super) fn watch_hide(&mut self, squad: &[Mate]) {
         let team = &self.autoplay.config.team;
-        let parked =
-            (self.autoplay.job.as_ref()).is_some_and(|j| matches!(j.stage, JobStage::Park { .. }));
+        // Halted, none; on the job that leads one back in, it stands (`is_out_of_hiding`).
+        let idle = (self.autoplay.job.as_ref()).is_some_and(|j| match j.stage {
+            JobStage::Park { .. } => true,
+            JobStage::Halt { .. } => false,
+            _ => j.quest.is_empty(),
+        });
         let asked = team.while_hunting == SquadIdle::HideAndLeech
-            && parked
+            && idle
             && self.movement_rules.limits().noclip;
-        let ready = !squad.is_empty() && squad.iter().all(|m| m.squad.sworn);
-        if !asked || !ready {
+        // An oath not heard yet lifts no order: one hidden recalled out at a login.
+        if !asked || squad.is_empty() {
             self.autoplay.squad_hide = None;
             return;
         }
@@ -78,7 +110,9 @@ impl Client {
         let lets_in = |b: u32| {
             crate::hunt::entrance(b, glam::Vec2::ZERO).is_some()
                 && (squad.iter()).all(|m| {
-                    ac_world::quest_chain::can_enter(b >> 16, m.squad.level, &m.squad.flags)
+                    // A level not heard yet (0) judges nothing.
+                    m.squad.level == 0
+                        || ac_world::quest_chain::can_enter(b >> 16, m.squad.level, &m.squad.flags)
                 })
         };
         let block = block.filter(|b| lets_in(*b));
@@ -89,6 +123,8 @@ impl Client {
     pub(crate) fn squad_hideout(&self) -> Option<u32> {
         match self.assignment()? {
             Assignment::Hide { cell } => Some(cell & 0xFFFF_0000),
+            // Let down to the way in, it is taken (`hide_errand`).
+            Assignment::Errand { errand } if errand.hide => self.escort_leader()?.squad.hide,
             _ => None,
         }
     }

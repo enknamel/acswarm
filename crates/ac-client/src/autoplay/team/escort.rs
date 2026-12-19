@@ -75,6 +75,8 @@ pub struct JobPlace {
     pub hand_in: bool,
     /// Its own body out, gone back for only once he has it safe (the user, 2026-11-28).
     pub corpse: bool,
+    /// The way into the dungeon its squad hides in: its own to take, led to it buffed (section 13).
+    pub hide: bool,
 }
 
 impl JobPlace {
@@ -125,6 +127,8 @@ pub struct SquadWord {
     pub founder: Option<String>,
     /// An escort fights, his stage letting him (rule 6): a squad following him holds meanwhile.
     pub fighting: bool,
+    /// An escort's dungeon (landblock) his squad hides in: one outside says its way in as errand.
+    pub hide: Option<u32>,
 }
 
 /// The timers of quest `id`'s rows.
@@ -285,6 +289,11 @@ pub(crate) fn errand_of<'m>(errands: &[(&str, &'m JobPlace)], here: u32) -> Opti
 /// Whether member `m` has a body out to go back for: its errand is its corpse.
 fn has_body_out(m: &Mate) -> bool {
     m.squad.errand.as_ref().is_some_and(|e| e.corpse)
+}
+
+/// Whether `m` stands outside the dungeon its squad hides in: its errand is the way in.
+fn is_out_of_hiding(m: &Mate) -> bool {
+    m.squad.errand.as_ref().is_some_and(|e| e.hide)
 }
 
 /// Where the squad gathers for a job: the stone it stands parked at, every member there; else
@@ -495,13 +504,16 @@ impl Client {
         let mine = self.player.as_ref().map_or(0, |p| space_of(p.cell));
         let waited =
             |name: &str| (behind.iter()).any(|s| s.name == name && matches!(s.why, Behind::Off(_)));
+        let hide = self.squad_hide();
         let watch = &mut self.autoplay.squad_headway;
         watch.retain(|n, _| squad.iter().any(|m| &m.name == n));
         for m in squad {
             let d = m.world.truncate().distance(me.truncate());
             let space = space_of(m.cell);
             let lost = m.squad.lost && d > inner;
-            if m.health <= 0.0 || !(lost || (waited(&m.name) && space == mine)) {
+            // One hidden in the dungeon he hunts is where it is meant to be, no way to him or not.
+            let hidden = hide.is_some_and(|b| super::hide::is_inside(m.cell, b));
+            if m.health <= 0.0 || hidden || !(lost || (waited(&m.name) && space == mine)) {
                 watch.remove(&m.name);
                 continue;
             }
@@ -549,7 +561,8 @@ impl Client {
     /// Where a returning escort goes: the first member, by name, alive and not hovering out of
     /// reach; `None` with all of them up there, and he goes on to the errand under them.
     fn squad_to_return_to(&self) -> Option<ac_world::Place> {
-        let m = (self.squad().into_iter()).find(|m| m.health > 0.0 && !m.squad.hovering)?;
+        let with_him = |m: &&Mate| m.health > 0.0 && !m.squad.hovering && !self.is_hidden(m);
+        let m = self.squad().into_iter().find(with_him)?;
         Some(ac_world::Place {
             at: m.world,
             cell: m.cell,
@@ -602,8 +615,21 @@ impl Client {
                 },
             });
         }
-        let waits: Vec<&[(String, u64)]> = squad.iter().map(|m| m.squad.waits.as_slice()).collect();
         let ready = !squad.is_empty() && squad.iter().all(|m| m.squad.sworn);
+        // One outside the dungeon the squad hides in is no one's to send alone: gathered at the
+        // stone, buffed, led to the way in (a_member_out_of_hiding_is_gathered_buffed_and_led_in).
+        if ready && squad.iter().any(is_out_of_hiding) && self.has_supplies_for_job() {
+            let stone = parked.or_else(|| self.park_stone())?;
+            return Some(EscortJob {
+                quest: String::new(),
+                squad: names,
+                stage: JobStage::Gather {
+                    cell: stone.cell,
+                    at: stone.at,
+                },
+            });
+        }
+        let waits: Vec<&[(String, u64)]> = squad.iter().map(|m| m.squad.waits.as_slice()).collect();
         let ready = ready && self.has_room_for_job() && self.has_supplies_for_job();
         let jobs = self.jobs_open(squad);
         if let Some(quest) = choose_job(&jobs, &waits, unix).filter(|_| ready) {
@@ -700,7 +726,7 @@ impl Client {
                 };
                 let beside = |m: &Mate| near(m) && self.protections_short(m).is_empty();
                 (squad.iter())
-                    .all(|m| beside(m) || above(m) || m.squad.hovering)
+                    .all(|m| beside(m) || above(m) || m.squad.hovering || self.is_hidden(m))
                     .then(|| with(JobStage::Work))
                     .flatten()
             }
@@ -733,7 +759,7 @@ impl Client {
                 // A pickup stamp (the Log Book's) starts the timer before the hand-in: done also
                 // asks that no member has an errand left.
                 let done = squad.iter().all(|m| match bodies {
-                    true => !has_body_out(m),
+                    true => !has_body_out(m) && !is_out_of_hiding(m),
                     false => {
                         is_waiting(&job.quest, &m.squad.waits, unix) && m.squad.errand.is_none()
                     }
@@ -806,8 +832,9 @@ impl Client {
     /// Whether the whole squad stands sworn at the stone `at`, parked, or is sent to hide in the
     /// dungeon he hunts (`squad_hide`): he is free to hunt alone.
     fn is_squad_parked(&self, at: Vec3) -> bool {
-        self.squad_hide().is_some()
-            || (self.squad().iter()).all(|m| m.squad.sworn && m.world.distance(at) <= ESCORT_PARKED)
+        let squad = self.squad();
+        (self.squad_hide().is_some() && squad.iter().all(|m| self.is_hidden(m)))
+            || (squad.iter()).all(|m| m.squad.sworn && m.world.distance(at) <= ESCORT_PARKED)
     }
 
     /// Whether he stands idle at his stage's place for the squad, within `ESCORT_BEHIND` of it (room
@@ -836,7 +863,7 @@ impl Client {
     }
 
     /// Whether he stands at the job's errand: on a hunt's source landblock, else at its place.
-    fn is_at_errand(&self) -> bool {
+    pub(super) fn is_at_errand(&self) -> bool {
         let Some(e) = self.job_errand() else {
             return true;
         };

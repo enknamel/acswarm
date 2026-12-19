@@ -382,7 +382,7 @@ impl Client {
         // One hovering out of reach above the errand he clears waits there, not behind him. One he
         // sent to it walks his route there, the party's one journey: behind like any.
         let mates = &self.autoplay.team.mates;
-        let with_job = |m: &crate::autoplay::Mate| m.squad.hovering;
+        let with_job = |m: &crate::autoplay::Mate| m.squad.hovering || self.is_hidden(m);
         hands.retain(|h| !mates.iter().any(|m| m.guid == h.guid && with_job(m)));
         // A row is as old as when it was heard: measured against where he stood then, a member
         // beside him is not a board round of the one run rate (15 m) behind.

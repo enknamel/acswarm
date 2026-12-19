@@ -695,6 +695,7 @@ fn a_member_played_here_is_read_by_what_it_does_now_not_by_its_row() {
         hunt: Vec::new(),
         hand_in: false,
         corpse: false,
+        hide: false,
     });
     c.world.stats.vitals[0].base = 300;
     c.world.stats.vitals[0].current = 90;
@@ -733,6 +734,7 @@ fn a_member_on_an_order_of_its_own_keeps_no_track_of_his_route_from_before() {
         hunt: Vec::new(),
         hand_in: false,
         corpse: false,
+        hide: false,
     };
     assign(&mut c, &name, Assignment::Hover { errand });
     assert!(c.autoplay_follow(now, false));
