@@ -337,6 +337,29 @@ fn a_flying_leader_past_a_walk_is_followed_by_a_journey_a_stop_ends() {
 }
 
 #[test]
+fn a_member_chasing_its_leader_up_on_his_route_keeps_flying() {
+    // Live 2026-12-19: hovering beside an escort who waited, each member had its flying turned
+    // off 80 m up the moment he flew on by his route (his flight the route's, not free), and fell.
+    let mut c = following(400.0);
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let limits = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    c.set_noclip(true);
+    assert!(c.flies_freely(), "it may fly");
+    c.autoplay.team.mates[0].flying = false;
+    c.autoplay.team.mates[0].aloft = true;
+    c.tick_autoplay(Instant::now());
+    assert!(
+        c.noclip(),
+        "its flying was turned off under a leader in the air"
+    );
+    // Him on the ground, it lands as he did.
+    c.autoplay.team.mates[0].aloft = false;
+    c.tick_autoplay(Instant::now() + Duration::from_millis(100));
+    assert!(!c.noclip(), "it flew on over a leader on the ground");
+}
+
+#[test]
 fn a_death_on_the_way_after_the_leader_keeps_no_journey_for_afterwards() {
     // The recovery puts the journey under way at death aside to resume once it is done; following's
     // own is planned again by following, and kept it outlived a stop the same way.
@@ -782,6 +805,7 @@ fn said_on_board(c: &Client, session: usize) -> Mate {
         leads: cfg.lead,
         following: cfg.enabled && cfg.follow && !cfg.lead,
         flying: c.flies_freely(),
+        aloft: c.noclip(),
         cell: pl.cell,
         level: c.world.stats.level,
         autoplay: c.autoplay.config.enabled,
@@ -963,6 +987,9 @@ fn through_his_portal(may_fly: bool, held_up: bool) {
     let mut high = f32::MIN;
     // Held up: when the squad was set back, and his lowest on his side of the portal after it.
     let (mut set_back, mut low_after) = (None, f32::MAX);
+    // Held up: the first member seen with its flying off well above the ground it set off from.
+    let mut dropped: Option<String> = None;
+    let ground = squad[1].my_position().unwrap().z;
     let mut now = t0;
     let secs = match (held_up, may_fly) {
         (true, _) => 40,
@@ -1016,10 +1043,8 @@ fn through_his_portal(may_fly: bool, held_up: bool) {
         }
         if held_up && set_back.is_none() && secs >= 12.0 {
             for c in squad.iter_mut().skip(1) {
-                let at = c.my_position().unwrap() + Vec3::new(30.0, 30.0, 0.0);
-                let block = crate::player::block_of(at);
-                let cell = ac_world::outdoor_cell(block, at - ac_world::landblock_origin(block));
-                testkit::stand(c, cell, at - ac_world::landblock_origin(cell));
+                // Moved as it flies: its flying and its walk are kept.
+                c.player.as_mut().unwrap().local += Vec3::new(30.0, 30.0, 0.0);
             }
             set_back = Some(squad[0].my_position().unwrap());
         }
@@ -1028,6 +1053,17 @@ fn through_his_portal(may_fly: bool, held_up: bool) {
             let at = squad[0].my_position().unwrap();
             if at.truncate().distance(waited.truncate()) < 300.0 {
                 low_after = low_after.min(at.z);
+            }
+        }
+        for c in squad
+            .iter()
+            .skip(1)
+            .filter(|_| set_back.is_some() && sides[0] == 0)
+        {
+            let over = c.my_position().unwrap().z - ground;
+            if dropped.is_none() && !c.noclip() && over > 30.0 {
+                let (who, doing) = (&c.world.stats.name, &c.autoplay.status);
+                dropped = Some(format!("{who} {over:.0} m up at {secs:.2}s ({doing})"));
             }
         }
         let waiting = squad[0].autoplay.status.starts_with("waiting for");
@@ -1077,6 +1113,7 @@ fn through_his_portal(may_fly: bool, held_up: bool) {
         assert_eq!(waits, 1, "he waited for the squad set back, once");
         let sank = waited.z - low_after;
         assert!(sank < 5.0, "he sank {sank:.0} m after his wait at {waited}");
+        assert_eq!(dropped, None, "a member stopped flying in the air");
         return;
     }
     let him = squad[0].my_position().unwrap();

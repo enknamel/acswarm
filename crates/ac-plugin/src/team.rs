@@ -366,6 +366,7 @@ fn describe_as(client: &ac_client::Client, session: usize, with_supplies: bool) 
         hits_with_weapons: client.hits_with_weapons(),
         leads: cfg.lead,
         flying: client.flies_freely(),
+        aloft: client.noclip(),
         cell: player.cell,
         level: stats.level,
         total_xp: stats.total_xp,

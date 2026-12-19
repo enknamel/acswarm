@@ -461,9 +461,12 @@ impl Client {
             }
             return self.follow_route(&leader, keep, now);
         }
-        // Chased, it flies when the leader flies and lands when it lands.
-        if leader.flying != self.flies_freely() {
-            self.set_noclip(leader.flying);
+        // Chased, it flies when the leader flies and lands when it lands: never under one in the
+        // air on his route's flown leg (a_member_chasing_its_leader_up_on_his_route_keeps_flying).
+        if leader.flying && !self.flies_freely() {
+            self.set_noclip(true);
+        } else if !leader.aloft && self.flies_freely() {
+            self.set_noclip(false);
         }
         if let Some(t) = self.autoplay.lead_track.as_mut() {
             t.gap = None;

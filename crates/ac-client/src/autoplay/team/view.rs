@@ -75,6 +75,9 @@ pub struct Mate {
     pub leads: bool,
     /// It is flying (no-clip); followers fly too.
     pub flying: bool,
+    /// It is in the air, flying freely or on a route's flown leg: one chasing it is not landed.
+    #[serde(default)]
+    pub aloft: bool,
     /// The cell it stands in: indoors (a hub, a dungeon) is somewhere
     /// a journey cannot be planned to from outside.
     pub cell: u32,
@@ -193,6 +196,7 @@ impl Mate {
         self.world = pl.world_position();
         self.cell = pl.cell;
         self.flying = c.flies_freely();
+        self.aloft = c.noclip();
         self.heard = Some(now);
         self.live = Some(c.live(course));
         // Its word and health are this tick's, never its row's a round old: an order is heard as
