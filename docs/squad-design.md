@@ -584,21 +584,35 @@ want to set squad to hide and leech, escort hunts", and "I want it set up at a t
 may want to run many different squads and escorts. Or say 4 escorts with 5 leeches in a squad. Or
 any mix. Or multiple squads with multiple escorts. Or a group of just hunters in a group."
 
-**The file.** `groups.json` in the config directory (`ac_plugin::panels::groups`, through
-ac-store): a list of groups, each a name, its members by character name with a part (`Escort`,
-`Leech`, `Hunter`), and one setting, `leeches` (`SquadIdle`: `HideAndLeech` or `WaitInTown`). It
-holds no account and no password. A character is in at most one group: placed in one it leaves
-the other, and a file written by hand is tidied as it is read (`Groups::tidy`: groups named
-apart, a character kept where first listed).
+**The file.** `groups.json` in the config directory (`ac_plugin::groups`, through ac-store): a
+list of groups, each a name, its members by character name with a part (`Escort`, `Leech`,
+`Hunter`), and one setting, `leeches` (`SquadIdle`: `HideAndLeech` or `WaitInTown`). It holds no
+account and no password, and is kept apart from the fleet's roster and the login store. A
+character is in at most one group: placed in one it leaves the other, and a file written by hand
+is tidied as it is read (`Groups::tidy`: groups named apart, a character kept where first listed).
 
-**The window.** Groups, from the menu, at the level of the whole client and not of one session:
-add, rename and remove a group, add a member from the characters playing in this process or by a
-typed name, set each member's part and the group's `leeches`. Every edit is written at once.
+**In the fleet window** (`panels/fleet/grouping.rs`), the place the whole fleet is managed:
+- The character table is drawn a section a group. A group's header row holds its name in a box
+  (type over it to rename), how many of its members are playing, a note on its escorts, its
+  `leeches` order and Remove. Its members follow, the leading escort first; one not playing is
+  still shown, dimmed, "not playing". Characters in no group come last under "no group". With no
+  groups at all the table is as it was.
+- Every row keeps what it showed and gains two cells: Group (none, each group, "new group…") and
+  Part. One pick moves a character; into a new group it is made and named "group N" at once. A
+  character joining from none takes the part its fleet role is nearest to (escort, squad as
+  leech, else hunter); moved between groups it keeps its part.
+- The header's note: "no escort for its leeches" as a warning when a group has leeches and no
+  escort; "NAME leads" for one escort; "N escorts: NAME leads, the others hunt" for several.
+- The Sessions roster has the same Group and Part cells for each account with a named character,
+  so a character is placed before it is ever started. The compact view shows the sections and
+  headers to read; changes are made in the table.
+- Each group has its own leader star and distance to leader (`rows`, by `Mate.group`).
 
-**Every session reads it.** The Groups plugin seats each session's character every tick
-(`Client::take_seat`, headless too) and looks at the file once a second, reading it again when it
-was written, so a window in another process is obeyed within a second. A file that will not parse
-is logged and the list in hand stands.
+**Every session reads it.** The store plugin (`GroupStore`, headless too) seats each session's
+character every tick (`Client::take_seat`). An edit in the window goes to it on the board
+(`groups::ask_edit`), is written the same frame and seats the running sessions on their next
+tick, no restart. It looks at the file once a second and reads it again when another process
+wrote it. A file that will not parse is logged and the list in hand stands.
 
 **Derivation** (`Seat::derive`). While seated, these team settings are the seat's and the
 character's own wait under it (`Autoplay.seated`), given back on leaving every group:
@@ -625,5 +639,4 @@ alone, online or not) and runs the stages and jobs of sections 10 to 13 unchange
 escort sits as a hunter. A hunter follows nobody: one following an escort is his squad
 (`Client::squad`). A group of hunters alone is a party of equals on one board.
 
-Not built: several escorts sharing one squad's duties (docs/intent-tree.md, the escorts team);
-the fleet window still marks one leader over every row.
+Not built: several escorts sharing one squad's duties (docs/intent-tree.md, the escorts team).

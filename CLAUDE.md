@@ -52,7 +52,7 @@ dir gives false compile errors); check `df -g /` first, stop below 15 GB free, d
 | ac-suit | the Suit Builder: gear that meets every spell, rating and set requirement, with the most armour; tailoring cuts, exact search, the blocking requirements (docs/suit-builder-design.md) | `build_suits`, `Brief`, `Gear` | - |
 | ac-client | one headless game session: socket, world, body, manual actions, autoplay | `Client::tick` | agent, formats, loot, nav, net, scene, suit, vendor, world |
 | ac-bus | cross-process bus: JSON lines over loopback TCP, hosted by the first process | `BusServer`, `BusClient` | - |
-| ac-plugin | plugin trait and host, blackboard, settings, built-in panels, team and fleet, servers store, the sessions a host runs (start, stop, reconnect), mules, an allegiance raised to a rank (`fealty`) | `Plugin`, `Host`, `Ctx`, `Sessions` | bus, client, formats, net, scene, suit, vendor, world |
+| ac-plugin | plugin trait and host, blackboard, settings, built-in panels, team and fleet, servers store, the sessions a host runs (start, stop, reconnect), mules, the groups list (who plays together, docs/squad-design.md section 14), an allegiance raised to a rank (`fealty`) | `Plugin`, `Host`, `Ctx`, `Sessions` | bus, client, formats, net, scene, suit, vendor, world |
 | ac-script | Rhai scripts as a plugin, hot-reloaded; `crates/ac-script/src/api.rs` lists every script call | `ScriptPlugin`, `Api` | client, net, plugin, world |
 
 | bin | role | entry |
