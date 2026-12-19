@@ -642,3 +642,8 @@ escort sits as a hunter. A hunter follows nobody: one following an escort is his
 (`Client::squad`). A group of hunters alone is a party of equals on one board.
 
 Not built: several escorts sharing one squad's duties (docs/intent-tree.md, the escorts team).
+
+**Jobs.** A group's header has a jobs menu: the quests its escort takes the squad through before he
+hunts, ticked from the default list (`escort::JOBS`), kept best first (`Group.jobs`: `None` his own
+list, empty none). A job unticked while under way is put down at once
+(`a_job_taken_off_the_list_is_put_down`); with none he only hunts and the leeches do as the group says.
