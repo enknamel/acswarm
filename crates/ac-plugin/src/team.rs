@@ -121,6 +121,19 @@ impl Roster {
             .map(|((p, s), h)| (p.as_str(), *s, &h.mate))
     }
 
+    /// Session `removed` of `process` is gone and those after it speak from one lower: each row
+    /// moves with its session, or one overwritten before its own next word leaves the board.
+    pub(crate) fn session_removed(&mut self, process: &str, removed: usize) {
+        for ((p, s), h) in std::mem::take(&mut self.heard) {
+            let s = match (p == process, s.cmp(&removed)) {
+                (true, std::cmp::Ordering::Equal) => continue,
+                (true, std::cmp::Ordering::Greater) => s - 1,
+                _ => s,
+            };
+            self.heard.insert((p, s), h);
+        }
+    }
+
     /// How many rosters are held, for the tests.
     #[allow(dead_code)] // the tests in this file call it
     pub(crate) fn len(&self) -> usize {
@@ -276,6 +289,8 @@ pub struct Team {
     /// `Settling`). Forgotten when the session leaves the team, so
     /// coming back on starts the round again.
     settling: BTreeMap<usize, Settling>,
+    /// This process's name on the board, `None` until a session has ticked ("local" off the bus).
+    local: Option<String>,
 }
 
 /// A vital (0 health, 1 stamina, 2 mana) as a fraction of its maximum,
@@ -416,6 +431,8 @@ impl Plugin for Team {
     fn session_removed(&mut self, index: usize) {
         crate::shift_removed(&mut self.last_said, index);
         crate::shift_removed(&mut self.settling, index);
+        let local = self.local.as_deref().unwrap_or("local");
+        self.roster.session_removed(local, index);
     }
 
     fn tick(&mut self, cx: &mut Ctx) {
@@ -424,6 +441,9 @@ impl Plugin for Team {
         // Hear everyone who spoke since last frame, other sessions of
         // this process and other processes alike.
         let me_name = cx.board.bus_name().unwrap_or("local").to_string();
+        if self.local.as_deref() != Some(me_name.as_str()) {
+            self.local = Some(me_name.clone());
+        }
         let heard: Vec<(String, usize, Mate)> = cx
             .board
             .messages_on(MATE_TOPIC)
@@ -747,6 +767,27 @@ mod tests {
         r.forget_quiet(now + FORGET_AFTER + Duration::from_secs(2));
         assert!(r.is_empty());
         assert!(r.view_for(&me).leader, "alone again, so leading again");
+    }
+
+    #[test]
+    fn a_mate_stays_on_the_board_when_a_session_before_its_own_is_stopped() {
+        // Live: Squad A's session was stopped, the one after Squad E's spoke from E's old place
+        // before E spoke from its new one, and the escort halted on "Squad E left the board".
+        let me = mate("Blargerton", 1);
+        let now = Instant::now();
+        let mut t = Team::default();
+        let names = ["Blargerton", "Squad A", "Squad E", "Squad F"];
+        for (i, n) in names.iter().enumerate() {
+            t.roster.hear("local", i, mate(n, i as u32 + 1), now);
+        }
+        t.session_removed(1);
+        // Squad F speaks first, from the place that was Squad E's.
+        t.roster.hear("local", 2, mate("Squad F", 4), now);
+        let seen = t.roster.view_for(&me);
+        let on_board = |n: &str| seen.mates.iter().filter(|m| m.name == n).count();
+        assert_eq!(on_board("Squad E"), 1, "Squad E is still on the board");
+        assert_eq!(on_board("Squad F"), 1, "and Squad F once");
+        assert_eq!(on_board("Squad A"), 0, "the stopped one is off it at once");
     }
 
     #[test]
