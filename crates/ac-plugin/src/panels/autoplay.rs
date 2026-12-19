@@ -528,7 +528,7 @@ pub(crate) fn draw(
                 ui.add_space(6.0);
 
                 title(ui, "Team");
-                // Seated in a group, what the seat derives is the Groups window's to set.
+                // Seated in a group, what the seat derives is the fleet window's to set.
                 let own = v.group.is_none();
                 let by_group = (v.group.as_ref())
                     .map(|s| format!("set by group {}", s.group))

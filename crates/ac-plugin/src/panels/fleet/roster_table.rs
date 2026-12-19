@@ -1,5 +1,6 @@
 //! The fleet panel's roster: one row an account remembered for the server, with where it stands.
 
+use super::grouping::group_cells;
 use super::{caption, cell, role_combo, Actions, FleetView, Status};
 use crate::egui;
 
@@ -15,6 +16,8 @@ pub(super) fn roster_table(ui: &mut egui::Ui, v: &FleetView, a: &mut Actions) {
                 "Password",
                 "Character",
                 "Role",
+                "Group",
+                "Part",
                 "If missing",
                 "Status",
                 "",
@@ -60,6 +63,18 @@ pub(super) fn roster_table(ui: &mut egui::Ui, v: &FleetView, a: &mut Actions) {
                 let mut role = spec.role;
                 if role_combo(ui, &format!("fleet.role.{}", r.index), &mut role) {
                     a.set_role.push((r.index, role));
+                }
+                // Grouped here too, so a character is placed before it is ever started.
+                match spec.character_name() {
+                    Some(name) => {
+                        let salt = format!("roster.{}", r.index);
+                        group_cells(ui, &salt, name, Some(spec.role), v, a);
+                    }
+                    None => {
+                        ui.label(egui::RichText::new("—").weak())
+                            .on_hover_text("Name its character to put it in a group");
+                        ui.label("");
+                    }
                 }
                 let create = spec
                     .create

@@ -288,6 +288,7 @@ pub fn run(cli: crate::Cli) -> Result<()> {
     for p in ac_plugin::panels::live() {
         host.register(p);
     }
+    host.register(Box::new(ac_plugin::groups::GroupStore::default()));
     host.register(Box::new(ac_plugin::team::Team::default()));
     host.register(Box::new(ac_plugin::telemetry::Telemetry::default()));
     host.register(Box::new(ac_plugin::mules::Mules::default()));

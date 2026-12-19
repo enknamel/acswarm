@@ -34,7 +34,6 @@ pub mod components;
 mod confirm;
 mod fellowship;
 pub mod fleet;
-pub mod groups;
 mod holdings;
 mod housing;
 mod inventory;
@@ -496,7 +495,6 @@ pub fn live() -> Vec<Box<dyn Plugin>> {
         Box::new(autoplay::Autoplay::default()),
         Box::new(loot_profiles::LootProfiles::default()),
         Box::new(fleet::Fleet::default()),
-        Box::new(groups::GroupsPanel::default()),
         Box::new(holdings::Holdings::default()),
         Box::new(suit_builder::SuitBuilder::default()),
         Box::new(shop_search::ShopSearch::default()),
@@ -542,7 +540,6 @@ pub fn demo(assets: Option<&ac_scene::Assets>) -> Vec<Box<dyn Plugin>> {
         Box::new(autoplay::Autoplay::demo()),
         Box::new(loot_profiles::LootProfiles::demo()),
         Box::new(fleet::Fleet::demo()),
-        Box::new(groups::GroupsPanel::demo()),
         Box::new(holdings::Holdings::demo()),
         Box::new(suit_builder::SuitBuilder::default()),
         Box::new(shop_search::ShopSearch::demo()),

@@ -1,5 +1,6 @@
 use super::*;
-use ac_client::autoplay::{GroupMember, Role};
+use crate::Settings;
+use ac_client::autoplay::{Group, GroupMember, GroupPart, Role, SquadIdle};
 use ac_client::testkit;
 
 /// A scratch file of this test's own.
@@ -24,15 +25,19 @@ fn one_group(members: &[(&str, GroupPart)]) -> Groups {
     }
 }
 
-/// One frame of `p` for `client` at `now`: its tick, then its window.
-fn frame(p: &mut GroupsPanel, client: &mut ac_client::Client, now: Instant) {
-    let mut board = crate::Blackboard::default();
+/// One frame of `p` for `client` at `now` over `board`: its tick, then its turn in the windows.
+fn frame_on(
+    p: &mut GroupStore,
+    board: &mut Blackboard,
+    client: &mut ac_client::Client,
+    now: Instant,
+) {
     let mut settings = Settings::new();
     let mut icons = crate::IconCache::default();
     let mut cx = Ctx {
         clients: vec![client],
         index: 0,
-        board: &mut board,
+        board,
         settings: &mut settings,
         icons: &mut icons,
         dt: 0.05,
@@ -45,9 +50,11 @@ fn frame(p: &mut GroupsPanel, client: &mut ac_client::Client, now: Instant) {
         stop_sessions: Vec::new(),
     };
     p.tick(&mut cx);
-    let egui = egui::Context::default();
-    let mut out = egui.run_ui(Default::default(), |_| p.ui(&mut cx, &egui));
-    out.textures_delta.clear();
+    p.ui(&mut cx, &egui::Context::default());
+}
+
+fn frame(p: &mut GroupStore, client: &mut ac_client::Client, now: Instant) {
+    frame_on(p, &mut Blackboard::default(), client, now);
 }
 
 #[test]
@@ -78,8 +85,7 @@ fn the_groups_file_goes_out_and_comes_back() {
 fn a_session_is_seated_from_the_file_and_again_when_the_file_changes() {
     let path = scratch("seat");
     save_at(&path, &one_group(&[("Bran", GroupPart::Leech)])).unwrap();
-    let mut p = GroupsPanel::at(path.clone());
-    p.show = true;
+    let mut p = GroupStore::at(path.clone());
     let mut bran = testkit::offline_client();
     let own = bran.autoplay.config.team.clone();
     assert!(!own.enabled);
@@ -92,8 +98,6 @@ fn a_session_is_seated_from_the_file_and_again_when_the_file_changes() {
     let team = &bran.autoplay.config.team;
     assert!(team.enabled && team.follow && !team.lead, "a leech's");
     assert_eq!(bran.group_seat().map(|s| s.group.as_str()), Some("olthoi"));
-    // Drawing the window edited nothing.
-    assert_eq!(load_at(&path).unwrap(), p.groups);
 
     // Another process's window makes him the escort: read within the second, not before.
     save_at(&path, &one_group(&[("Bran", GroupPart::Escort)])).unwrap();
@@ -122,22 +126,52 @@ fn a_session_is_seated_from_the_file_and_again_when_the_file_changes() {
 }
 
 #[test]
-fn an_edit_in_the_window_is_written_and_seats_the_session_next_tick() {
+fn an_edit_asked_on_the_board_is_written_at_once_and_seats_the_session_next_tick() {
     let path = scratch("edit");
-    let mut p = GroupsPanel::at(path.clone());
+    let mut p = GroupStore::at(path.clone());
+    let mut board = Blackboard::default();
     let mut alys = testkit::offline_client();
     alys.world.stats.name = "Alys".into();
     let now = Instant::now();
-    frame(&mut p, &mut alys, now);
+    frame_on(&mut p, &mut board, &mut alys, now);
     assert_eq!(alys.group_seat(), None);
-    let mut edited = one_group(&[]);
-    edited.place(0, "Alys", GroupPart::Hunter);
-    p.keep(edited.clone());
-    assert_eq!(load_at(&path).unwrap(), edited, "written");
-    frame(&mut p, &mut alys, now);
-    assert!(alys.autoplay.config.team.enabled);
+    assert_eq!(listed(&board), Groups::default());
+
+    // A window asks: a nameless group, as the fleet's "new group" makes one.
+    let mut edited = Groups {
+        groups: vec![Group::default()],
+    };
+    edited.place(0, "Alys", GroupPart::Escort);
+    ask_edit(&mut board, &edited);
+    // With no session at all the edit is still kept, before the next frame is drawn.
+    let (mut settings, mut icons) = (Settings::new(), crate::IconCache::default());
+    let mut cx = Ctx {
+        clients: Vec::new(),
+        index: 0,
+        board: &mut board,
+        settings: &mut settings,
+        icons: &mut icons,
+        dt: 0.05,
+        now,
+        chat: Vec::new(),
+        activate: None,
+        quit: false,
+        pick_data_dir: false,
+        start_sessions: Vec::new(),
+        stop_sessions: Vec::new(),
+    };
+    p.ui(&mut cx, &egui::Context::default());
+    let kept = load_at(&path).unwrap();
+    assert_eq!(kept.groups[0].name, "group 1", "named as it is kept");
+    assert_eq!(listed(&board), kept, "what the windows draw next frame");
+    assert!(board.get(EDIT_KEY).is_none_or(|v| v.is_null()), "taken");
     // Its own write is not read back as another's.
     assert_eq!(p.written, crate::lobby::store::changed_at(&path));
+
+    // The running session takes its seat on its next tick, the same second, with no restart.
+    frame_on(&mut p, &mut board, &mut alys, now);
+    let team = &alys.autoplay.config.team;
+    assert!(team.enabled && team.lead && team.role == Role::Escort);
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 

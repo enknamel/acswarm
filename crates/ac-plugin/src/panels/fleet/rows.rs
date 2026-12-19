@@ -1,5 +1,6 @@
 //! The fleet panel's character rows: the header, the full table, the compact lines, their cells.
 
+use super::grouping::{absent_cells, group_cells, header_cells, header_line, sections};
 use super::{caption, fmt_distance, fmt_xp, Actions, FleetView, Request, Row};
 use crate::egui;
 
@@ -205,8 +206,9 @@ pub(super) fn header(ui: &mut egui::Ui, v: &FleetView, compact: bool, a: &mut Ac
     });
 }
 
-/// The full table.
+/// The full table: a header row a group when there are groups, then its members, playing or not.
 pub(super) fn table(ui: &mut egui::Ui, v: &FleetView, a: &mut Actions) {
+    let grouped = !v.groups.groups.is_empty();
     egui::Grid::new("fleet.rows")
         .striped(true)
         .spacing([10.0, 4.0])
@@ -214,88 +216,117 @@ pub(super) fn table(ui: &mut egui::Ui, v: &FleetView, a: &mut Actions) {
         .show(ui, |ui| {
             for h in [
                 "Name", "From", "Lvl", "Health", "Stam", "Mana", "XP/h", "Where", "Leader",
-                "Doing", "Flags", "Auto", "Follow", "",
+                "Doing", "Flags", "Group", "Part", "Auto", "Follow", "",
             ] {
                 caption(ui, h);
             }
             ui.end_row();
-            for r in &v.rows {
-                name_cell(ui, r, a);
-                ui.label(
-                    egui::RichText::new(if r.local {
-                        "here".to_string()
-                    } else {
-                        r.key.process.clone()
-                    })
-                    .small(),
-                );
-                ui.label(format!("{}", r.level));
-                bar(ui, 56.0, r.health, HEALTH);
-                bar(ui, 44.0, r.stamina, STAMINA);
-                bar(ui, 44.0, r.mana, MANA);
-                match r.xp_per_hour {
-                    Some(x) => {
-                        ui.label(fmt_xp(x))
-                            .on_hover_text(format!("{} XP unspent", r.available_xp));
-                    }
-                    None => {
-                        ui.label(egui::RichText::new("…").weak())
-                            .on_hover_text("Not watched long enough yet");
-                    }
+            for s in sections(v) {
+                if grouped {
+                    header_cells(ui, &s, v, a);
+                    ui.end_row();
                 }
-                cell(ui, 140.0, r.place.as_str(), &r.place);
-                ui.label(match r.to_leader {
-                    Some(d) => fmt_distance(d),
-                    None if r.leader => "—".to_string(),
-                    None => "?".to_string(),
-                });
-                cell(ui, 150.0, r.doing.as_str(), &r.doing);
-                let f = flags(r);
-                cell(ui, 104.0, egui::RichText::new(&f).small(), &f);
-                controls(ui, r, a);
-                ui.end_row();
+                for line in &s.lines {
+                    match line.row {
+                        Some(r) => row_cells(ui, r, v, a),
+                        None => absent_cells(ui, line.name, v, a),
+                    }
+                    ui.end_row();
+                }
             }
         });
 }
 
+/// One playing character's cells in the table.
+fn row_cells(ui: &mut egui::Ui, r: &Row, v: &FleetView, a: &mut Actions) {
+    name_cell(ui, r, a);
+    ui.label(
+        egui::RichText::new(if r.local {
+            "here".to_string()
+        } else {
+            r.key.process.clone()
+        })
+        .small(),
+    );
+    ui.label(format!("{}", r.level));
+    bar(ui, 56.0, r.health, HEALTH);
+    bar(ui, 44.0, r.stamina, STAMINA);
+    bar(ui, 44.0, r.mana, MANA);
+    match r.xp_per_hour {
+        Some(x) => {
+            ui.label(fmt_xp(x))
+                .on_hover_text(format!("{} XP unspent", r.available_xp));
+        }
+        None => {
+            ui.label(egui::RichText::new("…").weak())
+                .on_hover_text("Not watched long enough yet");
+        }
+    }
+    cell(ui, 140.0, r.place.as_str(), &r.place);
+    ui.label(match r.to_leader {
+        Some(d) => fmt_distance(d),
+        None if r.leader => "—".to_string(),
+        None => "?".to_string(),
+    });
+    cell(ui, 150.0, r.doing.as_str(), &r.doing);
+    let f = flags(r);
+    cell(ui, 104.0, egui::RichText::new(&f).small(), &f);
+    group_cells(ui, &r.name, &r.name, r.role, v, a);
+    controls(ui, r, a);
+}
+
 /// One line per character, for a leader's screen.
 pub(super) fn lines(ui: &mut egui::Ui, v: &FleetView, a: &mut Actions) {
-    for r in &v.rows {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            name_cell(ui, r, a);
-            ui.label(egui::RichText::new(format!("L{}", r.level)).small());
-            bar(ui, 40.0, r.health, HEALTH);
-            bar(ui, 30.0, r.stamina, STAMINA);
-            bar(ui, 30.0, r.mana, MANA);
-            ui.label(
-                egui::RichText::new(match r.xp_per_hour {
-                    Some(x) => format!("{}/h", fmt_xp(x)),
-                    None => "…/h".to_string(),
-                })
-                .small(),
-            );
-            let mut where_ = r.place.clone();
-            if let Some(d) = r.to_leader {
-                where_ = format!("{where_}, {} off", fmt_distance(d));
+    let grouped = !v.groups.groups.is_empty();
+    for s in sections(v) {
+        if grouped {
+            header_line(ui, &s, v);
+        }
+        for line in &s.lines {
+            match line.row {
+                Some(r) => line_of(ui, r, a),
+                None => drop(ui.weak(format!("{}: not playing", line.name))),
             }
-            cell(ui, 150.0, egui::RichText::new(&where_).small(), &where_);
-            cell(ui, 150.0, egui::RichText::new(&r.doing).small(), &r.doing);
-            let f = flags(r);
-            if !f.is_empty() {
-                cell(
-                    ui,
-                    90.0,
-                    egui::RichText::new(&f)
-                        .small()
-                        .color(egui::Color32::from_gray(170)),
-                    &f,
-                );
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                controls(ui, r, a);
-            });
-        });
+        }
     }
+}
+
+/// One playing character's line.
+fn line_of(ui: &mut egui::Ui, r: &Row, a: &mut Actions) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        name_cell(ui, r, a);
+        ui.label(egui::RichText::new(format!("L{}", r.level)).small());
+        bar(ui, 40.0, r.health, HEALTH);
+        bar(ui, 30.0, r.stamina, STAMINA);
+        bar(ui, 30.0, r.mana, MANA);
+        ui.label(
+            egui::RichText::new(match r.xp_per_hour {
+                Some(x) => format!("{}/h", fmt_xp(x)),
+                None => "…/h".to_string(),
+            })
+            .small(),
+        );
+        let mut where_ = r.place.clone();
+        if let Some(d) = r.to_leader {
+            where_ = format!("{where_}, {} off", fmt_distance(d));
+        }
+        cell(ui, 150.0, egui::RichText::new(&where_).small(), &where_);
+        cell(ui, 150.0, egui::RichText::new(&r.doing).small(), &r.doing);
+        let f = flags(r);
+        if !f.is_empty() {
+            cell(
+                ui,
+                90.0,
+                egui::RichText::new(&f)
+                    .small()
+                    .color(egui::Color32::from_gray(170)),
+                &f,
+            );
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            controls(ui, r, a);
+        });
+    });
 }

@@ -48,6 +48,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use super::{caption, title_bar, window, Source};
+mod grouping;
 mod roster_table;
 mod rows;
 mod squad_form;
@@ -647,6 +648,8 @@ pub(crate) struct FleetView {
     pub(crate) lead: bool,
     /// The account of the session being played, if any.
     pub(crate) active_account: Option<String>,
+    /// The groups list (`crate::groups`): the rows are drawn a section a group.
+    pub(crate) groups: ac_client::autoplay::Groups,
 }
 
 /// The header's sums.
@@ -760,15 +763,15 @@ pub(crate) struct Seen {
 
 /// The rows, leader first, then by name.
 pub(crate) fn rows(seen: &[Seen], xp: &XpMeter, now: Instant) -> Vec<Row> {
-    let leader = team::leader_name(seen.iter().map(|s| &s.mate));
-    let leader_at = seen
-        .iter()
-        .find(|s| leader.as_deref() == Some(s.mate.name.as_str()))
-        .map(|s| s.mate.world);
+    // Each group has its own leader (`Mate::group`, empty for the characters in none).
+    let led = |g: &str| team::leader_name(seen.iter().map(|s| &s.mate).filter(|m| m.group == g));
+    let at = |n: &str| seen.iter().find(|s| s.mate.name == n).map(|s| s.mate.world);
     let mut rows: Vec<Row> = seen
         .iter()
         .map(|s| {
             let m = &s.mate;
+            let leader = led(&m.group);
+            let leader_at = leader.as_deref().and_then(at);
             let is_leader = leader.as_deref() == Some(m.name.as_str());
             Row {
                 key: s.key.clone(),
@@ -884,6 +887,8 @@ pub(crate) struct Actions {
     pub(crate) items: bool,
     /// "Make squad": a squad for the session being played (see `crate::squad`).
     pub(crate) make_squad: bool,
+    /// The groups list as edited on a row or a group's header.
+    pub(crate) groups: Option<ac_client::autoplay::Groups>,
 }
 
 /// A dropdown over fixed choices.
@@ -1052,8 +1057,8 @@ pub(crate) fn draw(
 ) -> Actions {
     let mut a = Actions::default();
     let w = egui.viewport_rect().width();
-    let width = (if compact { 760.0_f32 } else { 1080.0 }).min(w - 16.0);
-    let rows = v.rows.len().max(1) as f32;
+    let width = (if compact { 760.0_f32 } else { 1300.0 }).min(w - 16.0);
+    let rows = grouping::line_count(v).max(1) as f32;
     let table_h = if compact {
         96.0 + rows * 24.0
     } else {
@@ -1080,7 +1085,7 @@ pub(crate) fn draw(
         title_bar(ui, "fleet", "Fleet");
         header(ui, v, compact, &mut a);
         ui.separator();
-        egui::ScrollArea::vertical()
+        egui::ScrollArea::both()
             .max_height(height - 100.0)
             .show(ui, |ui| {
                 if v.rows.is_empty() {
@@ -1267,6 +1272,7 @@ impl Fleet {
                 server: "Coldeve".into(),
                 lead: true,
                 active_account: Some("alice".into()),
+                groups: grouping::demo_groups(),
             }),
             show: true,
             sessions_open: true,
@@ -1926,12 +1932,16 @@ impl Plugin for Fleet {
                         c.autoplay.config.team.enabled && c.autoplay.config.team.lead
                     }),
                     active_account: active.map(|c| c.config.account.clone()),
+                    groups: crate::groups::listed(cx.board),
                 }
             }
         };
         let a = draw(egui, &v, self.compact, self.sessions_open, &mut self.form);
         if super::closed("fleet") {
             self.show = false;
+        }
+        if let Some(edited) = &a.groups {
+            crate::groups::ask_edit(cx.board, edited);
         }
         if let Some(c) = a.compact {
             self.compact = c;
@@ -2818,6 +2828,28 @@ mod tests {
         assert_eq!(m.rate(&Key::new("bob", 0), t0), None);
         m.retain(|key| key.process == "bob");
         assert_eq!(m.rate(&k, t0 + WINDOW + Duration::from_secs(120)), None);
+    }
+
+    #[test]
+    fn each_group_has_a_leader_of_its_own_and_is_measured_to_it() {
+        let grouped = |name: &str, session: usize, leads: bool, group: &str| {
+            let mut s = seen(name, "local", session, leads);
+            s.mate.group = group.into();
+            s.mate.world = glam::Vec3::new(session as f32 * 10.0, 0.0, 0.0);
+            s
+        };
+        let list = vec![
+            grouped("Aaron", 0, true, "tuskers"),
+            grouped("Alys", 1, true, "olthoi"),
+            grouped("Bran", 2, false, "olthoi"),
+            grouped("Zed", 5, false, ""),
+        ];
+        let rows = rows(&list, &XpMeter::default(), Instant::now());
+        let row = |n: &str| rows.iter().find(|r| r.name == n).unwrap();
+        assert!(row("Aaron").leader && row("Alys").leader, "one a group");
+        assert!(!row("Bran").leader);
+        assert_eq!(row("Bran").to_leader, Some(10.0), "to Alys, not to Aaron");
+        assert!(row("Zed").leader, "alone among the characters in no group");
     }
 
     #[test]
