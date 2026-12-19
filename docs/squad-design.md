@@ -464,7 +464,7 @@ Its role already turns fight and the party restock off (sections 6, 10).
 | Stage | Rows allowed (plus the reflexes) | When none acts |
 |---|---|---|
 | Stand (Park, Halt) | team, buffs, read scrolls, town run between jobs if needed | stand at the stone |
-| Hide (Park, section 13) | catch up, follow, team, buffs; no town run from hiding | take the dungeon's portal, fly up out past its bounds, hold there |
+| Hide (Park, section 13) | catch up, follow, team, buffs; no town run from hiding | in the dungeon: fly up out past its bounds, hold there; outside it: the stone, till he leads it in |
 | Gather | catch up, follow, team, buffs | follow him; **NEW:** hover if the group says the errand is dangerous |
 | Follow (Work on the road, Fetch) | catch up, follow, team, buffs; holds while he fights (rule 6) | follow him |
 | Hover (Work, clearing) | team, buffs | hover 80 m above the errand |
@@ -519,11 +519,12 @@ the escort."
 
 **The setting.** `Team.while_hunting` on the escort (`SquadIdle`): `HideAndLeech` by default, or
 `WaitInTown`. The autoplay panel shows it for the Escort role. It reaches the members as his
-assignment on the board (`Assignment::Hide { cell }`, a landblock alone), one order for all.
+assignment on the board (`Assignment::Hide { cell }`, a landblock alone), given to each member
+that is in the dungeon; one outside it stands at the stone (`Assignment::Stand`).
 
 **When the order stands** (`watch_hide`, the escort's housekeeping, every tick). All of:
-- his job stage is Park, and the setting is `HideAndLeech`;
-- every member is sworn (an oath is sent from beside the patron, at the stone);
+- his job stage is Park, or he is on a job of no quest's (a body, or leading one back in), and the
+  setting is `HideAndLeech`. An oath or a level not heard yet (a login) lifts nothing;
 - flying is allowed by his movement rules;
 - he hunts a dungeon: his hunting area is a dungeon, else his ground is one entered by a portal
   (`hunted_dungeon`). With no ground chosen (dead, between grounds) the last order stands, so the
@@ -534,12 +535,22 @@ assignment on the board (`Assignment::Hide { cell }`, a landblock alone), one or
   under a surface landblock is left out: flown up, a body would rise through the ground into an
   outdoor cell.
 
-While it stands he is free to hunt alone at once, the squad not at the stone (`is_squad_parked`).
+While it stands and every member is in the dungeon he is free to hunt alone (`is_squad_parked`).
 Anything else leaves today's Park: the squad at the town lifestone.
 
+**Never alone, never unbuffed** (the user's rule, 2026-12-19: "if they aren't safely parked
+anymore, they must buff to travel"). A member outside the dungeon (a death, a recall, a first
+login) says the dungeon's way in as its errand (`hide_errand`, `JobPlace.hide`). With every member
+sworn that makes a job of no quest's (`park_or_gather`), the same as a body's: he gathers the ones
+outside at the stone, puts his protections up on them (rule 4), leads them to the way in, and
+stands on it clear while they hover out of reach above; each is let down in turn
+(`member_let_down`) and takes the portal. Those already hidden stay hidden throughout and are
+never counted behind. With all inside the job is done and he hunts on. Live before this, four
+members dropped at the stone by a reconnect went to the Tusker Barracks door alone and died there.
+
 **What a member does** (`hide_for_escort`, in the follow rows; duty `MemberFollowing`).
-1. Outside the dungeon: its portal (`follow_into`, the nearest by `hunt::entrance`), the way
-   planned whole and its long walks flown high (`is_job_flown_high`).
+1. Outside the dungeon: the stone, then with him as above; let down at the way in, its portal
+   (`follow_into`, the nearest by `hunt::entrance`).
 2. Inside: flying on, straight up out through the ceiling, then across to the hide spot, and held
    there. Its cell stays the dungeon cell it left by (`Player::fly`).
 

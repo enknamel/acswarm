@@ -164,7 +164,7 @@ target covers its submodules, and a rule's own status line (`note`, `say`) comes
   vitae's `shy_of()`); `can_keep_target()` holds the fight in hand, wherever the leader is.
 - Going with the leader, `is_led()`: keep to the area (bar into its dungeon after a leader in it),
   resume the journey, explore and a ground step aside, none is put aside; the area limits its fights.
-  An escort's squad (docs/squad-design.md) follows it into dungeons (`follow_into()`), holds while it fights, parks (hidden past the bounds of a dungeon he hunts alone, in his XP fellowship: `hide_for_escort()`), and does its own errand once the escort stands at it (`is_released()`); on a job's road the escort fights nothing (`autoplay_escort()`).
+  An escort's squad (docs/squad-design.md) follows it into dungeons (`follow_into()`), holds while it fights, parks (hidden past the bounds of a dungeon he hunts alone, in his XP fellowship, led in buffed and never sent alone: `hide_for_escort()`, `hide_errand()`), and does its own errand once the escort stands at it (`is_released()`); on a job's road the escort fights nothing (`autoplay_escort()`).
 - Played by hand, `autoplay_by_hand()`: with autoplay off only the team's own rules run -- invites,
   a leader's or squad founder's fellowship, following (an escort's squad: none, it is his errands), assisting and recounting what it is short of (`autoplay_stock`). Nothing takes the legs or the hands for an errand
   of its own (no town run, ground, experience spent, weapon changed, target picked) but the player's pick for a mule (`load_mule_by_hand()`).
