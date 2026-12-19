@@ -836,7 +836,7 @@ fn off_trail(p: Vec2, trail: &[Vec2]) -> f32 {
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
 fn a_squad_walks_its_escorts_route_through_his_portal_at_the_one_pace() {
-    through_his_portal(false);
+    through_his_portal(false, false);
 }
 
 #[test]
@@ -844,18 +844,30 @@ fn a_squad_walks_its_escorts_route_through_his_portal_at_the_one_pace() {
 fn a_squad_and_its_escort_take_his_portal_to_an_errand_flying_high_over_its_walks() {
     // The user (2026-11-25): always the planner's route, flown above the ground for safety; flown
     // straight 12 km from the Tamian note to Astara, they took three times its 400 s.
-    through_his_portal(true);
+    through_his_portal(true, false);
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_that_waited_aloft_flies_on_at_its_height() {
+    // Live 2026-12-18: after a wait for the squad he flew on with his flight no route's, sank to
+    // the ground and ran it, 20 m ahead of a squad taking off: 68 waits in 15 minutes.
+    through_his_portal(true, true);
 }
 
 /// The squad after its escort through his portal to an errand past it, on foot at his pace and
 /// never waited for (`may_fly` false: a server's rules refuse flying); flying, the same route
-/// flown high over its walks.
-fn through_his_portal(may_fly: bool) {
+/// flown high over its walks. `held_up`: the squad is set 40 m back once he is up, and he waits.
+fn through_his_portal(may_fly: bool, held_up: bool) {
     // Live, the road east of 0xA360 to the South Uzis Villas portal at the one run rate (30 m/s):
     // chasing his position, a board round old, the squad fell 17-23 m back every few seconds and
     // he waited each time. On his own route, read off his body each tick, it keeps its distance.
     let assets = testkit::game_data();
-    let start = Vec3::new(31302.0, 18519.0, 0.0);
+    // Held up: out of the Tamian note's exit (0xA9540018), 2.3 km short of his portal.
+    let start = match held_up {
+        true => Vec3::new(32503.75, 16297.7, 0.0),
+        false => Vec3::new(31302.0, 18519.0, 0.0),
+    };
     let offsets = [(-2.0, 1.5), (-2.5, -1.5), (1.0, 2.5), (-3.5, 0.0)];
     let mut squad: Vec<Client> = Vec::new();
     for i in 0..=offsets.len() {
@@ -889,7 +901,10 @@ fn through_his_portal(may_fly: bool) {
     }
     let keep = squad[1].autoplay.config.team.follow_distance;
     // Past the portal (exit 0xA4540005), round a 38 degree turn south-west of it.
-    let past = Vec3::new(31508.8 - 60.0, 16225.5 - 30.0, 560.0);
+    let past = match held_up {
+        true => Vec3::new(38461.65, 26946.56, 560.0),
+        false => Vec3::new(31508.8 - 60.0, 16225.5 - 30.0, 560.0),
+    };
     let (at, cell) = {
         let block = crate::player::block_of(past);
         let local = past - ac_world::landblock_origin(block);
@@ -946,8 +961,14 @@ fn through_his_portal(may_fly: bool) {
     let mut portal: Option<Step> = None;
     // His highest on the way to his portal.
     let mut high = f32::MIN;
+    // Held up: when the squad was set back, and his lowest on his side of the portal after it.
+    let (mut set_back, mut low_after) = (None, f32::MAX);
     let mut now = t0;
-    let secs = if may_fly { 150 } else { 60 };
+    let secs = match (held_up, may_fly) {
+        (true, _) => 40,
+        (_, true) => 150,
+        (_, false) => 60,
+    };
     while now < t0 + Duration::from_secs(secs) {
         now += dt;
         for (i, c) in squad.iter().enumerate() {
@@ -993,6 +1014,22 @@ fn through_his_portal(may_fly: bool) {
         if sides[0] == 0 {
             high = high.max(squad[0].my_position().unwrap().z);
         }
+        if held_up && set_back.is_none() && secs >= 12.0 {
+            for c in squad.iter_mut().skip(1) {
+                let at = c.my_position().unwrap() + Vec3::new(30.0, 30.0, 0.0);
+                let block = crate::player::block_of(at);
+                let cell = ac_world::outdoor_cell(block, at - ac_world::landblock_origin(block));
+                testkit::stand(c, cell, at - ac_world::landblock_origin(cell));
+            }
+            set_back = Some(squad[0].my_position().unwrap());
+        }
+        // Till he is well on from where he waited: his flight down to his portal is the route's.
+        if let Some(waited) = set_back.filter(|_| sides[0] == 0) {
+            let at = squad[0].my_position().unwrap();
+            if at.truncate().distance(waited.truncate()) < 300.0 {
+                low_after = low_after.min(at.z);
+            }
+        }
         let waiting = squad[0].autoplay.status.starts_with("waiting for");
         if waiting && !was_waiting {
             waits += 1;
@@ -1034,6 +1071,13 @@ fn through_his_portal(may_fly: bool) {
                 worst_off = (off, who);
             }
         }
+    }
+    if held_up {
+        let waited = set_back.expect("the squad was set back");
+        assert_eq!(waits, 1, "he waited for the squad set back, once");
+        let sank = waited.z - low_after;
+        assert!(sank < 5.0, "he sank {sank:.0} m after his wait at {waited}");
+        return;
     }
     let him = squad[0].my_position().unwrap();
     assert!(

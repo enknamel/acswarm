@@ -418,6 +418,11 @@ impl Client {
         });
         // The follower takes the plan now: told first whether this walk may be flown across.
         self.steering.fly_gaps = fly;
+        // Already up (hovering for one behind), the flight is the stretch's from here: left a
+        // free one, it sank to the ground (an_escort_that_waited_aloft_flies_on_at_its_height).
+        if fly && self.noclip() {
+            self.steering.flying = true;
+        }
         self.steering.fly_high = cruise;
         // While the server walks, the follower is its; the slot's walk is steered once it is done.
         if let Some(planned) = planned.filter(|_| self.move_to.is_none()) {
