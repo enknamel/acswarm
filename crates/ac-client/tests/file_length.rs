@@ -18,7 +18,7 @@ const LONG_FILES: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/ac-plugin/src/panels/fleet.rs",
-        2_500,
+        2_100,
         "the fleet window's every column, dialog and bulk action over all sessions at once",
     ),
     (
