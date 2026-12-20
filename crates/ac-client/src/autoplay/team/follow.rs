@@ -792,7 +792,12 @@ impl Client {
             }
             return true;
         }
-        let Some(portal) = crate::hunt::entrance(cell, me.truncate()) else {
+        // The mouth in the open, else the portal on from the dungeon it stands in
+        // (a_squad_left_in_the_town_network_takes_its_portal_after_its_escort).
+        let inside = self.player.as_ref().map(|p| p.landblock());
+        let on = |b| crate::hunt::door_between(b, cell, me.truncate());
+        let Some(portal) = crate::hunt::entrance(cell, me.truncate()).or_else(|| on(inside?))
+        else {
             return false;
         };
         if !self.visit_portal(portal) {

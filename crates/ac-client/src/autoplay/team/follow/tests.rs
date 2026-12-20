@@ -660,6 +660,26 @@ fn a_squad_goes_into_the_dungeon_after_its_escort() {
 }
 
 #[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_squad_left_in_the_town_network_takes_its_portal_after_its_escort() {
+    // Its escort through the Town Network's Facility Hub portal ahead of it: no mouth in the open
+    // leads there, so the portal on from the hub it stands in is taken, never waited under.
+    let mut c = following_over(testkit::game_data(), 0.0);
+    testkit::stand(&mut c, 0x0007_0135, Vec3::new(56.7, -97.7, 0.0));
+    let leader = &mut c.autoplay.team.mates[0];
+    leader.role = crate::autoplay::Role::Escort;
+    leader.cell = 0x8A02_0212;
+    leader.world = ac_world::landblock_origin(0x8A02_0212) + Vec3::new(58.6, -89.9, 6.0);
+    ticks(&mut c, Instant::now(), 3);
+    assert_eq!(
+        c.visiting(),
+        Some("Portal to Facility Hub"),
+        "{}",
+        c.autoplay.status
+    );
+}
+
+#[test]
 fn a_leader_beside_it_when_its_row_was_heard_is_not_caught_up_with() {
     // Running beside its leader at 30 m/s, a row a board round old (500 ms) says the leader 12 m
     // back: measured against where it stood when the row was heard, the leader is 3 m off.

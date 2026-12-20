@@ -171,6 +171,25 @@ pub fn entrance(landblock: u32, from: Vec2) -> Option<&'static ac_world::portals
         })
 }
 
+/// The working portal inside the dungeon of `block` into that of `landblock`, nearest `from`:
+/// the Town Network's own portal on, say, where no mouth in the open leads.
+pub fn door_between(
+    block: u32,
+    landblock: u32,
+    from: Vec2,
+) -> Option<&'static ac_world::portals::Portal> {
+    ac_world::portals::all()
+        .iter()
+        .filter(|p| p.works() && !p.mouth_outdoors())
+        .filter(|p| p.from_cell & 0xFFFF_0000 == block & 0xFFFF_0000)
+        .filter(|p| p.to_cell & 0xFFFF_0000 == landblock & 0xFFFF_0000)
+        .min_by(|a, b| {
+            a.from_xy()
+                .distance(from)
+                .total_cmp(&b.from_xy().distance(from))
+        })
+}
+
 impl Client {
     /// Whether the character stands in a dungeon (a building on the
     /// surface is not one).
