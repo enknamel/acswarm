@@ -355,7 +355,9 @@ fn a_member_outside_the_dungeon_says_its_way_in_as_its_errand_and_goes_in_only_w
 }
 
 #[test]
-fn a_member_ordered_to_hide_is_on_the_follow_rows_alone_and_sets_off_for_the_dungeons_portal() {
+fn a_member_ordered_to_hide_outside_its_dungeon_waits_to_be_led_in_on_the_follow_rows_alone() {
+    // Live 2026-12-20: put at the lifestone by a login, under his word to hide from before it,
+    // a member set off for the Tusker Barracks alone for nine seconds.
     let block = open_dungeon();
     let mut c = testkit::character_of_level(testkit::no_data(), 60);
     testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 84.0, 94.0));
@@ -368,7 +370,9 @@ fn a_member_ordered_to_hide_is_on_the_follow_rows_alone_and_sets_off_for_the_dun
     let portal = crate::hunt::entrance(block, c.my_position().unwrap().truncate()).unwrap();
     let said = c.autoplay.status.clone();
     assert_eq!(c.autoplay.step, Some("catch up"), "{said}");
-    assert!(said.contains(&portal.name), "{said}");
+    assert!(!said.contains(&portal.name), "set off alone: {said}");
+    assert!(said.contains("to lead it in"), "{said}");
+    assert!(!c.is_walking() && !c.traveling(), "it moved: {said}");
     // Told to stand again (a job, the setting): the stone, as ever.
     let stone = c.autoplay.team.mates[0].world;
     c.autoplay.team.mates[0].squad.assigned = vec![(

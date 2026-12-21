@@ -156,6 +156,17 @@ impl Client {
         let owner = self.step_owner();
         if !pl.is_indoors() || pl.landblock() != block {
             self.autoplay.hide = None;
+            // Outside it under his order to hide (a word older than its login): never in alone, it
+            // waits where it is to be led (a_member_ordered_to_hide_outside_its_dungeon_waits_*).
+            if matches!(self.assignment(), Some(Assignment::Hide { .. })) {
+                self.stop_going(Some(owner), "outside the dungeon it hides in");
+                if self.is_follow_journey() {
+                    self.cancel_travel();
+                }
+                let line = format!("waiting for {} to lead it in", leader.name);
+                self.autoplay.say(Doing::Following, line);
+                return true;
+            }
             // Its portal, the way planned whole and flown high (`is_job_flown_high`).
             if !self.follow_into(block, &leader.name, me, now) {
                 self.stop_going(Some(owner), "no way into the escort's dungeon");
