@@ -19,6 +19,8 @@ pub const REPLAN_DISTANCE: f32 = 2.0;
 /// A flown waypoint counts as reached within this flat distance and this height (metres): the
 /// crossing must be level above the plate's top, not a slope cut through its reach.
 pub const FLY_ARRIVE: (f32, f32) = (0.3, 0.2);
+/// Metres on the flat from a flown walk's end under which a plan from there flies across, not high.
+pub const HIGH_FROM: f32 = 20.0;
 /// No progress along the route for this long plans the walk again from where the body stands.
 pub const NO_PROGRESS: Duration = Duration::from_millis(1500);
 /// Less than this (metres, 3D) closed along the route is not progress.
@@ -367,9 +369,11 @@ impl Steering {
         self.route.as_ref().and_then(Course::pace)
     }
 
-    /// The walk from `from` to `goal` flown: at [`Self::fly_high`] when set, else across.
+    /// The walk from `from` to `goal` flown: at [`Self::fly_high`] when set, else across. Within
+    /// [`HIGH_FROM`] of its end on the flat (planned again on the way down), across: no climb back.
     fn flown(&self, from: Place, goal: Place) -> Route {
-        match self.fly_high {
+        let near = flat(goal.at - from.at).length() < HIGH_FROM;
+        match self.fly_high.filter(|_| !near) {
             Some(high) => Route::flown_at(from, goal, high),
             None => Route::flown_across(from, goal),
         }

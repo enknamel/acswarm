@@ -1503,3 +1503,62 @@ fn a_leader_carried_off_by_no_hop_of_his_journey_leaves_no_way_of_his_from_befor
         "his way before it kept: {points:?}"
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn an_escort_put_back_up_over_his_portal_comes_down_to_it_without_a_climb() {
+    // Live 2026-12-21, Holtburg's Town Network portal: the server's own copy of him came down
+    // slower than he did and he was put back up to it, 21 m over the mouth and 4 m short; the
+    // stretch planned again from there climbed to its cruise, 70 minutes of up and down.
+    use ac_world::trip::{Step, Trip};
+    let portal = Vec3::new(32462.4, 34615.6, 78.2);
+    let stone = Vec3::new(32532.0, 34567.1, 94.005);
+    let cell_of = |at: Vec3| {
+        let block = crate::player::block_of(at);
+        ac_world::outdoor_cell(block, at - ac_world::landblock_origin(block))
+    };
+    let cell = cell_of(stone);
+    let mut c = testkit::standing_in_the_field(121, cell, stone - ac_world::landblock_origin(cell));
+    c.movement_rules = crate::player::MovementRules::Unrestricted;
+    let mouth = ac_world::Place {
+        at: portal,
+        cell: cell_of(portal),
+    };
+    let trip = Trip {
+        steps: vec![Step::Walk(mouth)],
+        seconds: 60.0,
+    };
+    let goal = crate::Goal::At {
+        place: mouth,
+        within: 3.0,
+    };
+    testkit::set_out_on(&mut c, trip, goal);
+    c.autoplay.config.team.enabled = true;
+    c.autoplay.config.team.role = crate::autoplay::Role::Escort;
+    c.autoplay.job = Some(super::super::escort::EscortJob {
+        quest: String::new(),
+        squad: Vec::new(),
+        stage: super::super::escort::JobStage::Work,
+    });
+    assert!(c.is_walk_flown_high(), "the stretch is not flown high");
+    // Up, across and on his way down, then put back up as the server's correction does it
+    // (`Applied::PlayerMoved`): stood where it says, the route forgotten.
+    let t0 = Instant::now();
+    crate::walk_trial::play(&mut c, t0, 13.0);
+    let put = c.my_position().unwrap().with_z(99.388);
+    assert!(
+        put.truncate().distance(portal.truncate()) < 6.0,
+        "not over it yet: {put}"
+    );
+    let pl = c.player.as_mut().unwrap();
+    pl.local.z = put.z;
+    c.steering.reset();
+    let frames = crate::walk_trial::play(&mut c, t0 + Duration::from_secs(13), 30.0);
+    let high = (frames.iter().filter_map(|f| f.at)).fold(f32::MIN, |h, a| h.max(a.z));
+    assert!(high < put.z + 1.0, "climbed to {high} from {}", put.z);
+    let me = c.my_position().unwrap();
+    assert!(
+        crate::body::server_walk::reached(me, portal, 3.0),
+        "short of the portal at {me}"
+    );
+}
