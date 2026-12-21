@@ -18,6 +18,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 
+pub mod awake;
 pub mod fealty;
 pub mod groups;
 mod host;

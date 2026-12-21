@@ -109,6 +109,8 @@ pub struct Sessions<E> {
     /// How hard a dropped session tries to come back.
     pub policy: Policy,
     open: Open,
+    /// Held while a session is live or coming back; none for sessions opened without a socket.
+    awake: Option<crate::awake::KeepAwake>,
 }
 
 impl<E> Sessions<E> {
@@ -119,6 +121,7 @@ impl<E> Sessions<E> {
             data_dir,
             policy,
             open: Box::new(Client::connect),
+            awake: Some(Default::default()),
         }
     }
 
@@ -126,6 +129,7 @@ impl<E> Sessions<E> {
     /// out `Client::offline` clients this way.
     pub fn open_with(&mut self, open: Open) {
         self.open = open;
+        self.awake = None;
     }
 
     /// The archives, when they are open.
@@ -298,6 +302,11 @@ impl<E> Sessions<E> {
     /// survives a reconnect is what [`Carry`] names and nothing else.
     pub fn tick_reconnect(&mut self, now: Instant) -> Report {
         let mut report = Report::default();
+        // Asleep the machine answers no server: every session is dropped at 60 s (live 2026-12-20).
+        let live = self.list.iter().any(|s| !s.is_finished());
+        if let Some(awake) = self.awake.as_mut() {
+            awake.set(live);
+        }
         if self.list.is_empty() {
             return report;
         }
