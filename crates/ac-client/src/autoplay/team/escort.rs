@@ -1015,6 +1015,18 @@ impl Client {
         if self.escort_job().is_none() || self.autoplay.cast_in_flight(now) {
             return false;
         }
+        // Nothing of rule 4's to cast on another: his squad travels unprotected, said once.
+        let none = PROTECTIONS
+            .iter()
+            .all(|p| self.best_other_spell(*p).is_none());
+        if none != self.autoplay.squad_unprotected_said {
+            self.autoplay.squad_unprotected_said = none;
+            if none {
+                tracing::warn!(
+                    "escort: no protection he casts well on another: the squad has none"
+                );
+            }
+        }
         // Not on his way: a cast stands him still, and the squad behind bunches and straggles.
         if self.traveling() {
             return false;

@@ -378,6 +378,8 @@ pub struct Autoplay {
     pub roster_sworn: bool,
     /// Protections an escort cast on its squad lately: member, category, when.
     pub(crate) squad_buffed: Vec<(u32, u32, Instant)>,
+    /// Said once: an escort on a job knows no protection he casts well on another.
+    pub(crate) squad_unprotected_said: bool,
     /// The first shot thrown at a target since anything last got to it,
     /// and when: damage, a resist or an evasion clears it. The time spent
     /// walking to a clear shot, with nothing thrown, is not a miss.
