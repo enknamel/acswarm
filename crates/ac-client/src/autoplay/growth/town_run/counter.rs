@@ -596,7 +596,7 @@ impl Client {
     /// Done at this counter's window: what it sold goes on the run's
     /// count, the shopping rules start afresh for the next, and the run
     /// moves on as [`Self::grow_run_next`] decides, `left` as there.
-    fn leave_counter(
+    pub(super) fn leave_counter(
         &mut self,
         mut run: Run,
         now: Instant,
@@ -607,6 +607,10 @@ impl Client {
         // and the rules count one at a time.
         run.sold += self.autoplay.growth.shop.sold;
         run.short_with = self.autoplay.growth.shop.short_with.or(run.short_with);
+        // Ordered in full here is stocked, the goods counted or not: Blargerton left ahead of them
+        // (a_line_ordered_in_full_at_a_counter_is_stocked_before_the_goods_are_counted).
+        let filled = std::mem::take(&mut self.autoplay.growth.shop.filled);
+        run.stocked.extend(filled);
         let shop = &self.autoplay.growth.shop;
         self.autoplay.growth.unpaid = shop.no_room && shop.sold == 0;
         self.close_vendor();

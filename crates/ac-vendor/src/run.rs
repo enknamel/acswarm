@@ -105,6 +105,8 @@ pub struct Run {
     unbought: Option<String>,
     /// The purse a wanted ware on this shelf cost more than: the order was short of coin.
     pub short_with: Option<u32>,
+    /// The wants this visit ordered in full, by name, whether or not the goods are counted yet.
+    pub filled: Vec<String>,
 }
 
 impl Run {
@@ -499,6 +501,9 @@ impl Run {
             }
             self.buying = Some(want.wcid);
             self.bought = Some((want.wcid, snap.carried_of(want.wcid), now));
+            if count == want.short {
+                self.filled.push(want.name.clone());
+            }
             return Some(Next::acting(
                 Act::Buy {
                     wcid: want.wcid,
@@ -622,6 +627,11 @@ mod tests {
             count: 224,
         });
         assert_eq!(run.step(&s, t0).act, buy);
+        assert_eq!(
+            run.filled,
+            ["Prismatic Taper"],
+            "the whole order is not on record"
+        );
         // Answered, the tapers not yet in the pack: no second order.
         let next = run.step(&s, t0 + Duration::from_millis(120));
         assert_eq!(next.act, None, "bought again: {}", next.saying);
