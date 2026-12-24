@@ -152,6 +152,8 @@ pub struct View {
     /// An escort has yet to make the body safe (`Client::is_corpse_run_held`): none is set off for,
     /// and a way back under way is put down, the body kept for later.
     pub held: bool,
+    /// The body its escort let it down for (`Client::body_let_down_for`): that one is gone for.
+    pub sent_to: Option<Place>,
     /// How long the walk back may take before giving up.
     pub limit: Duration,
 }
@@ -365,12 +367,18 @@ impl Recovery {
         }
     }
 
-    /// The next body to go back for once alive and not recovering: the nearest not rotted.
+    /// The next body to go back for once alive and not recovering: the one its escort let it down
+    /// for, else the nearest not rotted.
     fn next_body(&mut self, v: &View) -> Option<Place> {
         let before = self.bodies.len();
         self.bodies.retain(|b| b.rots > v.wall);
         if self.bodies.len() != before {
             self.bodies_changed = true;
+        }
+        // Another taken, its errand would be no longer the one he let it down for, and it is held.
+        let sent = |to: Place| self.bodies.iter().find(|b| b.is_at(to)).map(Body::place);
+        if let Some(body) = v.sent_to.and_then(sent) {
+            return Some(body);
         }
         let here = v.place;
         self.bodies.iter().map(Body::place).min_by(|a, b| {
@@ -722,6 +730,7 @@ impl Client {
             fighting,
             recover: cfg.recover_corpse,
             held: self.is_corpse_run_held(),
+            sent_to: self.body_let_down_for(),
             limit: Duration::from_secs_f32(cfg.corpse_minutes.max(0.0) * 60.0),
             wall: bodies::unix_now(),
             rot_secs: bodies::rot_secs(self.world.stats.level),
@@ -992,6 +1001,7 @@ mod tests {
             fighting: Some("Drudge Slinker".into()),
             recover: true,
             held: false,
+            sent_to: None,
             limit: Duration::from_secs(600),
             wall: 1_000_000,
             rot_secs: 36_000,
@@ -1445,6 +1455,28 @@ mod tests {
             c.tick_player(crate::player::Input::default(), dt, now);
         }
         panic!("never opened: {}", c.autoplay.status);
+    }
+
+    #[test]
+    fn the_body_its_escort_let_it_down_for_is_the_one_gone_for() {
+        // Squad D, live: let down for its oldest body, it took the nearest, 80 m over that one
+        // where it died hovering; its errand no longer his, it was held, and began again each tick.
+        let t0 = Instant::now();
+        let mut v = view(t0);
+        v.place.at.z = 160.0;
+        let (x, y) = (v.place.at.x, v.place.at.y);
+        let body = |x: f32, z: f32| Body {
+            at: [x, y, z],
+            cell: v.place.cell,
+            rots: v.wall + 1000,
+        };
+        let mut r = Recovery {
+            bodies: vec![body(x + 300.0, 5.0), body(x, 85.0)],
+            ..Recovery::default()
+        };
+        v.sent_to = Some(r.bodies[0].place());
+        assert_eq!(r.step(&v), Action::Buff);
+        assert_eq!(r.death, Some(r.bodies[0].place()), "the nearest was taken");
     }
 
     #[test]

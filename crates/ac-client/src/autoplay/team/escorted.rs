@@ -204,6 +204,15 @@ impl Client {
         !errand.hide && self.errand().is_some_and(same)
     }
 
+    /// The body its escort has let it down for, when its errand is one.
+    pub(crate) fn body_let_down_for(&self) -> Option<ac_world::Place> {
+        let Some(super::assign::Assignment::Errand { errand }) = self.assignment() else {
+            return None;
+        };
+        let (cell, at) = (errand.cell, errand.at);
+        errand.corpse.then_some(ac_world::Place { cell, at })
+    }
+
     /// Whether a giver may be called on: by anyone but a squad member, only once released at it.
     pub(crate) fn may_call_on_giver(&self) -> bool {
         self.escort_leader().is_none() || self.is_released()
