@@ -663,3 +663,50 @@ fn a_member_at_the_gathering_takes_its_escorts_summoned_portal_into_the_dungeon(
     let step = c.travel_trip().map(|t| t.steps[0].clone());
     assert_eq!(step, Some(hop), "{}", c.autoplay.status);
 }
+
+#[test]
+fn a_member_hovering_over_its_escort_on_the_road_takes_his_summoned_portal() {
+    // Live 2026-12-24 at Danby's Outpost: he summoned beside the bodies just done, the squad 80 m
+    // over him; each hovered on over him till he was through, then took the hop with no portal.
+    let block = open_dungeon();
+    let mut c = ordered_to_hide(
+        testkit::standing_at(HOLTBURG, Vec3::new(84.0, 84.0, 174.0)),
+        block,
+    );
+    let limits = c.movement_rules.limits();
+    c.player.as_mut().unwrap().set_limits(limits);
+    assert!(c.set_noclip(true), "flying");
+    assert!(c.flies_freely(), "the fixture cannot fly");
+    let me = c.my_position().unwrap();
+    let door = crate::hunt::entrance(block, glam::Vec2::ZERO).unwrap();
+    let way_in = JobPlace {
+        cell: door.from_cell,
+        at: door.from,
+        hide: true,
+        ..Default::default()
+    };
+    let hop = ac_world::trip::Step::Recall {
+        spell: 157,
+        name: "Summon Primary Portal I".into(),
+        exit: ac_world::Place {
+            at: ac_world::landblock_origin(block) + Vec3::new(10.0, -10.0, 0.0),
+            cell: block | 0x0120,
+        },
+    };
+    let him = &mut c.autoplay.team.mates[0];
+    him.world = me - Vec3::Z * 80.0;
+    him.squad.job.as_mut().unwrap().stage = JobStage::Work;
+    him.squad.assigned = vec![("Squad A".into(), Assignment::Hover { errand: way_in })];
+    him.live = Some(crate::autoplay::team::view::Live {
+        hop: Some(hop.clone()),
+        ..Default::default()
+    });
+    let mut now = Instant::now();
+    for _ in 0..5 {
+        now += std::time::Duration::from_millis(100);
+        c.autoplay_follow(now, true);
+        c.autoplay_follow(now, false);
+    }
+    let step = c.travel_trip().map(|t| t.steps[0].clone());
+    assert_eq!(step, Some(hop), "{}", c.autoplay.status);
+}

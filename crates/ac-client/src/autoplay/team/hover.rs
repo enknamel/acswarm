@@ -239,6 +239,17 @@ impl Client {
                 return true;
             }
         }
+        // His summoned portal is its hop from over him (`walk_track`): taken at once by all of
+        // them, not hovered through till he is gone (the user, 2026-12-24).
+        let summons = |s: &ac_world::trip::Step| {
+            matches!(s, ac_world::trip::Step::Recall { spell, .. }
+                if ac_world::recalls::summoned(*spell).is_some())
+        };
+        let his = leader.live.as_ref().and_then(|l| l.hop.as_ref());
+        let over = me.truncate().distance(leader.world.truncate()) <= crate::travel::SUMMON_BESIDE;
+        if his.is_some_and(summons) && over {
+            return false;
+        }
         let mine = self.player.as_ref().map_or(0, |p| p.cell);
         let outdoors = |cell: u32| cell != 0 && cell & 0xFFFF < 0x100;
         let hopping = leader.live.as_ref().is_some_and(|l| l.hopping);
