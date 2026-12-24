@@ -606,6 +606,9 @@ pub const OUT_OF_SIGHT: f32 = 300.0;
 /// How long ACE holds an object out of a client's sight as still known to it, after which it sends
 /// no delete when the object goes and describes it afresh if it stays: 25 s (ObjectMaint.cs:21).
 pub const FORGOTTEN_AFTER: std::time::Duration = std::time::Duration::from_secs(25);
+/// How long something out of view is kept once more than a landblock off: a rare's corpse, the
+/// longest a creature leaves, rots in 900 s (Corpse.cs:356; others 300 s, WorldObject_Decay.cs:18).
+pub const UNSEEN_KEPT: std::time::Duration = std::time::Duration::from_secs(900);
 
 #[derive(Debug, Default)]
 pub struct World {
@@ -638,8 +641,9 @@ pub struct World {
     /// a character who died just inside rose at the lifestone next door.
     left_behind: HashMap<u32, (WorldObject, std::time::Instant)>,
     /// Out of the character's view long enough for ACE to have let go of it (see [`World::put_out_of_view`]),
-    /// until the server speaks of it again or says it has no such thing. Never dropped on a clock.
-    unseen: HashMap<u32, WorldObject>,
+    /// until the server speaks of it again or says it has no such thing, or [`UNSEEN_KEPT`] after
+    /// it was last within a landblock of the character (the time kept; see [`World::drop_stale`]).
+    unseen: HashMap<u32, (WorldObject, std::time::Instant)>,
     /// Bumped whenever the set of drawable objects or a position changes.
     pub generation: u64,
     /// The player's character sheet.
@@ -913,9 +917,9 @@ impl World {
             .filter(|(guid, o)| Some(**guid) != mine && o.parent.is_none() && far(o) == Some(true))
             .map(|(guid, _)| *guid)
             .collect();
-        for guid in &aside {
-            if let Some(o) = self.objects.remove(guid) {
-                self.left_behind.insert(*guid, (o, now));
+        for guid in self.with_kin(&aside) {
+            if let Some(o) = self.objects.remove(&guid) {
+                self.left_behind.insert(guid, (o, now));
             }
         }
         if !aside.is_empty() || !back.is_empty() {
@@ -929,34 +933,113 @@ impl World {
         }
     }
 
-    /// Something set aside (see `arrived_in`, [`World::put_out_of_view`]) is in the world again.
-    pub fn bring_back(&mut self, guid: u32) {
-        let o = self.left_behind.remove(&guid).map(|(o, _)| o);
-        let o = o.or_else(|| {
-            let o = self.unseen.remove(&guid)?;
-            tracing::debug!("{guid:#010x} back in view: the server spoke of it");
-            Some(o)
-        });
-        if let Some(o) = o {
-            self.objects.insert(guid, o);
-            self.generation += 1;
+    /// `guids` and what they hold, wear and contain, to any depth, of what is in the world.
+    fn with_kin(&self, guids: &[u32]) -> Vec<u32> {
+        let mut all: std::collections::HashSet<u32> = guids.iter().copied().collect();
+        loop {
+            let held = |o: &WorldObject| [o.parent, o.container, o.wielder].into_iter().flatten();
+            let more: Vec<u32> = self
+                .objects
+                .values()
+                .filter(|o| !all.contains(&o.guid) && held(o).any(|h| all.contains(&h)))
+                .map(|o| o.guid)
+                .collect();
+            if more.is_empty() {
+                return all.into_iter().collect();
+            }
+            all.extend(more);
         }
     }
 
-    /// Set `guid` aside as out of the character's view: ACE stops tracking it for us and sends no
-    /// delete when it goes (ObjectMaint.cs:38-43). Brought back by the server's next word of it.
-    pub fn put_out_of_view(&mut self, guid: u32) -> bool {
-        let Some(o) = self.objects.remove(&guid) else {
-            return false;
+    /// Something set aside (see `arrived_in`, [`World::put_out_of_view`]) is in the world again,
+    /// and with it what it held, wore and contained: the server says nothing more of those.
+    pub fn bring_back(&mut self, guid: u32) {
+        let o = self.left_behind.remove(&guid).map(|(o, _)| o);
+        let o = o.or_else(|| {
+            let (o, _) = self.unseen.remove(&guid)?;
+            tracing::debug!("{guid:#010x} back in view: the server spoke of it");
+            Some(o)
+        });
+        let Some(o) = o else {
+            return;
         };
-        self.unseen.insert(guid, o);
+        self.objects.insert(guid, o);
         self.generation += 1;
-        true
+        let mut of = vec![guid];
+        while let Some(holder) = of.pop() {
+            let held = |o: &WorldObject| [o.parent, o.container, o.wielder].contains(&Some(holder));
+            let aside = self.left_behind.values().map(|(o, _)| o);
+            let kin: Vec<u32> = (aside.chain(self.unseen.values().map(|(o, _)| o)))
+                .filter(|o| held(o))
+                .map(|o| o.guid)
+                .collect();
+            for k in kin {
+                let o = self
+                    .left_behind
+                    .remove(&k)
+                    .or_else(|| self.unseen.remove(&k));
+                if let Some((o, _)) = o {
+                    self.objects.insert(k, o);
+                    of.push(k);
+                }
+            }
+        }
+    }
+
+    /// Set `guids` aside as out of the character's view, with what they hold, wear and contain:
+    /// ACE stops tracking them for us and sends no delete when they go (ObjectMaint.cs:38-43).
+    /// Each is brought back by the server's next word of it. How many were in the world.
+    pub fn put_out_of_view(&mut self, guids: &[u32], now: std::time::Instant) -> usize {
+        let mut moved = 0;
+        for guid in self.with_kin(guids) {
+            if let Some(o) = self.objects.remove(&guid) {
+                self.unseen.insert(guid, (o, now));
+                moved += 1;
+            }
+        }
+        if moved > 0 {
+            self.generation += 1;
+        }
+        moved
+    }
+
+    /// Drop what was set aside out of view and has been more than a landblock from the character
+    /// for [`UNSEEN_KEPT`]: ACE let it go 25 s out of view and describes it afresh on the way back
+    /// (ObjectMaint.cs:21). What is held or contained goes by its holder. How many were dropped.
+    pub fn drop_stale(&mut self, now: std::time::Instant) -> usize {
+        let here = self.player_landblock;
+        let near = |o: &WorldObject| {
+            let b = (o.position?.cell >> 16) as u16;
+            let h = here?;
+            let d = |a: u16, c: u16| (i32::from(a) - i32::from(c)).abs() <= 1;
+            Some(d(b >> 8, h >> 8) && d(b & 0xFF, h & 0xFF))
+        };
+        let placed: HashMap<u32, bool> = (self.unseen.iter())
+            .filter_map(|(g, (o, _))| Some((*g, near(o)?)))
+            .collect();
+        let before = self.unseen.len();
+        self.unseen.retain(|g, (o, since)| {
+            let holder = [o.parent, o.container, o.wielder].into_iter().flatten();
+            let by = holder.filter_map(|h| placed.get(&h)).next();
+            if placed.get(g).or(by) == Some(&true) {
+                *since = now;
+            }
+            now.saturating_duration_since(*since) < UNSEEN_KEPT
+        });
+        before - self.unseen.len()
+    }
+
+    /// How many objects are in the world, and how many set aside out of view or left behind.
+    pub fn known_counts(&self) -> (usize, usize) {
+        (
+            self.objects.len(),
+            self.unseen.len() + self.left_behind.len(),
+        )
     }
 
     /// What is set aside as out of view (see [`World::put_out_of_view`]).
     pub fn out_of_view(&self) -> impl Iterator<Item = &WorldObject> {
-        self.unseen.values()
+        self.unseen.values().map(|(o, _)| o)
     }
 
     /// `guid` is gone, and whether it was in the world at all. What the
@@ -975,11 +1058,20 @@ impl World {
         if let Some((_, items)) = &mut self.open_container {
             items.retain(|g| *g != guid);
         }
-        if self.objects.remove(&guid).is_some() {
-            self.generation += 1;
-            return true;
+        // What it held, wore and contained goes with it: the server deletes only the holder.
+        let all = self.with_kin(&[guid]);
+        let was = self.objects.contains_key(&guid);
+        for g in all {
+            self.objects.remove(&g);
         }
-        false
+        self.left_behind
+            .retain(|_, (o, _)| ![o.parent, o.container, o.wielder].contains(&Some(guid)));
+        self.unseen
+            .retain(|_, (o, _)| ![o.parent, o.container, o.wielder].contains(&Some(guid)));
+        if was {
+            self.generation += 1;
+        }
+        was
     }
 
     /// Objects that have a world position and a model.
@@ -2207,6 +2299,89 @@ mod tests {
         world.walked();
         assert!(world.objects.contains_key(&2), "224 m off: in sight again");
         assert!(world.left_behind.is_empty());
+    }
+
+    /// A world with a Tusker (2) holding a spear (3), and its corpse (4) containing a tusk (5),
+    /// both in landblock F07F, and the character in `block`.
+    fn with_a_holder_and_a_corpse(block: u16) -> World {
+        let at = Position::new_flat(0xF07F_0039, Vec3::new(178.7, 12.0, 12.0));
+        let mut world = World {
+            player_guid: Some(ME),
+            player_landblock: Some(block),
+            ..Default::default()
+        };
+        let o = |guid: u32, name: &str| WorldObject {
+            guid,
+            name: name.into(),
+            ..Default::default()
+        };
+        let placed = |guid: u32, name: &str| WorldObject {
+            position: Some(at),
+            ..o(guid, name)
+        };
+        world.objects.insert(ME, placed(ME, "Blargerton"));
+        world.objects.insert(2, placed(2, "Tusker Guard"));
+        let spear = WorldObject {
+            parent: Some(2),
+            wielder: Some(2),
+            ..o(3, "Spear")
+        };
+        world.objects.insert(3, spear);
+        world.objects.insert(4, placed(4, "Corpse of Tusker Guard"));
+        let tusk = WorldObject {
+            container: Some(4),
+            ..o(5, "Tusk")
+        };
+        world.objects.insert(5, tusk);
+        let mine = WorldObject {
+            container: Some(ME),
+            ..o(6, "Prismatic Taper")
+        };
+        world.objects.insert(6, mine);
+        world
+    }
+
+    #[test]
+    fn what_a_thing_holds_and_contains_goes_aside_and_comes_back_with_it() {
+        // Blargerton, 35 hours up: every creature's weapon and every corpse's contents stayed in
+        // the world for good once their holder was set aside.
+        let mut world = with_a_holder_and_a_corpse(0xF07F);
+        let now = std::time::Instant::now();
+        assert_eq!(world.put_out_of_view(&[2, 4], now), 4);
+        let left: Vec<u32> = world.objects.keys().copied().collect();
+        assert!(left.iter().all(|g| [ME, 6].contains(g)), "left {left:?}");
+        world.bring_back(4);
+        assert!(world.objects.contains_key(&5), "the tusk stayed aside");
+        assert!(!world.objects.contains_key(&3), "the spear came with it");
+    }
+
+    #[test]
+    fn a_thing_deleted_takes_what_it_holds_and_contains() {
+        let mut world = with_a_holder_and_a_corpse(0xF07F);
+        assert!(world.forget(2) && world.forget(4));
+        let left: Vec<u32> = world.objects.keys().copied().collect();
+        assert!(left.iter().all(|g| [ME, 6].contains(g)), "left {left:?}");
+        // And what was set aside under a holder goes at its delete too.
+        let mut world = with_a_holder_and_a_corpse(0xF07F);
+        world.put_out_of_view(&[5], std::time::Instant::now());
+        world.forget(4);
+        assert_eq!(world.out_of_view().count(), 0);
+    }
+
+    #[test]
+    fn what_is_set_aside_is_dropped_a_while_after_the_character_is_far_from_it() {
+        let mut world = with_a_holder_and_a_corpse(0xF07F);
+        let t0 = std::time::Instant::now();
+        world.put_out_of_view(&[2, 4], t0);
+        // Within a landblock of it ACE may never have let go: kept however long.
+        world.player_landblock = Some(0xF17E);
+        assert_eq!(world.drop_stale(t0 + UNSEEN_KEPT * 4), 0);
+        // Far off, the clock runs from when it was last near.
+        world.player_landblock = Some(0xA9B4);
+        let left = t0 + UNSEEN_KEPT * 4;
+        assert_eq!(world.drop_stale(left + UNSEEN_KEPT / 2), 0);
+        assert_eq!(world.drop_stale(left + UNSEEN_KEPT), 4, "holders and held");
+        assert_eq!(world.known_counts(), (2, 0));
     }
 
     #[test]

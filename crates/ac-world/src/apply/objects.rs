@@ -13,7 +13,7 @@ impl World {
                     .remove(&oc.guid)
                     .or_else(|| self.left_behind.remove(&oc.guid).map(|(o, _)| o))
                     .or_else(|| {
-                        let o = self.unseen.remove(&oc.guid)?;
+                        let (o, _) = self.unseen.remove(&oc.guid)?;
                         tracing::debug!("{:#010x} back in view: described again", oc.guid);
                         Some(o)
                     });

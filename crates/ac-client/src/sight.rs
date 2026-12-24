@@ -18,6 +18,8 @@ pub(crate) const BACK_IN_VIEW_ASK: Duration = Duration::from_secs(3);
 /// How long an ask about something back in view goes unanswered before it is asked again.
 const ASK_AGAIN: Duration = Duration::from_secs(10);
 
+/// How often the count of objects known is logged.
+const COUNTED_EVERY: Duration = Duration::from_secs(600);
 /// How often the view is judged.
 const SIGHT_EVERY: Duration = Duration::from_secs(1);
 
@@ -87,6 +89,8 @@ pub(crate) struct Sight {
     asked: HashMap<u32, Instant>,
     /// When the view was last judged.
     judged: Option<Instant>,
+    /// When the world's size was last logged.
+    counted: Option<Instant>,
 }
 
 impl Client {
@@ -138,10 +142,23 @@ impl Client {
         }
         for guid in &aside {
             self.sight.unseen_since.remove(guid);
-            self.world.put_out_of_view(*guid);
         }
         if !aside.is_empty() {
-            tracing::debug!("sight: set aside {} object(s) out of view", aside.len());
+            let moved = self.world.put_out_of_view(&aside, now);
+            tracing::debug!("sight: set aside {moved} object(s) out of view");
+        }
+        let dropped = self.world.drop_stale(now);
+        if self
+            .sight
+            .counted
+            .is_none_or(|t| now.duration_since(t) >= COUNTED_EVERY)
+        {
+            self.sight.counted = Some(now);
+            let (known, aside) = self.world.known_counts();
+            tracing::info!("sight: {known} object(s) known, {aside} set aside");
+        }
+        if dropped > 0 {
+            tracing::debug!("sight: dropped {dropped} object(s) long out of view");
         }
         let back: Vec<u32> = self
             .world
