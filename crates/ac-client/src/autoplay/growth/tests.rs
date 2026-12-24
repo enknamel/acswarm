@@ -164,6 +164,35 @@ fn a_refusal_past_the_busy_asks_is_the_counters_own() {
 }
 
 #[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn the_spells_cast_count_the_pack_once_however_much_of_the_world_is_known() {
+    // Blargerton, 35 hours in: the pack was counted over every known object once a buff, each
+    // second, and the frame went to it.
+    let mut c = standing_at(0xA9B4_0019, glam::Vec3::new(84.0, 7.1, 94.0));
+    c.world.player_guid = Some(crate::testkit::ME);
+    crate::testkit::as_a_war_mage(&mut c);
+    let table = c.assets.spell_table().unwrap();
+    c.world.stats.spells = (1..6_500).filter(|id| table.get(*id).is_some()).collect();
+    for skill in 1..60 {
+        crate::testkit::trained_in(&mut c, skill, 400);
+    }
+    for guid in 0x7000_0000..0x7000_0000 + 200_000u32 {
+        let stray = ac_world::WorldObject {
+            guid,
+            ..Default::default()
+        };
+        c.world.objects.insert(guid, stray);
+    }
+    let from = Instant::now();
+    assert!(!c.spells_cast().is_empty());
+    let took = from.elapsed();
+    assert!(
+        took < std::time::Duration::from_millis(250),
+        "took {took:?}"
+    );
+}
+
+#[test]
 fn the_spells_cast_are_kept_a_second_and_worked_out_again_when_one_is_learned() {
     let mut c = Client::offline(crate::testkit::no_data());
     c.world.stats.spells = vec![1];

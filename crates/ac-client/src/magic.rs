@@ -481,6 +481,15 @@ impl Client {
         check
     }
 
+    /// Whether `spell` is in the book and not `TooHard`: [`Self::can_cast_from`]'s first two
+    /// answers, with no object read.
+    pub(crate) fn is_within_skill(&self, spell: u32) -> bool {
+        let table = self.assets.spell_table().ok();
+        let power = table.as_ref().and_then(|t| t.get(spell)).map(|s| s.power);
+        self.world.stats.spells.contains(&spell)
+            && power.is_none_or(|p| self.casting_skill(spell) + 50 >= p)
+    }
+
     /// `can_cast`, against `carried` when the caller holds `components()` already.
     pub fn can_cast_from(&self, spell: u32, carried: Option<&[ComponentCount]>) -> CastCheck {
         if !self.world.stats.spells.contains(&spell) {

@@ -134,12 +134,9 @@ impl Client {
         let mut out: Vec<u32> = Vec::new();
         // The buffs it should be wearing, castable or not, and the
         // ones the player named.
-        let wearable = |id: u32| {
-            !matches!(
-                self.can_cast(id),
-                crate::magic::CastCheck::NotKnown | crate::magic::CastCheck::TooHard { .. }
-            )
-        };
+        // Known and in skill's reach, the pack and the hands unread: either walks every object
+        // known, once a spell (the_spells_cast_count_the_pack_once_however_much_of_the_world_is_known).
+        let wearable = |id: u32| self.is_within_skill(id);
         out.extend(self.wanted_buffs_if(wearable).iter().map(|w| w.spell));
         out.extend(by_name(&cfg.buffs.spells));
         // The attack: every bolt in the book, or the ones named.
