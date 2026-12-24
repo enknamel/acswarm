@@ -25,6 +25,7 @@ mod no_way;
 mod npc_step;
 mod overland;
 mod reaching;
+mod summon;
 mod turned_away;
 
 /// A map point, or a portal's mouth stood at, is reached within this (metres, 3D).
@@ -115,6 +116,8 @@ struct StepState {
     /// When the portal the gem summoned was last used, and how many times.
     summoned_used: Option<Instant>,
     summoned_uses: u32,
+    /// The portal the summon step's spell put in front of the character, and when it was seen.
+    summoned: Option<(u32, Instant)>,
     /// The NPC step's objects used first (`Step::Npc::first`), by weenie class.
     firsts_used: Vec<u32>,
     /// When the last of them was used, and which object, till the server answers (UseDone).
@@ -819,6 +822,42 @@ impl Client {
         None
     }
 
+    /// Face somewhere a summoned portal fits, by a step to open ground when the heading has none:
+    /// the step to walk, `None` once faced, `Err` with no room any way (`name` for the log).
+    fn face_open_ground(&mut self, name: &str) -> Result<Option<Goal>, ()> {
+        let (me3, forward) = {
+            let pl = self.player.as_ref().ok_or(())?;
+            (pl.world_position(), pl.forward().truncate())
+        };
+        // The step to open ground is the slot's walk; arrived or refused, the portal is asked.
+        if let Some(place) = self.travel.state.gem_spot {
+            let within = FACE_REACH;
+            return Ok(Some(Goal::At { place, within }));
+        }
+        let ahead = forward.normalize_or(Vec2::Y);
+        match clear_heading(ahead, |dir| self.room_to_summon(dir)) {
+            None => return Err(()),
+            Some(dir) if dir.dot(ahead) < 0.99 => {
+                let spot = me3.truncate() + dir * FACE_STEP;
+                let assets = self.assets.clone();
+                let floor = self
+                    .player
+                    .as_mut()
+                    .and_then(|pl| pl.ground_height(&assets, spot.x, spot.y, me3.z));
+                if let Some(z) = floor {
+                    tracing::info!("travel: stepping to open ground to use {name}");
+                    let place = self.place_at(spot.extend(z));
+                    self.travel.state.gem_spot = Some(place);
+                    let within = FACE_REACH;
+                    return Ok(Some(Goal::At { place, within }));
+                }
+            }
+            Some(_) => {}
+        }
+        self.travel.state.faced = true;
+        Ok(None)
+    }
+
     /// Before a gem is used: face somewhere the portal will fit, then use
     /// it. A summoned portal stands a few paces in front of the character
     /// and the server puts it nowhere at all when there is no room --
@@ -830,40 +869,15 @@ impl Client {
         summons: bool,
         now: Instant,
     ) -> Option<Goal> {
-        let (me3, forward) = {
-            let pl = self.player.as_ref()?;
-            (pl.world_position(), pl.forward().truncate())
-        };
         if summons && !self.travel.state.faced {
-            // The step to open ground is the slot's walk; arrived or refused, the gem is used.
-            if let Some(place) = self.travel.state.gem_spot {
-                let within = FACE_REACH;
-                return Some(Goal::At { place, within });
-            }
-            let ahead = forward.normalize_or(Vec2::Y);
-            match clear_heading(ahead, |dir| self.room_to_summon(dir)) {
-                None => {
+            match self.face_open_ground(name) {
+                Err(()) => {
                     self.travel_gem_refused(guid, name, "has no room to summon its portal here");
                     return None;
                 }
-                Some(dir) if dir.dot(ahead) < 0.99 => {
-                    let spot = me3.truncate() + dir * FACE_STEP;
-                    let assets = self.assets.clone();
-                    let floor = self
-                        .player
-                        .as_mut()
-                        .and_then(|pl| pl.ground_height(&assets, spot.x, spot.y, me3.z));
-                    if let Some(z) = floor {
-                        tracing::info!("travel: stepping to open ground to use {name}");
-                        let place = self.place_at(spot.extend(z));
-                        self.travel.state.gem_spot = Some(place);
-                        let within = FACE_REACH;
-                        return Some(Goal::At { place, within });
-                    }
-                }
-                Some(_) => {}
+                Ok(Some(goal)) => return Some(goal),
+                Ok(None) => {}
             }
-            self.travel.state.faced = true;
         }
         if self.gem_waits(now) {
             // A spell is still on its way, and the use would be turned
@@ -1018,7 +1032,12 @@ impl Client {
         if self.travel.state.too_soon.is_some() {
             return false;
         }
-        let gem = matches!(self.travel_step(), Some(Step::Gem { .. }));
+        // A gem's step, or a summon's: either walks only the step to open ground.
+        let gem = match self.travel_step() {
+            Some(Step::Gem { .. }) => true,
+            Some(Step::Recall { spell, .. }) => ac_world::recalls::summoned(*spell).is_some(),
+            _ => false,
+        };
         // An NPC step ends carried off, as a portal's does, not on reaching the NPC.
         let npc = matches!(self.travel_step(), Some(Step::Npc { .. }));
         let portal = self.travel_portal().is_some() || npc;
@@ -1170,7 +1189,10 @@ impl Client {
                 }
             } else if self.replan_if_carried_off(me) {
                 return None;
-            } else if let Some(Step::Recall { spell, name, .. }) = step {
+            } else if let Some(Step::Recall { spell, name, exit }) = step {
+                if ac_world::recalls::summoned(spell).is_some() {
+                    return self.travel_summon_wait(spell, &name, exit, now);
+                }
                 self.travel_recall_wait(spell, &name, now);
                 // Nothing to walk to: the character stands still for the cast.
                 return None;

@@ -159,6 +159,8 @@ pub struct Live {
     /// Its journey's step under way when its followers can take it after it: a portal, a recall
     /// or a gem (each then its own that lands alike, `Client::own_hop`).
     pub hop: Option<ac_world::trip::Step>,
+    /// The portal its summon step has put in front of it, for its followers to use.
+    pub summoned: Option<u32>,
     /// Walking its leader's route, it is taking his hop after him (`LeadTrack::hopping`).
     pub hopping: bool,
     /// Read for a follower only: its recalls and gems, what its leader's journey may use.
@@ -529,6 +531,7 @@ impl Client {
         Live {
             course,
             hop: hop.cloned(),
+            summoned: self.summoned_for_party(),
             hopping: track.is_some_and(|t| t.hopping),
             recalls,
             gems,

@@ -1645,6 +1645,120 @@ fn the_mines_of_despair_are_reached_through_the_portal_in_a_building() {
     }
 }
 
+/// A portal `guid` standing `off` from the character, as a summon puts one.
+fn portal_in_front(c: &mut Client, guid: u32, off: Vec3) {
+    let me = c.my_position().unwrap();
+    c.world.objects.insert(
+        guid,
+        ac_world::WorldObject {
+            guid,
+            name: "Singularity Bore".into(),
+            item_type: ac_world::item_type::PORTAL,
+            position: crate::testkit::placed(0xA9B4_0019, me + off),
+            ..Default::default()
+        },
+    );
+}
+
+/// Where a tied portal leads: a cell of the Singularity Bore.
+const BORE: Place = Place {
+    at: Vec3::ZERO,
+    cell: 0x0291_0100,
+};
+
+#[test]
+fn one_led_uses_the_portal_its_leader_summoned() {
+    let mut c = crate::testkit::character_of_level(crate::testkit::no_data(), 57);
+    crate::testkit::stand(&mut c, 0xA9B4_0019, Vec3::new(84.0, 84.0, 94.0));
+    c.autoplay.config.enabled = true;
+    c.autoplay.config.team.enabled = true;
+    c.autoplay.config.team.follow = true;
+    let mut him = crate::testkit::mate(0x5000_0001, "Blargerton");
+    (him.leader, him.leads, him.health, him.cell) = (true, true, 1.0, 0xA9B4_0019);
+    him.world = c.my_position().unwrap() + Vec3::new(2.0, 0.0, 0.0);
+    him.live = Some(Default::default());
+    c.autoplay.team = crate::testkit::view_of(vec![him]);
+    assert!(c.followed_leader().is_some(), "the fixture follows nobody");
+    const GATEWAY: u32 = 0x80E2_E596;
+    let t0 = Instant::now();
+    // He is still casting: nothing to use, nothing cast of its own.
+    let _ = c.travel_summon_wait(1637, "Summon Primary Portal III", BORE, t0);
+    assert_eq!(c.travel.state.summoned_uses, 0);
+    // His portal stands: it is used, and the landing will count as this step's.
+    portal_in_front(&mut c, GATEWAY, Vec3::new(5.0, 0.0, 0.0));
+    c.autoplay.team.mates[0].live.as_mut().unwrap().summoned = Some(GATEWAY);
+    let _ = c.travel_summon_wait(1637, "Summon Primary Portal III", BORE, t0);
+    assert_eq!(c.travel.state.summoned_uses, 1, "his portal was not used");
+    assert_eq!(c.travel.state.recall_casts, 1);
+    assert_eq!(c.travel.state.gem_uses, 0, "it cast a summon of its own");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_leader_summons_his_tied_portal_and_goes_through_after_his_party() {
+    let t0 = Instant::now();
+    let (mut c, spells) = crate::testkit::a_caster_knowing(t0, &["Summon Primary Portal III"]);
+    c.autoplay.config.team.enabled = true;
+    c.autoplay.config.team.lead = true;
+    let me = c.my_position().unwrap();
+    let mut mate = crate::testkit::mate(0x5000_0003, "Squad A");
+    (mate.following, mate.cell, mate.world) = (true, 0xA9B4_0019, me + Vec3::new(40.0, 0.0, 0.0));
+    c.autoplay.team = crate::testkit::view_of(vec![mate]);
+    c.autoplay.team.leader = true;
+    assert_eq!(c.party_mates().len(), 1, "the fixture leads nobody");
+    // Tied to the Bore and leading a party, the summon is a way of the journey; alone it is not.
+    let tied = ac_world::object::Position::new_flat(BORE.cell, Vec3::new(10.0, -10.0, 0.0));
+    let kind = ac_world::recalls::position_type::LINKED_PORTAL_ONE;
+    c.world.stats.set_recall_position(kind, tied);
+    let ways = |c: &Client| c.castable_recalls().iter().any(|r| r.spell == spells[0]);
+    assert!(ways(&c), "the summon is no way of a led journey");
+    let party = std::mem::take(&mut c.autoplay.team.mates);
+    assert!(!ways(&c), "summoned for nobody");
+    c.autoplay.team.mates = party;
+    let wait = |c: &mut Client, at: Instant| {
+        c.travel_summon_wait(spells[0], "Summon Primary Portal III", BORE, at)
+    };
+    // The party not yet beside him: no cast.
+    let _ = wait(&mut c, t0);
+    assert_eq!(c.travel.state.gem_uses, 0, "cast with the party 40 m off");
+    c.autoplay.team.mates[0].world = me + Vec3::new(2.0, 0.0, 0.0);
+    c.travel.state.faced = true;
+    let _ = wait(&mut c, t0);
+    assert_eq!(c.travel.state.gem_uses, 1, "{}", c.autoplay.status);
+    assert!(c.summoned_for_party().is_none());
+    // The portal appears: it is the party's, and he holds while one of them is this side.
+    c.autoplay.cast_answered();
+    const GATEWAY: u32 = 0x80E2_E596;
+    portal_in_front(&mut c, GATEWAY, Vec3::new(0.0, 3.0, 0.0));
+    let t1 = t0 + Duration::from_secs(3);
+    let _ = wait(&mut c, t1);
+    assert_eq!(c.summoned_for_party(), Some(GATEWAY));
+    let _ = wait(&mut c, t1 + Duration::from_secs(20));
+    assert_eq!(c.travel.state.summoned_uses, 0, "left the party behind");
+    assert_eq!(
+        c.travel.state.gem_uses, 1,
+        "cast again with a portal standing"
+    );
+    // The last of them through, he follows.
+    c.autoplay.team.mates[0].cell = BORE.cell;
+    let _ = wait(&mut c, t1 + Duration::from_secs(21));
+    assert_eq!(
+        c.travel.state.summoned_uses, 1,
+        "did not follow them through"
+    );
+    // And with one still this side, he goes 15 s before a 300 s portal ends.
+    c.autoplay.team.mates[0].cell = 0xA9B4_0019;
+    (c.travel.state.summoned_uses, c.travel.state.summoned_used) = (0, None);
+    c.autoplay.hop_until = None;
+    let _ = wait(&mut c, t1 + Duration::from_secs(280));
+    assert_eq!(c.travel.state.summoned_uses, 0);
+    let _ = wait(&mut c, t1 + Duration::from_secs(286));
+    assert_eq!(
+        c.travel.state.summoned_uses, 1,
+        "let the portal close on him"
+    );
+}
+
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
 fn a_gem_spent_from_a_stack_has_its_portal_used_not_the_gem_again() {

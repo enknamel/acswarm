@@ -122,7 +122,33 @@ impl Client {
                 exit,
             });
         }
+        out.extend(self.castable_summon());
         out
+    }
+
+    /// Leading a party, the strongest summon of a tied portal it casts well, as a recall the
+    /// whole party takes (`travel_summon_wait`): the longest its portal stands.
+    fn castable_summon(&self) -> Option<Recall> {
+        if self.party_mates().is_empty() {
+            return None;
+        }
+        let table = self.assets.spell_table().ok()?;
+        let power = |id: &u32| table.get(*id).map_or(0, |s| s.power);
+        let known = self.world.stats.spells.iter().copied();
+        let id = known
+            .filter(|id| recalls::summoned(*id).is_some())
+            .filter(|id| matches!(self.can_cast_well(*id), CastCheck::Ok))
+            .filter(|id| {
+                let kind = recalls::summoned(*id).unwrap_or(0);
+                self.world.stats.recall_position(kind).is_some()
+            })
+            .max_by_key(power)?;
+        let p = (self.world.stats).recall_position(recalls::summoned(id)?)?;
+        Some(Recall {
+            spell: id,
+            name: self.recall_name(id),
+            exit: ac_world::Place::of_position(&p),
+        })
     }
 
     /// The portal gems in the pack the character's level can use, as ways to get somewhere.

@@ -688,6 +688,10 @@ impl Client {
     pub(crate) fn own_hop(&self, his: &Step) -> Option<Step> {
         let exit = his.end();
         match his {
+            // His summoned portal stands for all of them: the step as it is, his portal used.
+            Step::Recall { spell, .. } if ac_world::recalls::summoned(*spell).is_some() => {
+                Some(his.clone())
+            }
             Step::Recall { .. } => (self.castable_recalls().into_iter())
                 .find(|r| lands_alike(r.exit, exit))
                 .map(|r| Step::Recall {
@@ -727,7 +731,25 @@ impl Client {
                 })
             })
         };
-        let recalls = recalls.into_iter().filter(|r| can(r.exit)).collect();
+        // A summoned portal takes whoever its own rules do, as it would where it stands.
+        let party = self.party_means();
+        let opens = |r: &Recall| {
+            ac_world::recalls::summoned(r.spell).is_some()
+                && (ac_world::portals::all().iter())
+                    .filter(|p| {
+                        lands_alike(
+                            Place {
+                                at: p.to,
+                                cell: p.to_cell,
+                            },
+                            r.exit,
+                        )
+                    })
+                    .all(|p| p.usable_by(party.low, &party.quests) && p.admits(party.who))
+        };
+        let recalls = (recalls.into_iter())
+            .filter(|r| opens(r) || can(r.exit))
+            .collect();
         (recalls, gems.into_iter().filter(|g| can(g.exit)).collect())
     }
 

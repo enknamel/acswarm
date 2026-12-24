@@ -1248,6 +1248,56 @@ fn a_followed_leader_plans_only_the_recalls_its_followers_can_take_after_it() {
 }
 
 #[test]
+fn a_followed_leader_plans_the_summon_of_his_tied_portal_where_its_portal_takes_them_all() {
+    // Blargerton, tied to the Singularity Bore, flew the squad the whole way round: a portal he
+    // summons stands for every one of them, as none of his recalls does.
+    let mut c = testkit::character_of_level(testkit::no_data(), 129);
+    testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 84.0, 94.0));
+    c.autoplay.config.team.enabled = true;
+    c.autoplay.config.team.lead = true;
+    let bore = (ac_world::portals::all().iter())
+        .find(|p| p.name == "Singularity Bore" && p.min_level == 50)
+        .expect("the Bore's portal");
+    let exit = Place {
+        at: bore.to,
+        cell: bore.to_cell,
+    };
+    let summon = Recall {
+        spell: 1637,
+        name: "Summon Primary Portal III".into(),
+        exit,
+    };
+    let recall = Recall {
+        spell: ac_world::recalls::spell::PRIMARY_PORTAL_RECALL,
+        name: "Primary Portal Recall".into(),
+        exit,
+    };
+    let follower = |level: i32| Mate {
+        following: true,
+        level,
+        live: Some(Live::default()),
+        ..testkit::mate(0x5000_0003, "Squad A")
+    };
+    c.autoplay.team = testkit::view_of(vec![follower(57)]);
+    c.autoplay.team.leader = true;
+    let mine = vec![summon.clone(), recall];
+    let (recalls, _) = c.followable_hops(mine.clone(), Vec::new());
+    assert_eq!(recalls, vec![summon.clone()], "the summon, not his recall");
+    // Under the portal's own level (50) one of them is turned away: no summon.
+    c.autoplay.team = testkit::view_of(vec![follower(57), follower(40)]);
+    c.autoplay.team.leader = true;
+    let (recalls, _) = c.followable_hops(mine, Vec::new());
+    assert!(recalls.is_empty(), "{recalls:?}");
+    // And one led takes the step as it is: his portal, used.
+    let step = Step::Recall {
+        spell: summon.spell,
+        name: summon.name,
+        exit,
+    };
+    assert_eq!(c.own_hop(&step), Some(step));
+}
+
+#[test]
 fn a_follower_beside_its_leader_casts_its_own_recall_with_his_and_waits_where_it_lands() {
     let stone = Vec3::new(84.0, 7.0, 94.0);
     let his = recall_to(ac_world::recalls::spell::LIFESTONE_SENDING, stone);

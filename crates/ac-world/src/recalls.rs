@@ -91,6 +91,23 @@ pub fn dynamic(spell_id: u32) -> Option<u32> {
     })
 }
 
+/// Summon Primary Portal I to III and Summon Secondary Portal I to III (PortalSummon spells; the
+/// tie each opens is the server's `Spell.Link`, WorldObject_Magic.cs:1206-1217).
+const SUMMON_PRIMARY: [u32; 3] = [157, 158, 1637];
+const SUMMON_SECONDARY: [u32; 3] = [2648, 2649, 2650];
+
+/// Which tied portal a summon spell opens 3 m in front of its caster, as the saved position it
+/// leads to: a way anyone beside the caster may take. `None` for any other spell.
+pub fn summoned(spell_id: u32) -> Option<u32> {
+    if SUMMON_PRIMARY.contains(&spell_id) {
+        Some(position_type::LINKED_PORTAL_ONE)
+    } else if SUMMON_SECONDARY.contains(&spell_id) {
+        Some(position_type::LINKED_PORTAL_TWO)
+    } else {
+        None
+    }
+}
+
 /// The saved position a tie spell sets, so a "successfully linked"
 /// after casting it can be filed under the right one.
 pub fn tie_sets(spell_id: u32) -> Option<u32> {
@@ -218,6 +235,9 @@ mod tests {
             Some(position_type::LINKED_PORTAL_TWO)
         );
         assert_eq!(tie_sets(spell::PORTAL_RECALL), None);
+        assert_eq!(summoned(158), Some(position_type::LINKED_PORTAL_ONE));
+        assert_eq!(summoned(2650), Some(position_type::LINKED_PORTAL_TWO));
+        assert_eq!(summoned(spell::PRIMARY_PORTAL_RECALL), None);
     }
 
     #[test]
