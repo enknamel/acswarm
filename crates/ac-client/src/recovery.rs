@@ -386,15 +386,18 @@ impl Recovery {
     /// The body not rotted nearest `here`, one on its landblock first: the next gone for, and an
     /// escorted member's errand, so the squad does every body at one spot before the next.
     pub(crate) fn nearest_body(&self, here: Place, wall: u64) -> Option<Place> {
-        let out = self.bodies.iter().filter(|b| b.rots > wall);
-        out.map(Body::place).min_by(|a, b| {
+        let out = || self.bodies.iter().filter(|b| b.rots > wall);
+        let nearest = out().map(Body::place).min_by(|a, b| {
             let d = |p: &Place| {
                 let other = u32::from(p.cell >> 16 != here.cell >> 16);
-                (other, p.at.distance(here.at))
+                (other, p.at.truncate().distance(here.at.truncate()))
             };
             let (ka, kb) = (d(a), d(b));
             ka.0.cmp(&kb.0).then(ka.1.total_cmp(&kb.1))
-        })
+        })?;
+        // The oldest at that spot, on the flat: of two at one spot the same one however it
+        // moves (two a pace apart, one 80 m over the other, were named in turn as it flew).
+        out().find(|b| b.is_at(nearest)).map(Body::place)
     }
 
     /// Whether bodies at `a` and `b` lie at one spot ([`Body::is_at`]): gone down to together.
@@ -1493,6 +1496,21 @@ mod tests {
             Some(Vec2::new(1030.0, 1000.0)),
             "the rotted one, or the far"
         );
+        // Two at one spot, a pace apart and one 80 m over the other: the same one named from
+        // any height (live, named in turn as it flew, his journey planned afresh each time).
+        let mut r = Recovery::default();
+        for (x, z) in [(1000.7, 5.0), (1000.2, 86.0)] {
+            let mut b = body(Vec2::new(x, 1000.0), 500);
+            b.at[2] = z;
+            r.bodies.push(b);
+        }
+        let from = |x: f32, z: f32| {
+            let mut p = Place::on_map(Vec2::new(x, 1000.0));
+            p.at.z = z;
+            r.nearest_body(p, 100).map(|p| p.at.z)
+        };
+        let named = [from(1000.0, 0.0), from(1000.4, 130.0), from(1000.0, 86.0)];
+        assert_eq!(named, [Some(5.0); 3]);
     }
 
     #[test]
