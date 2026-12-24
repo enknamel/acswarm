@@ -1162,3 +1162,17 @@ fn an_escort_whose_squad_all_hovers_has_none_to_go_back_to() {
     c.autoplay_escort_job(now);
     assert!(!c.autoplay.escort_returning, "one hovering 300 m off");
 }
+
+#[test]
+fn a_body_on_the_landblock_he_stands_on_is_led_to_before_one_elsewhere() {
+    // Live: led by name alone, he flew between two spots 100 m apart once per member.
+    let body = |cell: u32| JobPlace {
+        cell,
+        corpse: true,
+        ..Default::default()
+    };
+    let (here, there) = (body(0x5A9C_0032), body(0x5B9C_0011));
+    let errands = [("G", &there), ("H", &here)];
+    assert_eq!(errand_of(&errands, 0x5A9C_0001), Some(&here));
+    assert_eq!(errand_of(&errands, 0xA9B4_0019), Some(&there), "by name");
+}

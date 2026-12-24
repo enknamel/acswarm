@@ -305,6 +305,46 @@ fn a_members_body_is_let_down_to_only_once_nothing_fights_us_about_it() {
 }
 
 #[test]
+fn members_with_bodies_at_one_spot_go_down_to_them_together() {
+    // The user (2026-12-24): in parallel where the bodies are close together. Live, three members
+    // had bodies at two spots and went down one at a time, him flying between the spots for each.
+    let (mut c, errand) = escort_with_pickup(0.0);
+    let body = |off: Vec3| JobPlace {
+        corpse: true,
+        at: errand.at + off,
+        ..errand.clone()
+    };
+    // A's on the ground at his feet; B's 10 m off, recorded 80 m up where it died hovering.
+    c.autoplay.team.mates[0].squad.errand = Some(body(Vec3::ZERO));
+    let mut b = c.autoplay.team.mates[0].clone();
+    b.name = "Squad B".into();
+    b.guid += 1;
+    b.squad.errand = Some(body(Vec3::new(10.0, 0.0, 80.0)));
+    // C's body lies at another spot, 100 m off: it waits its turn.
+    let mut far = b.clone();
+    far.name = "Squad C".into();
+    far.guid += 1;
+    far.squad.errand = Some(body(Vec3::new(100.0, 0.0, 0.0)));
+    c.autoplay.team.mates.extend([b, far]);
+    let down = |c: &Client| {
+        let sent =
+            |(n, a): (String, Assignment)| matches!(a, Assignment::Errand { .. }).then_some(n);
+        c.assignments()
+            .into_iter()
+            .filter_map(sent)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(down(&c), ["Squad A", "Squad B"]);
+    let b_sent = c.assignments().remove(1).1;
+    let own = c.autoplay.team.mates[1].squad.errand.clone().unwrap();
+    assert_eq!(b_sent, Assignment::Errand { errand: own }, "its own body");
+    // Not clear, none goes down.
+    let w = warlock(&mut c, 0x8000_0002, 15.0);
+    c.world.objects.get_mut(&w).unwrap().pursuing = c.world.player_guid;
+    assert!(down(&c).is_empty(), "{:?}", down(&c));
+}
+
+#[test]
 #[ignore = "needs AC_DATA_DIR"]
 fn an_escort_off_the_errand_he_clears_flies_back_to_it_and_lands() {
     // Off the note's roof he fought from below and walked the hill round; the user: fly back.

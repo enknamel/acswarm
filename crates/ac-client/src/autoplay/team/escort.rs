@@ -278,7 +278,9 @@ pub(crate) fn errand_of<'m>(errands: &[(&str, &'m JobPlace)], here: u32) -> Opti
     let mut by_name: Vec<&(&str, &JobPlace)> = errands.iter().collect();
     by_name.sort_by(|a, b| a.0.cmp(b.0));
     let at_hand = |e: &JobPlace| !e.hand_in && e.cell >> 16 == here >> 16;
-    (by_name.iter().find(|(_, e)| e.corpse))
+    // A body on the landblock he stands on before one elsewhere: a spot is done before the next.
+    (by_name.iter().find(|(_, e)| e.corpse && at_hand(e)))
+        .or_else(|| by_name.iter().find(|(_, e)| e.corpse))
         .or_else(|| by_name.iter().find(|(_, e)| at_hand(e)))
         .or_else(|| by_name.iter().find(|(_, e)| e.hand_in))
         .or_else(|| by_name.iter().find(|(_, e)| !e.hunt.is_empty()))
@@ -958,15 +960,21 @@ impl Client {
                 let errand = (self.errand_off())
                     .or_else(|| self.job_errand().filter(|_| !self.is_at_errand()));
                 let Some(e) = errand else {
-                    self.autoplay.say(
-                        Doing::Idle,
-                        format!("standing by the squad for {}", job.quest),
-                    );
+                    let said = match self.job_errand().filter(|e| e.corpse) {
+                        Some(_) => "standing by the squad at its bodies".to_string(),
+                        None => format!("standing by the squad for {}", job.quest),
+                    };
+                    self.autoplay.say(Doing::Idle, said);
                     return true;
                 };
                 let at = self.errand_stood_on(e.at);
                 let goal = ac_world::Place { at, cell: e.cell };
-                (goal, format!("taking the squad on for {}", job.quest))
+                let said = match (e.corpse, e.hide) {
+                    (true, _) => "taking the squad to a member's body".to_string(),
+                    (_, true) => "taking the squad to the dungeon it hides in".to_string(),
+                    _ => format!("taking the squad on for {}", job.quest),
+                };
+                (goal, said)
             }
         };
         let here = self

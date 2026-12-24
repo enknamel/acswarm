@@ -380,8 +380,14 @@ impl Recovery {
         if let Some(body) = v.sent_to.and_then(sent) {
             return Some(body);
         }
-        let here = v.place;
-        self.bodies.iter().map(Body::place).min_by(|a, b| {
+        self.nearest_body(v.place, v.wall)
+    }
+
+    /// The body not rotted nearest `here`, one on its landblock first: the next gone for, and an
+    /// escorted member's errand, so the squad does every body at one spot before the next.
+    pub(crate) fn nearest_body(&self, here: Place, wall: u64) -> Option<Place> {
+        let out = self.bodies.iter().filter(|b| b.rots > wall);
+        out.map(Body::place).min_by(|a, b| {
             let d = |p: &Place| {
                 let other = u32::from(p.cell >> 16 != here.cell >> 16);
                 (other, p.at.distance(here.at))
@@ -389,6 +395,11 @@ impl Recovery {
             let (ka, kb) = (d(a), d(b));
             ka.0.cmp(&kb.0).then(ka.1.total_cmp(&kb.1))
         })
+    }
+
+    /// Whether bodies at `a` and `b` lie at one spot ([`Body::is_at`]): gone down to together.
+    pub(crate) fn is_one_spot(a: Place, b: Place) -> bool {
+        a.cell >> 16 == b.cell >> 16 && a.at.truncate().distance(b.at.truncate()) <= ONE_SPOT
     }
 
     /// Done with this spot, its bodies let go of when `here_done`; the rest are kept for later.
@@ -1455,6 +1466,33 @@ mod tests {
             c.tick_player(crate::player::Input::default(), dt, now);
         }
         panic!("never opened: {}", c.autoplay.status);
+    }
+
+    #[test]
+    fn the_nearest_body_not_rotted_is_one_on_the_landblock_stood_on_first() {
+        let here = Place::on_map(Vec2::new(1000.0, 1000.0));
+        let body = |at: Vec2, rots: u64| {
+            let p = Place::on_map(at);
+            Body {
+                at: p.at.into(),
+                cell: p.cell,
+                rots,
+            }
+        };
+        let r = Recovery {
+            bodies: vec![
+                body(Vec2::new(1001.0, 1000.0), 5),
+                body(Vec2::new(1150.0, 1000.0), 500),
+                body(Vec2::new(1030.0, 1000.0), 500),
+            ],
+            ..Recovery::default()
+        };
+        let got = r.nearest_body(here, 100).map(|p| p.at.truncate());
+        assert_eq!(
+            got,
+            Some(Vec2::new(1030.0, 1000.0)),
+            "the rotted one, or the far"
+        );
     }
 
     #[test]

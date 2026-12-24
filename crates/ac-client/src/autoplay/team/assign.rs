@@ -51,6 +51,18 @@ impl Client {
                 && (self.my_position())
                     .is_some_and(|me| m.world.distance(me) <= crate::plan::ESCORT_BEHIND)
         };
+        // With one let down to its body, each with a body at that spot goes down to its own with
+        // it (the user, 2026-12-24: in parallel where they are close together).
+        let place = |e: &JobPlace| ac_world::Place {
+            cell: e.cell,
+            at: e.at,
+        };
+        let body_here = |m: &super::view::Mate| {
+            let (to, mine) = (errand.as_ref()?, m.squad.errand.as_ref()?);
+            let one = crate::recovery::Recovery::is_one_spot(place(to), place(mine));
+            (down.is_some() && to.corpse && mine.corpse && m.health > 0.0 && one)
+                .then(|| mine.clone())
+        };
         let of = |m: &super::view::Mate| match &job.stage {
             // Hidden in the dungeon he hunts, it stays hidden whatever the stage; one outside it
             // stands at the stone till led in (a_member_outside_his_dungeon_is_stood_at_the_stone).
@@ -76,7 +88,10 @@ impl Client {
                     },
                     None => Assignment::Errand { errand: e.clone() },
                 },
-                Some(e) => Assignment::Hover { errand: e.clone() },
+                Some(e) => match body_here(m) {
+                    Some(errand) => Assignment::Errand { errand },
+                    None => Assignment::Hover { errand: e.clone() },
+                },
                 None => match way_in.clone().filter(|_| beside(m)) {
                     Some(errand) => Assignment::Errand { errand },
                     None => Assignment::Follow,

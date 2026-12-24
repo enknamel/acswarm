@@ -138,7 +138,7 @@ impl Client {
     }
 
     /// An escorted member's body to go back for, as its errand: the one its recovery has in hand,
-    /// else its oldest not rotted. None with corpse runs off or no escort.
+    /// else the nearest not rotted (`nearest_body`). None with corpse runs off or no escort.
     fn corpse_errand(&self) -> Option<JobPlace> {
         self.escort_leader()?;
         let rec = &self.autoplay.recovery;
@@ -147,10 +147,12 @@ impl Client {
             return None;
         }
         let wall = crate::holdings::unix_now();
-        let oldest = (rec.bodies.iter())
-            .find(|b| b.rots > wall)
-            .map(|b| b.place());
-        let body = rec.death.filter(|_| rec.active()).or(oldest)?;
+        let here = ac_world::Place {
+            at: self.my_position()?,
+            cell: self.player.as_ref()?.cell,
+        };
+        let nearest = || rec.nearest_body(here, wall);
+        let body = rec.death.filter(|_| rec.active()).or_else(nearest)?;
         Some(JobPlace {
             cell: body.cell,
             at: body.at,
