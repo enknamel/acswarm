@@ -78,11 +78,15 @@ impl Client {
         let mut out = Vec::new();
         // Where /lifestone puts the character: the lifestone last
         // attuned, which is what the server calls the sanctuary.
-        if let Some(p) = self.world.stats.recall_position(position_type::SANCTUARY) {
+        // Not learnt yet (the server never sends it), a squad member's is its escort's, the
+        // squad's one stone (the user, 2026-12-24); where it lands is learnt (`recall_landed`).
+        let his = || self.escort_leader()?.live.as_ref()?.stone;
+        let exit = self.bound_stone().or_else(his);
+        if let Some(exit) = exit {
             out.push(Recall {
                 spell: recalls::spell::FREE_LIFESTONE,
                 name: "/lifestone".to_string(),
-                exit: ac_world::Place::of_position(&p),
+                exit,
             });
         }
         // `/marketplace` is the same kind of thing and lands among a
@@ -90,6 +94,12 @@ impl Client {
         // Marketplace is: it is not in the recall table, which holds
         // only the spells. Left out rather than guessed at.
         out
+    }
+
+    /// Where `/lifestone` puts it: the lifestone last attuned, once learnt.
+    pub(crate) fn bound_stone(&self) -> Option<ac_world::Place> {
+        let own = self.world.stats.recall_position(position_type::SANCTUARY);
+        own.map(|p| ac_world::Place::of_position(&p))
     }
 
     /// The recall spells the character can cast right now (known, with

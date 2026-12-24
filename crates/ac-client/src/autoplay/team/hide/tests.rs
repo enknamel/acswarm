@@ -560,3 +560,29 @@ fn a_hidden_member_told_to_stand_in_town_flies_back_in_to_the_dungeons_way_out()
     );
     assert_eq!(c.autoplay.hide, None);
 }
+
+#[test]
+fn a_squad_member_with_no_lifestone_learnt_recalls_to_its_escorts() {
+    // Squad B and D to I, live: no lifestone on file, so five portals unbuffed to the gathering
+    // where Squad C, its own learnt, typed /lifestone.
+    let block = open_dungeon();
+    let mut c = ordered_to_hide(testkit::standing_at(block | 0x0120, Vec3::ZERO), block);
+    assert!(c.free_recalls().is_empty(), "his is not read yet");
+    // What he shows a follower of himself (`Client::live`): his own, learnt.
+    let mut him = testkit::standing_at(HOLTBURG, Vec3::ZERO);
+    let kind = ac_world::recalls::position_type::SANCTUARY;
+    let bound = ac_world::object::Position::new_flat(HOLTBURG, Vec3::new(84.0, 7.1, 94.0));
+    him.world.stats.set_recall_position(kind, bound);
+    let stone = him.live(true).stone.expect("his stone is not shown");
+    c.autoplay.team.mates[0].live = Some(crate::autoplay::team::view::Live {
+        stone: Some(stone),
+        ..Default::default()
+    });
+    let free = c.free_recalls();
+    assert_eq!(free.len(), 1, "{free:?}");
+    assert_eq!(free[0].exit, stone);
+    // Its own, once learnt, is the one.
+    let own = ac_world::object::Position::new_flat(block | 0x0120, Vec3::ZERO);
+    c.world.stats.set_recall_position(kind, own);
+    assert_eq!(c.free_recalls()[0].exit.cell, block | 0x0120);
+}

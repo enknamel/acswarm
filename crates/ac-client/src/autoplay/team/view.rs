@@ -176,6 +176,8 @@ pub struct Live {
     pub traveller: ac_world::portals::Traveller,
     /// Flying now (no-clip), on a route's flown leg or held in the air: its route there is flown.
     pub aloft: bool,
+    /// Where its `/lifestone` lands, if learnt: a squad member with none learnt takes its escort's.
+    pub stone: Option<ac_world::Place>,
 }
 
 /// A leader's course as its steering holds it (`ac_nav::steering::Course`).
@@ -543,6 +545,7 @@ impl Client {
                 Vec::new()
             },
             traveller: self.traveller(),
+            stone: self.bound_stone(),
             aloft: self.noclip(),
         }
     }
