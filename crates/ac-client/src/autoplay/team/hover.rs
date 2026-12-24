@@ -87,7 +87,9 @@ impl Client {
     pub(crate) fn member_let_down(&self) -> Option<String> {
         let e = (self.job_errand()).filter(|e| e.is_pickup_outdoors())?;
         let me = self.my_position()?;
-        if me.distance(self.errand_spot(e.at)) > ON_ERRAND || self.noclip() {
+        // Landed, but at one hung in the air, where there is no landing (Squad D's, 80 m up).
+        let landed = !self.noclip() || self.is_errand_hung(e.at);
+        if me.distance(self.errand_spot(e.at)) > ON_ERRAND || !landed {
             return None;
         }
         let near = |m: &Mate| m.world.truncate().distance(e.at.truncate()) <= HOVER_NEAR;
@@ -388,16 +390,23 @@ impl Client {
     /// Where he stands for the errand at `at`: on the floor under it within [`ON_ERRAND`], a body
     /// left by one dead aloft hanging over its floor; else `at`.
     pub(crate) fn errand_stood_on(&mut self, at: Vec3) -> Vec3 {
-        let spot = self.floor_under(at, ON_ERRAND).map_or(at, |z| at.with_z(z));
-        self.autoplay.errand_floor = Some((at, spot));
+        let floor = self.floor_under(at, ON_ERRAND);
+        let spot = floor.map_or(at, |z| at.with_z(z));
+        self.autoplay.errand_floor = Some((at, spot, floor.is_some()));
         spot
     }
 
     /// The spot he stands at for the errand at `at`, as `errand_stood_on` last found it; else `at`.
     pub(crate) fn errand_spot(&self, at: Vec3) -> Vec3 {
         (self.autoplay.errand_floor)
-            .filter(|(raw, _)| *raw == at)
-            .map_or(at, |(_, spot)| spot)
+            .filter(|(raw, ..)| *raw == at)
+            .map_or(at, |(_, spot, _)| spot)
+    }
+
+    /// Whether the errand at `at` hangs in the air, no floor found under it to stand on
+    /// (`errand_stood_on`): a body left by one dead hovering high. He is at it flying.
+    fn is_errand_hung(&self, at: Vec3) -> bool {
+        (self.autoplay.errand_floor).is_some_and(|(raw, _, floored)| raw == at && !floored)
     }
 
     /// Whether a floor lies at `at`, within a floor's height of it: a spot stood on, not flown to.

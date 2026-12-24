@@ -350,7 +350,7 @@ pub struct Autoplay {
     /// Up out of reach over his errand to heal, hit below his heal line there (`watch_retreat`).
     pub(crate) retreating: bool,
     /// The errand's point and the spot on the floor under it he stands at (`errand_stood_on`).
-    pub(crate) errand_floor: Option<(glam::Vec3, glam::Vec3)>,
+    pub(crate) errand_floor: Option<(glam::Vec3, glam::Vec3, bool)>,
     /// The member a Fetch found no way back to, as the escort row heard it: the job halts for it.
     pub(crate) no_way_back: Option<String>,
     /// Members an escort watches for headway, by name: distance and space (`space_of`) when it

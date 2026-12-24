@@ -675,6 +675,22 @@ fn monster_motion(guid: u32, kind: u8, rest: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+fn a_member_is_let_down_to_its_body_hung_high_in_the_air_by_an_escort_flying_at_it() {
+    // Squad D, live: dead hovering 80 m up, its body's errand has no floor to land on; he flew to
+    // it and, never landed, let no one down: the whole squad hovered over him for good.
+    let (mut c, errand) = escort_with_pickup(0.0);
+    assert!(c.set_noclip(true), "flying");
+    assert_eq!(
+        c.member_let_down(),
+        None,
+        "flying over a floor he can land on"
+    );
+    let spot = c.errand_stood_on(errand.at);
+    assert_eq!(spot, errand.at, "no floor under it");
+    assert_eq!(c.member_let_down().as_deref(), Some("Squad A"));
+}
+
+#[test]
 fn a_monster_the_server_sent_home_no_longer_holds_the_squad_off_the_errand() {
     // Live 2026-12-01 at the Tamian note: 17 min "clearing" it, quiet spells and all, the squad
     // hovering; a Warlock that once faced him counted as on him for as long as it lived.
