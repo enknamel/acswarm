@@ -138,7 +138,7 @@ impl Client {
 
     /// Leading a party, the strongest summon of a tied portal it casts well, as a recall the
     /// whole party takes (`travel_summon_wait`): the longest its portal stands.
-    fn castable_summon(&self) -> Option<Recall> {
+    pub(crate) fn castable_summon(&self) -> Option<Recall> {
         if self.party_mates().is_empty() {
             return None;
         }

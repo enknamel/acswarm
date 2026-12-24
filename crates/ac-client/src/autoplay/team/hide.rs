@@ -54,6 +54,15 @@ impl Client {
         })
     }
 
+    /// Where his tied portal, summoned for the party, lands inside the dungeon the squad hides
+    /// in, him outside it: the way in he leads it by, whatever the road to its own portal.
+    pub(crate) fn summon_into_hide(&self) -> Option<ac_world::Place> {
+        let block = self.squad_hide()?;
+        let outside = !is_inside(self.player.as_ref()?.cell, block);
+        let way = self.castable_summon()?;
+        (outside && is_inside(way.exit.cell, block)).then_some(way.exit)
+    }
+
     /// The dungeon (landblock, `xxyy0000`) an escort's squad hides in while he hunts alone,
     /// parked: his one order for every member (`Assignment::Hide`), kept by `watch_hide`.
     pub(crate) fn squad_hide(&self) -> Option<u32> {

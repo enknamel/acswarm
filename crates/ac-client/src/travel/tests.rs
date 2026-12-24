@@ -1709,6 +1709,56 @@ fn one_led_uses_the_portal_its_leader_summoned() {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
+fn an_escort_leads_his_squad_into_the_dungeon_it_hides_in_by_his_tied_portal() {
+    // Live: tied to the Bore, he planned to its portal outside, two portals and a seven-minute
+    // walk; his summon lands inside, so it was a way only where it beat the road to the door.
+    use crate::autoplay::{EscortJob, JobStage};
+    let t0 = Instant::now();
+    let (mut c, spells) = crate::testkit::a_caster_knowing(t0, &["Summon Primary Portal III"]);
+    c.autoplay.config.team.enabled = true;
+    c.autoplay.config.team.lead = true;
+    c.autoplay.config.team.role = crate::autoplay::Role::Escort;
+    let mut mate = crate::testkit::mate(0x5000_0003, "Squad A");
+    mate.following = true;
+    c.autoplay.team = crate::testkit::view_of(vec![mate]);
+    c.autoplay.team.leader = true;
+    c.autoplay.job = Some(EscortJob {
+        quest: String::new(),
+        squad: vec!["Squad A".into()],
+        stage: JobStage::Work,
+    });
+    c.autoplay.squad_hide = Some(BORE.cell & 0xFFFF_0000);
+    assert_eq!(c.summon_into_hide(), None, "no tie");
+    let kind = ac_world::recalls::position_type::LINKED_PORTAL_ONE;
+    let tied = ac_world::object::Position::new_flat(BORE.cell, Vec3::new(10.0, -10.0, 0.0));
+    c.world.stats.set_recall_position(kind, tied);
+    let way = c.summon_into_hide().expect("his tie into it is no way in");
+    assert_eq!(way.cell, BORE.cell);
+    assert!(c.castable_recalls().iter().any(|r| r.spell == spells[0]));
+    // Led to the way in outside, a member's errand, his journey is the summon.
+    let door = crate::hunt::entrance(BORE.cell & 0xFFFF_0000, glam::Vec2::ZERO).expect("no door");
+    c.autoplay.team.mates[0].squad.errand = Some(crate::autoplay::JobPlace {
+        cell: door.from_cell,
+        at: door.from,
+        hide: true,
+        ..Default::default()
+    });
+    for i in 0..40 {
+        c.autoplay_escort(t0 + Duration::from_millis(50 * i));
+        c.pathfinder.settle(Duration::from_secs(5));
+    }
+    let first = c.travel_trip().map(|t| t.steps[0].clone());
+    assert!(
+        matches!(first, Some(Step::Recall { spell, .. }) if spell == spells[0]),
+        "{first:?}"
+    );
+    // Tied elsewhere, or the squad hiding elsewhere: the road.
+    c.autoplay.squad_hide = Some(0x5A48_0000);
+    assert_eq!(c.summon_into_hide(), None, "a tie into another dungeon");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
 fn a_leader_summons_his_tied_portal_and_goes_through_after_his_party() {
     let t0 = Instant::now();
     let (mut c, spells) = crate::testkit::a_caster_knowing(t0, &["Summon Primary Portal III"]);

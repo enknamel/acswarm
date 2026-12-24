@@ -968,7 +968,9 @@ impl Client {
                     return true;
                 };
                 let at = self.errand_stood_on(e.at);
-                let goal = ac_world::Place { at, cell: e.cell };
+                let road = ac_world::Place { at, cell: e.cell };
+                // Planned to the way in outside, his summon was a way only where it beat the road.
+                let goal = (self.summon_into_hide().filter(|_| e.hide)).unwrap_or(road);
                 let said = match (e.corpse, e.hide) {
                     (true, _) => "taking the squad to a member's body".to_string(),
                     (_, true) => "taking the squad to the dungeon it hides in".to_string(),
