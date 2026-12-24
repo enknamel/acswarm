@@ -613,7 +613,11 @@ impl Client {
         // His recall or gem begun beside him: its own, begun with his, lands with him.
         let cast = (track.hop.as_ref()).filter(|s| !matches!(s, Step::Portal { .. }));
         let beside = track.behind(me, leader.world) <= follow_break(keep);
-        if let Some(own) = cast.filter(|_| beside && track.stretches.len() == 1) {
+        // His summoned portal is its hop from over him too, hovering out of reach.
+        let summons = |s: &&Step| matches!(s, Step::Recall { spell, .. } if ac_world::recalls::summoned(*spell).is_some());
+        let over = cast.is_some_and(|s| summons(&s))
+            && track.behind_flat(me, leader.world) <= crate::travel::SUMMON_BESIDE;
+        if let Some(own) = cast.filter(|_| (beside || over) && track.stretches.len() == 1) {
             if let Some(own) = self.own_hop(own) {
                 self.take_hop(owner, own);
                 (track.hopping, track.ahead) = (true, true);

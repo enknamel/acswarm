@@ -26,6 +26,7 @@ mod npc_step;
 mod overland;
 mod reaching;
 mod summon;
+pub(crate) use summon::BESIDE as SUMMON_BESIDE;
 mod turned_away;
 
 /// A map point, or a portal's mouth stood at, is reached within this (metres, 3D).

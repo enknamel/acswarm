@@ -1298,6 +1298,28 @@ fn a_followed_leader_plans_the_summon_of_his_tied_portal_where_its_portal_takes_
 }
 
 #[test]
+fn a_follower_hovering_over_its_leader_takes_his_summon_as_its_hop() {
+    // Squad C, live: gathered 80 m over Blargerton, it was no party to his summon, and he waited.
+    let mut c = following(3.0);
+    testkit::stand(&mut c, HOLTBURG, Vec3::new(84.0, 84.0, 174.0));
+    let hop = Step::Recall {
+        spell: 157,
+        name: "Summon Primary Portal I".into(),
+        exit: Place {
+            at: Vec3::ZERO,
+            cell: 0x0291_0100,
+        },
+    };
+    c.autoplay.team.mates[0].live = Some(Live {
+        hop: Some(hop.clone()),
+        ..Default::default()
+    });
+    ticks(&mut c, Instant::now(), 3);
+    let step = c.travel_trip().map(|t| t.steps[0].clone());
+    assert_eq!(step, Some(hop));
+}
+
+#[test]
 fn a_follower_beside_its_leader_casts_its_own_recall_with_his_and_waits_where_it_lands() {
     let stone = Vec3::new(84.0, 7.0, 94.0);
     let his = recall_to(ac_world::recalls::spell::LIFESTONE_SENDING, stone);

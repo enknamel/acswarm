@@ -18,10 +18,13 @@ const SUMMON_SPARE: Duration = Duration::from_secs(15);
 const USE_EVERY: Duration = Duration::from_secs(3);
 /// Uses of a summoned portal before it is given up on.
 const USE_TRIES: u32 = 8;
-/// How long one led waits for its leader's portal before going its own way.
-const PORTAL_AWAITED: Duration = Duration::from_secs(90);
-/// Metres from the caster within which a party member counts as beside it for the cast.
-const BESIDE: f32 = 20.0;
+/// How long one led waits for a portal of a leader no longer on the summon before its own way.
+const PORTAL_AWAITED: Duration = Duration::from_secs(20);
+/// Metres on the flat from the caster within which a party member is beside it for the cast:
+/// one hovering out of reach over it is with it.
+pub(crate) const BESIDE: f32 = 20.0;
+/// Metres from a summoned portal within which one led uses it; further, it goes to it first.
+const USE_WITHIN: f32 = 4.0;
 
 impl Client {
     /// The portal this character's summon step has standing, for those it leads.
@@ -39,7 +42,15 @@ impl Client {
     ) -> Option<Goal> {
         let since = *self.travel.state.recall_since.get_or_insert(now);
         if let Some(leader) = self.followed_leader() {
-            let his = leader.live.as_ref().and_then(|l| l.summoned);
+            let live = leader.live.as_ref();
+            let his = live.and_then(|l| l.summoned);
+            // Waited for while he is still on the summon, however long the party takes to gather.
+            let summoning = live.is_some_and(|l| {
+                matches!(&l.hop, Some(ac_world::trip::Step::Recall { spell: s, .. }) if *s == spell)
+            });
+            if summoning {
+                self.travel.state.recall_since = Some(now);
+            }
             return self.use_leaders_portal(his, since, now);
         }
         match self.travel.state.summoned {
@@ -63,6 +74,16 @@ impl Client {
             }
             return None;
         };
+        // Hovering over him, or a few paces off: down to the portal first.
+        let at = self.world.objects.get(&portal).and_then(|o| o.world_pos());
+        let me = self.my_position()?;
+        if at.is_some_and(|at| at.distance(me) > USE_WITHIN) {
+            let within = USE_WITHIN - 1.0;
+            return Some(Goal::Near {
+                guid: portal,
+                within,
+            });
+        }
         self.use_summoned(portal, now);
         None
     }
@@ -142,7 +163,7 @@ impl Client {
         }
         let me = self.my_position()?;
         let away = (self.party_mates().iter())
-            .filter(|m| m.world.distance(me) > BESIDE)
+            .filter(|m| m.world.truncate().distance(me.truncate()) > BESIDE)
             .count();
         if away > 0 {
             self.autoplay.say(

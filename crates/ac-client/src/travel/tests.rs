@@ -1685,8 +1685,22 @@ fn one_led_uses_the_portal_its_leader_summoned() {
     let _ = c.travel_summon_wait(1637, "Summon Primary Portal III", BORE, t0);
     assert_eq!(c.travel.state.summoned_uses, 0);
     // His portal stands: it is used, and the landing will count as this step's.
-    portal_in_front(&mut c, GATEWAY, Vec3::new(5.0, 0.0, 0.0));
+    portal_in_front(&mut c, GATEWAY, Vec3::new(3.0, 0.0, 0.0));
     c.autoplay.team.mates[0].live.as_mut().unwrap().summoned = Some(GATEWAY);
+    // Hovering 80 m over him (Squad C, live): down to the portal first, nothing used from there.
+    let ground = c.my_position().unwrap();
+    crate::testkit::stand(&mut c, 0xA9B4_0019, Vec3::new(84.0, 84.0, 174.0));
+    let goal = c.travel_summon_wait(1637, "Summon Primary Portal III", BORE, t0);
+    assert!(
+        matches!(goal, Some(Goal::Near { guid: GATEWAY, .. })),
+        "{goal:?}"
+    );
+    assert_eq!(c.travel.state.summoned_uses, 0, "used from 80 m up");
+    crate::testkit::stand(
+        &mut c,
+        0xA9B4_0019,
+        ground - ac_world::landblock_origin(0xA9B4_0019),
+    );
     let _ = c.travel_summon_wait(1637, "Summon Primary Portal III", BORE, t0);
     assert_eq!(c.travel.state.summoned_uses, 1, "his portal was not used");
     assert_eq!(c.travel.state.recall_casts, 1);
@@ -1721,7 +1735,8 @@ fn a_leader_summons_his_tied_portal_and_goes_through_after_his_party() {
     // The party not yet beside him: no cast.
     let _ = wait(&mut c, t0);
     assert_eq!(c.travel.state.gem_uses, 0, "cast with the party 40 m off");
-    c.autoplay.team.mates[0].world = me + Vec3::new(2.0, 0.0, 0.0);
+    // One hovering out of reach over him is with him.
+    c.autoplay.team.mates[0].world = me + Vec3::new(2.0, 0.0, 80.0);
     c.travel.state.faced = true;
     let _ = wait(&mut c, t0);
     assert_eq!(c.travel.state.gem_uses, 1, "{}", c.autoplay.status);
