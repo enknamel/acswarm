@@ -1785,8 +1785,12 @@ fn a_leader_summons_his_tied_portal_and_goes_through_after_his_party() {
     // The party not yet beside him: no cast.
     let _ = wait(&mut c, t0);
     assert_eq!(c.travel.state.gem_uses, 0, "cast with the party 40 m off");
-    // One hovering out of reach over him is with him.
+    // One hovering out of reach over him is with him; one in the Bore already is not waited for.
     c.autoplay.team.mates[0].world = me + Vec3::new(2.0, 0.0, 80.0);
+    let mut inside = crate::testkit::mate(0x5000_0004, "Squad B");
+    (inside.following, inside.cell) = (true, BORE.cell);
+    inside.world = me + Vec3::new(9000.0, 0.0, 0.0);
+    c.autoplay.team.mates.push(inside);
     c.travel.state.faced = true;
     let _ = wait(&mut c, t0);
     assert_eq!(c.travel.state.gem_uses, 1, "{}", c.autoplay.status);

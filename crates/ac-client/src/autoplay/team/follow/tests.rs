@@ -657,6 +657,15 @@ fn a_squad_goes_into_the_dungeon_after_its_escort() {
     let mut c = follower(crate::autoplay::Role::Fighter);
     ticks(&mut c, Instant::now(), 3);
     assert_eq!(c.visiting(), None, "it went in after a fighter");
+    // Left four portals behind (live: at the Holtburg lifestone, he through his summoned portal
+    // into the Singularity Bore), it is not sent alone: it holds for him.
+    let mut c = follower(crate::autoplay::Role::Escort);
+    let leader = &mut c.autoplay.team.mates[0];
+    leader.cell = 0x0291_0352;
+    leader.world = ac_world::landblock_origin(0x0291_0352) + Vec3::new(210.0, -120.0, 6.0);
+    ticks(&mut c, Instant::now(), 3);
+    assert_eq!(c.visiting(), None, "sent alone to the Bore's door");
+    assert!(!c.traveling(), "{}", c.autoplay.status);
 }
 
 #[test]

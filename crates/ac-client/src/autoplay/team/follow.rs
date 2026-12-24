@@ -526,6 +526,15 @@ impl Client {
             let my_block = self.player.as_ref().map(|p| p.landblock());
             if indoors && my_block != Some(leader.cell & 0xFFFF_0000) {
                 let after = &leader.name;
+                if leader.role == Role::Escort && self.is_left_behind(leader.cell, me) {
+                    if self.is_follow_journey() {
+                        self.cancel_travel();
+                    }
+                    self.stop_going(Some(self.step_owner()), "left behind by the escort");
+                    let line = format!("holding for {after} to come back and lead it in");
+                    self.autoplay.say(Doing::Following, line);
+                    return true;
+                }
                 if leader.role == Role::Escort && self.follow_into(leader.cell, after, me, now) {
                     return true;
                 }
@@ -671,6 +680,19 @@ impl Client {
         true
     }
 
+    /// Whether the way into the dungeon of `cell` lies more than a landblock from it outdoors: he
+    /// went in by a hop it did not take, and it is never sent after him alone (the user,
+    /// 2026-12-24: not unbuffed from the lifestone, four portals off). It holds till he is back.
+    fn is_left_behind(&self, cell: u32, me: glam::Vec3) -> bool {
+        let Some(door) = crate::hunt::entrance(cell, me.truncate()) else {
+            return false;
+        };
+        let block = |cell: u32| ((cell >> 24) as i32, (cell >> 16 & 0xFF) as i32);
+        let mine = self.player.as_ref().map_or(0, |p| p.cell);
+        let (a, b) = (block(mine), block(door.from_cell));
+        mine & 0xFFFF < 0x100 && ((a.0 - b.0).abs() > 1 || (a.1 - b.1).abs() > 1)
+    }
+
     /// Set off for `owner` on `step`, its own hop after its leader's.
     fn take_hop(&mut self, owner: Owner, step: Step) {
         let exit = step.end();
@@ -791,6 +813,22 @@ impl Client {
             track.walked = None;
             track.mine = 0;
             track.my_teleport = self.teleported_at;
+            track.version += 1;
+        }
+        // Standing already where his last hop landed, sent there by its own order (the gathering's
+        // /lifestone before his recall to it): his way before that hop is none of its.
+        let landed = (track.stretches.back())
+            .and_then(|s| s.points.first())
+            .map(|w| w.place);
+        let there = self.my_position().zip(landed).is_some_and(|(me, at)| {
+            let mine = self.player.as_ref().map_or(0, |p| p.cell >> 16);
+            let flat = me.truncate().distance(at.at.truncate());
+            at.cell >> 16 == mine && flat <= crate::travel::SUMMON_BESIDE
+        });
+        if there && track.stretches.len() > 1 && !track.hopping {
+            let last = track.stretches.len() - 1;
+            track.stretches.drain(..last);
+            (track.walked, track.mine) = (None, 0);
             track.version += 1;
         }
         let led = self.going.as_ref().is_some_and(|g| g.led);

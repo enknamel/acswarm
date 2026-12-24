@@ -586,3 +586,80 @@ fn a_squad_member_with_no_lifestone_learnt_recalls_to_its_escorts() {
     c.world.stats.set_recall_position(kind, own);
     assert_eq!(c.free_recalls()[0].exit.cell, block | 0x0120);
 }
+
+#[test]
+fn a_member_at_the_gathering_takes_its_escorts_summoned_portal_into_the_dungeon() {
+    // Live 2026-12-24: he summoned his tied portal at the lifestone and held it 45 s for eight
+    // members standing beside him; none took the hop.
+    let block = open_dungeon();
+    let mut c = ordered_to_hide(
+        testkit::standing_at(HOLTBURG, Vec3::new(84.0, 7.1, 94.0)),
+        block,
+    );
+    let me = c.my_position().unwrap();
+    let door = crate::hunt::entrance(block, glam::Vec2::ZERO).unwrap();
+    let way_in = JobPlace {
+        cell: door.from_cell,
+        at: door.from,
+        hide: true,
+        ..Default::default()
+    };
+    let exit = ac_world::Place {
+        at: ac_world::landblock_origin(block) + Vec3::new(10.0, -10.0, 0.0),
+        cell: block | 0x0120,
+    };
+    let hop = ac_world::trip::Step::Recall {
+        spell: 157,
+        name: "Summon Primary Portal I".into(),
+        exit,
+    };
+    use crate::autoplay::team::view::Live;
+    let mut now = Instant::now();
+    let mut follow = |c: &mut Client| {
+        for _ in 0..5 {
+            now += std::time::Duration::from_millis(100);
+            c.autoplay_follow(now, true);
+            c.autoplay_follow(now, false);
+        }
+    };
+    // Sent to the gathering it stands at, while he is far off and recalls to it.
+    let gather = Assignment::Gather {
+        cell: HOLTBURG,
+        at: me,
+    };
+    let sending = ac_world::trip::Step::Recall {
+        spell: ac_world::recalls::spell::LIFESTONE_SENDING,
+        name: "Lifestone Sending".into(),
+        exit: ac_world::Place {
+            at: me,
+            cell: HOLTBURG,
+        },
+    };
+    let him = &mut c.autoplay.team.mates[0];
+    him.world = me + Vec3::X * 9000.0;
+    him.squad.job.as_mut().unwrap().stage = JobStage::Gather {
+        cell: HOLTBURG,
+        at: me,
+    };
+    him.squad.assigned = vec![("Squad A".into(), gather)];
+    him.live = Some(Live {
+        hop: Some(sending),
+        ..Default::default()
+    });
+    follow(&mut c);
+    let him = &mut c.autoplay.team.mates[0];
+    him.world = me + Vec3::X * 3.0;
+    him.live = Some(Live {
+        teleported_at: Some(Instant::now()),
+        ..Default::default()
+    });
+    follow(&mut c);
+    // Gathered: the job's road, begun with his summon.
+    let him = &mut c.autoplay.team.mates[0];
+    him.squad.job.as_mut().unwrap().stage = JobStage::Work;
+    him.squad.assigned = vec![("Squad A".into(), Assignment::Hover { errand: way_in })];
+    him.live.as_mut().unwrap().hop = Some(hop.clone());
+    follow(&mut c);
+    let step = c.travel_trip().map(|t| t.steps[0].clone());
+    assert_eq!(step, Some(hop), "{}", c.autoplay.status);
+}

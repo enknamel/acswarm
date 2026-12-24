@@ -55,7 +55,7 @@ impl Client {
         }
         match self.travel.state.summoned {
             Some((portal, seen)) => self.hold_summoned(spell, portal, seen, exit, now),
-            None => return self.summon_portal(spell, name, now),
+            None => return self.summon_portal(spell, name, exit, now),
         }
         None
     }
@@ -139,7 +139,7 @@ impl Client {
 
     /// The caster, no portal yet: wait for the party beside it, face open ground, cast, and take
     /// the portal that appears; cast again [`SUMMON_RECAST`] on, [`SUMMON_TRIES`] in all.
-    fn summon_portal(&mut self, spell: u32, name: &str, now: Instant) -> Option<Goal> {
+    fn summon_portal(&mut self, spell: u32, name: &str, exit: Place, now: Instant) -> Option<Goal> {
         let cast = self.travel.state.gem_used;
         if cast.is_some() {
             let before = self.travel.state.portals_before.clone();
@@ -162,7 +162,10 @@ impl Client {
             return None;
         }
         let me = self.my_position()?;
+        // One where the portal leads already is not waited for (two hidden in the dungeon, live).
+        let through = |cell: u32| cell >> 16 == exit.cell >> 16;
         let away = (self.party_mates().iter())
+            .filter(|m| !through(m.cell))
             .filter(|m| m.world.truncate().distance(me.truncate()) > BESIDE)
             .count();
         if away > 0 {
