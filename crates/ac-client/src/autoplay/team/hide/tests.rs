@@ -241,6 +241,32 @@ fn a_squad_waits_in_town_when_told_to_or_on_open_ground_or_unsworn_or_flying_is_
 }
 
 #[test]
+fn a_hunting_area_changed_on_the_job_leading_the_squad_in_moves_the_hide_with_it() {
+    // Blargerton's area set to the Singularity Bore while he led the squad back in: his area
+    // reads as none on a job, so the squad was led on to the Tusker Barracks he had left.
+    let mut open = ac_world::hunting::all().iter().filter(|g| {
+        g.is_dungeon()
+            && ac_world::quest_chain::can_enter(g.landblock, 1, &[])
+            && crate::hunt::entrance(g.landblock << 16, glam::Vec2::ZERO).is_some()
+    });
+    let (was, now_at) = (
+        open.next().unwrap(),
+        open.next().expect("two open dungeons"),
+    );
+    let (was, now_at) = (was.landblock << 16, now_at.landblock << 16);
+    let now = Instant::now();
+    let mut c = parked_escort();
+    c.autoplay.config.fight.area = Some(dungeon_area(was));
+    c.autoplay_escort_job(now);
+    assert_eq!(c.squad_hide(), Some(was));
+    // The questless job that leads them in, on its road.
+    c.autoplay.job.as_mut().unwrap().stage = JobStage::Work;
+    c.autoplay.config.fight.area = Some(dungeon_area(now_at));
+    c.autoplay_escort_job(now);
+    assert_eq!(c.squad_hide(), Some(now_at), "still led to the old one");
+}
+
+#[test]
 fn a_dungeon_whose_portal_keeps_one_member_out_hides_none_of_the_squad() {
     // By the game's rules (`quest_chain::can_enter`): the order is one for all.
     let kept_out = |g: &&ac_world::hunting::Ground| {

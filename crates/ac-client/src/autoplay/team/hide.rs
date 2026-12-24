@@ -65,7 +65,11 @@ impl Client {
     /// a portal leads into it), `Some(None)` open ground, `None` with neither chosen.
     fn hunted_dungeon(&self) -> Option<Option<u32>> {
         use crate::hunt::Shape;
-        if let Some(area) = self.hunting_area() {
+        // His drawn area as it is set now, on the job that leads the squad back in too
+        // (`hunting_area` is none on any job): changed, the squad is led to the new one.
+        let questing = self.is_pursuing() || self.autoplay.academy.active;
+        let area = (self.autoplay.config.fight.area.as_ref()).filter(|_| !questing);
+        if let Some(area) = area {
             return Some(match &area.shape {
                 Shape::Dungeon { landblock, .. } => Some(landblock & 0xFFFF_0000),
                 Shape::Outline { .. } => None,
