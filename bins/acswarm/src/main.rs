@@ -1394,7 +1394,15 @@ impl App {
         }
         // Every line this session's tick logs says whose it is.
         let _whose = tracing::info_span!("s", a = %net.client.config.account).entered();
+        let began = Instant::now();
         let frame = net.client.tick(input, self.frame_dt, now);
+        // One session's turn this long holds every other session and the picture.
+        if began.elapsed() > Duration::from_millis(250) {
+            tracing::warn!(
+                "frame: this tick took {:.2} s",
+                began.elapsed().as_secs_f32()
+            );
+        }
         let events = net.client.drain_events();
         for ev in &events {
             match ev {
@@ -2204,6 +2212,11 @@ impl ApplicationHandler for App {
             }
             WindowEvent::RedrawRequested => {
                 let now = Instant::now();
+                // Nothing ticked meanwhile: no session read its socket or played.
+                if now - self.last_frame > Duration::from_secs(1) {
+                    let gap = (now - self.last_frame).as_secs_f32();
+                    tracing::warn!("frame: {gap:.1} s since the frame before");
+                }
                 let dt = (now - self.last_frame).as_secs_f32().min(0.1);
                 self.last_frame = now;
                 self.frame_dt = dt;
