@@ -318,6 +318,16 @@ impl Client {
                     // two held it on the threshold for two minutes.
                     return false;
                 }
+                // A recall of his own landing inside is the way in, never the road to its door
+                // (the user, 2026-12-24); the planner picks among them.
+                let lands_inside =
+                    |r: &ac_world::trip::Recall| r.exit.cell >> 16 == *landblock >> 16;
+                let tie = self.castable_recalls().into_iter().find(lands_inside);
+                if let Some(tie) = tie.filter(|t| self.journey_to(t.exit, crate::travel::ARRIVE)) {
+                    let line = format!("on the way into {} ({})", area.name, tie.name);
+                    self.autoplay.say(Doing::Traveling, line);
+                    return true;
+                }
                 let Some(portal) = entrance(*landblock, me.truncate()) else {
                     self.autoplay
                         .note(format!("no portal into {} is known", area.name), now);

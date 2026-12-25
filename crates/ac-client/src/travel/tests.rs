@@ -3441,3 +3441,35 @@ fn a_flown_stretch_down_onto_higher_ground_goes_on_to_its_portal() {
         "stood {short:.1} m short of the portal at {me}"
     );
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_hunter_tied_into_his_dungeon_recalls_into_it() {
+    // Live 2026-12-24: back from a town run alone, tied to the Bore, he took the Caul recall, a
+    // portal and an eight-minute walk to its door; his own recall lands inside it.
+    let t0 = Instant::now();
+    let (mut c, spells) = crate::testkit::a_caster_knowing(t0, &["Primary Portal Recall"]);
+    c.autoplay.config.enabled = true;
+    c.autoplay.config.fight.enabled = true;
+    c.autoplay.config.fight.area = Some(crate::hunt::HuntArea {
+        name: "sing".into(),
+        shape: crate::hunt::Shape::Dungeon {
+            landblock: BORE.cell & 0xFFFF_0000,
+            rooms: vec![],
+        },
+    });
+    let kind = ac_world::recalls::position_type::LINKED_PORTAL_ONE;
+    let tied = ac_world::object::Position::new_flat(BORE.cell, Vec3::new(10.0, -10.0, 0.0));
+    c.world.stats.set_recall_position(kind, tied);
+    c.autoplay.running = Some("keep to the area");
+    for i in 0..40 {
+        c.autoplay_keep_to_area(t0 + Duration::from_millis(50 * i));
+        c.pathfinder.settle(Duration::from_secs(5));
+    }
+    let first = c.travel_trip().map(|t| t.steps[0].clone());
+    assert!(
+        matches!(first, Some(Step::Recall { spell, .. }) if spell == spells[0]),
+        "{first:?} visiting {:?}",
+        c.visiting()
+    );
+}
