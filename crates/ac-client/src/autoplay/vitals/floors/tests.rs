@@ -202,3 +202,26 @@ fn an_escort_heals_the_worst_hurt_of_its_squad() {
     let later = now + std::time::Duration::from_secs(10);
     assert!(!c.autoplay_team(later), "a fighter healed");
 }
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn a_mage_drained_of_mana_still_pours_stamina_into_it() {
+    let now = Instant::now();
+    let (mut c, known) = mage_knowing(now, &["Stamina to Mana Self I"]);
+    // Mana Conversion high: the server's roll often takes next to nothing (Creature_Magic.cs:57-90).
+    testkit::trained_in(&mut c, 16, 400);
+    let sp = c.spell(known[0]).unwrap();
+    assert!(
+        c.mana_cost(&sp) > 2,
+        "the average cost is over what is left"
+    );
+    // A trap's Mana Blight left 2 of 439, the stamina bar full.
+    bars_at(&mut c, 439, 0.8, 1.0, 0.0);
+    c.world.stats.vitals[2].current = 2;
+    assert!(c.autoplay_vitals(now), "he sat on a full stamina bar");
+    assert!(
+        c.autoplay.status.contains("pouring stamina into mana"),
+        "{}",
+        c.autoplay.status
+    );
+}

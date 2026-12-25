@@ -324,6 +324,21 @@ impl Client {
         expected_mana_cost(base, sp.power, self.skill_now(16))
     }
 
+    /// The least mana a cast of `sp` can take: what a cast is held back under, the server rolling
+    /// the cost anew each cast and a roll over the bar costing nothing (Player_Magic.cs:581-585).
+    pub fn least_mana(&self, sp: &ac_formats::spell_table::Spell) -> u32 {
+        use ac_formats::spell_table::flags;
+        let stats = &self.world.stats;
+        let base = sp.base_mana + sp.mana_mod * self.armor_pieces_for(sp);
+        let trained = stats
+            .skill(16)
+            .is_some_and(|s| s.advancement >= ac_world::stats::sac::TRAINED);
+        if !trained || sp.bitfield & flags::IGNORES_MANA_CONVERSION != 0 {
+            return base;
+        }
+        least_mana_cost(base, sp.power, self.skill_now(16))
+    }
+
     /// The pieces an armour-wide item spell (a bane, an impenetrability) costs extra for: worn
     /// clothing and shields, each its ManaMod more (Creature_Magic.cs:23-31); 0 for any other.
     fn armor_pieces_for(&self, sp: &ac_formats::spell_table::Spell) -> u32 {
@@ -534,7 +549,7 @@ impl Client {
         }
         if let Some(sp) = self.spell(spell) {
             let have = self.world.stats.vitals[2].current;
-            let need = self.mana_cost(&sp);
+            let need = self.least_mana(&sp);
             if have < need {
                 return CastCheck::NotEnoughMana { need, have };
             }
@@ -679,6 +694,23 @@ pub fn expected_mana_cost(base: u32, power: u32, conversion: u32) -> u32 {
     let chance = (1.0 - 1.0 / (1.0 + x.exp())).clamp(0.0, 1.0);
     let cut = 0.75 * chance * chance;
     ((base as f32 * (1.0 - cut)).round() as u32).max(1)
+}
+
+/// The least a cast can take with Mana Conversion at `conversion`: both of the server's cuts at
+/// their luckiest, the second rolled against the whole power (Creature_Magic.cs:57-90).
+pub fn least_mana_cost(base: u32, power: u32, conversion: u32) -> u32 {
+    if conversion == 0 {
+        return base;
+    }
+    let chance = |difficulty: u32| {
+        let x = 0.03 * (conversion as f32 - difficulty as f32);
+        (1.0 - 1.0 / (1.0 + x.exp())).clamp(0.0, 1.0)
+    };
+    let once = (base as f32 * (1.0 - chance(power / 2))).round() as u32;
+    if once <= 1 {
+        return once;
+    }
+    (once as f32 * (1.0 - chance(power))).round() as u32
 }
 
 /// The chance a cast at `skill` of a spell of `power` succeeds: the
@@ -869,6 +901,15 @@ mod tests {
         // Even odds (skill at half the power): a cut of three sixteenths.
         assert_eq!(expected_mana_cost(160, 300, 150), 130);
         assert!(expected_mana_cost(1, 300, 600) >= 1);
+    }
+
+    #[test]
+    fn the_least_a_cast_can_take_is_both_cuts_at_their_luckiest() {
+        // No skill: the base. A sure conversion: nothing. Even odds on both: a quarter.
+        assert_eq!(least_mana_cost(100, 300, 0), 100);
+        assert_eq!(least_mana_cost(100, 300, 900), 0);
+        assert_eq!(least_mana_cost(100, 0, 0), 100);
+        assert!(least_mana_cost(100, 300, 300) <= expected_mana_cost(100, 300, 300));
     }
 
     #[test]
