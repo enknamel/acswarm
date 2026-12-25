@@ -273,7 +273,8 @@ pub(super) fn skill_weight(skill: u32, weapon_skill: Option<u32>, caster: bool) 
                 0.1
             }
         }
-        skill::RUN => 0.3,
+        // Never bought (the user, 2026-12-25): `best_buy` passes over a weight of nothing.
+        skill::RUN | skill::JUMP | skill::SALVAGING => 0.0,
         // Another weapon skill: not the one in hand.
         41 | 44..=50 => 0.1,
         _ => 0.15,

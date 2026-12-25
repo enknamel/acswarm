@@ -346,3 +346,22 @@ fn skills_are_weighed_by_how_the_character_fights() {
     // Another weapon skill is nearly worthless.
     assert!(skill_weight(44, Some(47), false) < 0.2);
 }
+
+#[test]
+fn run_jump_and_salvaging_are_never_bought() {
+    use ac_world::stats::skill;
+    for id in [skill::RUN, skill::JUMP, skill::SALVAGING] {
+        // The only rank on offer, and affordable many times over: still not bought.
+        let offers = [Offer {
+            raise: Raise::Skill(id),
+            cost: 10,
+            weight: skill_weight(id, Some(0), true),
+        }];
+        assert_eq!(choose_raise(&offers, 1_000_000), None, "skill {id}");
+        assert_eq!(
+            skill_weight(id, Some(47), false),
+            0.0,
+            "skill {id}, an archer"
+        );
+    }
+}
