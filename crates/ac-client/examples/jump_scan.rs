@@ -84,6 +84,7 @@ fn main() {
                             jump: false,
                             jump_held: false,
                             climb: 0.0,
+                            dive: false,
                         };
                         if frame == 30 {
                             pl.jump(power);

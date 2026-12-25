@@ -33,6 +33,7 @@ fn jumps_at_the_shoushi_porch_never_end_under_it() {
                     jump: false,
                     jump_held: false,
                     climb: 0.0,
+                    dive: false,
                 };
                 if frame == 30 {
                     pl.jump(power);
@@ -90,6 +91,7 @@ fn jumps_beside_meeting_hall_walls_stay_inside() {
                 jump: false,
                 jump_held: false,
                 climb: 0.0,
+                dive: false,
             };
             if frame == 30 {
                 pl.jump(1.0);
@@ -137,6 +139,7 @@ fn air_cells_above_the_meeting_hall_have_no_floor() {
             jump: false,
             jump_held: false,
             climb: 0.0,
+            dive: false,
         };
         if frame == 30 {
             pl.jump(1.0);
@@ -180,6 +183,7 @@ fn jumps_on_holtburg_hills_land_on_the_ground() {
                     jump: false,
                     jump_held: false,
                     climb: 0.0,
+                    dive: false,
                 };
                 if frame == 30 {
                     pl.jump(1.0);
@@ -264,6 +268,7 @@ fn flying_ignores_the_ground_and_landing_finds_it_again() {
     let up = Input {
         run: true,
         climb: 1.0,
+        dive: false,
         ..Input::default()
     };
     for _ in 0..60 {

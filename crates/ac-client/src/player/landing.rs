@@ -277,6 +277,45 @@ mod tests {
 
     #[test]
     #[ignore = "needs AC_DATA_DIR"]
+    fn a_body_flown_down_by_the_players_own_key_goes_through_the_floor() {
+        // Live 2026-12-24: flying by hand, the descend key set the body down on the ground and
+        // held it there; only a row's flight is set down, the player's goes where it is flown.
+        let mut c =
+            crate::testkit::standing_in_the_field(20, 0xA9B4_0019, Vec3::new(84.0, 84.0, 0.0));
+        c.movement_rules = MovementRules::Unrestricted;
+        let now = std::time::Instant::now();
+        let dt = 0.05;
+        c.tick_player(Input::default(), dt, now);
+        assert!(c.set_noclip(true));
+        let me = c.my_position().unwrap();
+        let floor = c.assets.world_grid().unwrap().height_at(me.truncate());
+        let o = ac_world::landblock_origin(0xA9B4_0019);
+        c.player.as_mut().unwrap().local = Vec3::new(me.x, me.y, floor + 3.0) - o;
+        let fly = |c: &mut crate::Client, dive: bool, from: u32| {
+            let down = Input {
+                climb: -1.0,
+                dive,
+                ..Input::default()
+            };
+            for i in from..from + 20 * 6 {
+                let at = now + std::time::Duration::from_secs_f32(dt * i as f32);
+                c.tick_player(down, dt, at);
+            }
+            c.my_position().unwrap().z
+        };
+        // A row's flight is set down on the floor and stays; the key's goes on down through it.
+        let set_down = fly(&mut c, false, 1);
+        let stays = fly(&mut c, false, 200);
+        assert!((set_down - stays).abs() < 0.01 && set_down > floor - 5.0);
+        let under = fly(&mut c, true, 400);
+        assert!(
+            under < set_down - 10.0,
+            "at {under}, set down at {set_down}"
+        );
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
     fn a_flying_body_comes_down_no_faster_than_ace_lets_it_land() {
         // Down at the full move speed (the user, 2026-11-29), the body ACE runs ahead of our reports
         // hit the ground first: Squad C died three times landing (live 2026-12-02).

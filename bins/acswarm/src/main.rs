@@ -1373,6 +1373,7 @@ impl App {
                     } else {
                         0.0
                     },
+                    dive: flying && keys.contains(&KeyCode::ControlLeft),
                 }
             } else {
                 player::Input::default()

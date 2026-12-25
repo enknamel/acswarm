@@ -34,6 +34,8 @@ pub struct Input {
     /// Up (+1) or down (-1) while flying (`Player::noclip`); nothing on
     /// the ground.
     pub climb: f32,
+    /// The player's own descend key is down: flown down through the floor, never set down on it.
+    pub dive: bool,
 }
 
 /// Holding the jump key this long gives a full-power jump.
@@ -581,7 +583,9 @@ impl Player {
         self.set_down = false;
         if step.z < 0.0 {
             step.z = step.z.max(-landing::SAFE_DESCENT * dt);
-            step.z = self.set_down(assets, old + step.with_z(0.0), step.z, dt);
+            if !input.dive {
+                step.z = self.set_down(assets, old + step.with_z(0.0), step.z, dt);
+            }
         }
         let world = old + step;
         let dungeon = self.is_indoors() && self.in_dungeon(assets);
