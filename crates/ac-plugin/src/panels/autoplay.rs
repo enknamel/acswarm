@@ -685,12 +685,15 @@ pub(crate) fn draw(
                     egui::ComboBox::from_id_salt("autoplay.hunt_at")
                         .selected_text(chosen)
                         .width(230.0)
+                        // Open through a click on its search box: shut by a pick, or a click outside.
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                         .show_ui(ui, |ui| {
                             if ui
                                 .selectable_label(cfg.growth.hunt_at == 0, "anywhere that suits")
                                 .clicked()
                             {
                                 cfg.growth.hunt_at = 0;
+                                ui.close();
                             }
                             caption(ui, "search by creature or landblock");
                             ui.add(
@@ -716,6 +719,7 @@ pub(crate) fn draw(
                                     .clicked()
                                 {
                                     cfg.growth.hunt_at = g.landblock;
+                                    ui.close();
                                 }
                             }
                         });

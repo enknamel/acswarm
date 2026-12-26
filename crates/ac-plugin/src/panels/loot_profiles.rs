@@ -499,13 +499,15 @@ fn prop_picker(
     kind: properties::Kind,
     id: &mut u32,
     editor: &mut Editor,
-) {
+) -> egui::Response {
     let chosen = properties::name_of(kind, *id)
         .map(str::to_string)
         .unwrap_or_else(|| format!("{} {id}", kind.label()));
     egui::ComboBox::from_id_salt(salt.to_string())
         .selected_text(chosen)
         .width(180.0)
+        // Open through a click on its search box: shut by a pick, or a click outside it.
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show_ui(ui, |ui| {
             let search_salt = format!("{salt}.search");
             let needle = {
@@ -531,11 +533,16 @@ fn prop_picker(
                 .max_height(220.0)
                 .show(ui, |ui| {
                     for (pid, name) in matching.into_iter().take(200) {
-                        ui.selectable_value(id, pid, name)
+                        let pick = ui
+                            .selectable_value(id, pid, name)
                             .on_hover_text(format!("{} {pid}", kind.label()));
+                        if pick.clicked() {
+                            ui.close();
+                        }
                     }
                 });
-        });
+        })
+        .response
 }
 
 /// The comparison of a number.
@@ -1788,6 +1795,58 @@ mod tests {
             Source::Demo(v) => v,
             Source::Live => unreachable!(),
         }
+    }
+
+    #[test]
+    fn a_click_in_the_property_search_box_leaves_it_open_to_type_in() {
+        let ctx = egui::Context::default();
+        let mut editor = Editor::default();
+        let mut id = 0u32;
+        let mut combo = egui::Rect::NOTHING;
+        let mut run = |events: Vec<egui::Event>, editor: &mut Editor, id: &mut u32| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                combo = prop_picker(ui, "t", properties::Kind::Int, id, editor).rect;
+            });
+            out.textures_delta.clear();
+            combo
+        };
+        let click = |at: egui::Pos2| {
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            [
+                vec![egui::Event::PointerMoved(at)],
+                vec![button(true)],
+                vec![button(false)],
+                vec![],
+            ]
+        };
+        let combo = run(vec![], &mut editor, &mut id);
+        for events in click(combo.center()) {
+            run(events, &mut editor, &mut id);
+        }
+        // The search box is the popup's first row, under the button.
+        let search = combo.left_bottom() + egui::vec2(40.0, 16.0);
+        for events in click(search) {
+            run(events, &mut editor, &mut id);
+        }
+        run(vec![egui::Event::Text("set".into())], &mut editor, &mut id);
+        assert_eq!(
+            editor.search("t.search"),
+            "set",
+            "the list shut on the click"
+        );
     }
 
     #[test]
