@@ -1,7 +1,7 @@
 //! Coming back from a death (at the lifestone, buffs purged, vitae, gear on the corpse): first
 //! after "survive", it waits out the respawn, rebuffs, walks to the corpse, empties it, rewields
 //! and hands back. [`Recovery`] decides from a [`View`], one [`Action`] a tick, no client state.
-//! Given up: a corpse not reached in `Survive::corpse_minutes`, or one that killed again. Every
+//! Given up: a corpse with no way to it, or one that killed again; never for the time taken. Every
 //! body is kept ([`Body`], saved) and gone back for in turn till it rots; too many deaths log off.
 
 use std::time::{Duration, Instant};
@@ -154,8 +154,6 @@ pub struct View {
     pub held: bool,
     /// The body its escort let it down for (`Client::body_let_down_for`): that one is gone for.
     pub sent_to: Option<Place>,
-    /// How long the walk back may take before giving up.
-    pub limit: Duration,
 }
 
 /// The one thing to do this tick.
@@ -203,9 +201,6 @@ pub struct Recovery {
     pub killer: Option<String>,
     /// Deaths since the recovery began, this one included.
     pub deaths: u32,
-    /// When the walk back began: the limit counts from here, buffing
-    /// not included.
-    started: Option<Instant>,
     /// Alive again since (while `Dead`).
     alive_since: Option<Instant>,
     /// The buff rule found nothing more to cast.
@@ -238,7 +233,6 @@ impl Default for Recovery {
             trip: None,
             killer: None,
             deaths: 0,
-            started: None,
             alive_since: None,
             buffs_done: false,
             last_open: None,
@@ -335,7 +329,6 @@ impl Recovery {
         self.alive_since = None;
         self.buffs_done = false;
         self.last_open = None;
-        self.started = None;
         self.bodies.push(Body {
             at: v.place.at.into(),
             cell: v.place.cell,
@@ -503,7 +496,6 @@ impl Recovery {
                 let capped = now.duration_since(self.since) >= REBUFF_CAP;
                 let buffed = !v.unbuffed || now.duration_since(self.since) >= REBUFF_CAP * 3;
                 if (self.buffs_done || capped) && buffed {
-                    self.started = Some(now);
                     self.go(Phase::Returning, now);
                     return self.step_returning(v);
                 }
@@ -523,11 +515,6 @@ impl Recovery {
         if self.abandoned {
             return self.finish(now);
         }
-        let started = *self.started.get_or_insert(now);
-        if now.duration_since(started) > v.limit {
-            tracing::info!("recovery: could not reach the corpse in time, leaving it");
-            return self.finish(now);
-        }
         if let Some((guid, d)) = v.corpse {
             if d <= OPEN_RANGE {
                 self.corpse = Some(guid);
@@ -545,7 +532,7 @@ impl Recovery {
             return self.step_looting(v);
         }
         // Asked for again each tick, a journey put down for its row included: a walk ends when its
-        // step stops asking, and the slot's GIVE_UP_AFTER and `v.limit` are the give-ups.
+        // step stops asking, and the slot's GIVE_UP_AFTER is the one give-up: no clock leaves a corpse.
         Action::Travel(death)
     }
 
@@ -745,7 +732,6 @@ impl Client {
             recover: cfg.recover_corpse,
             held: self.is_corpse_run_held(),
             sent_to: self.body_let_down_for(),
-            limit: Duration::from_secs_f32(cfg.corpse_minutes.max(0.0) * 60.0),
             wall: bodies::unix_now(),
             rot_secs: bodies::rot_secs(self.world.stats.level),
             // Read only while the buffs go back, and costly: every wanted spell against the pack.
@@ -861,6 +847,14 @@ impl Client {
                     .as_ref()
                     .map(|pl| (pl.cell, pl.world_position()));
                 if let Some(portal) = here.and_then(|(cell, at)| way_into(death, cell, at)) {
+                    // A recall of his own landing in that dungeon first, as the walk back to the
+                    // area goes (`autoplay_keep_to_area`); its door only with none.
+                    let tie = (self.recall_into(death.cell))
+                        .filter(|_| self.visiting().is_none())
+                        .filter(|t| self.journey_to(t.exit, crate::travel::ARRIVE));
+                    if tie.is_some() {
+                        return true;
+                    }
                     if self.visiting().is_none() && !self.visit_portal(portal) {
                         tracing::info!("recovery: no way to {}", portal.name);
                         self.autoplay.recovery.no_way();
@@ -928,6 +922,11 @@ impl Client {
                 let to_corpse = self.travel_goal_xy().zip(corpse_spot);
                 if to_corpse.is_some_and(|(g, s)| g.distance(s) <= 1.0) {
                     self.cancel_travel();
+                }
+                // Its visit to the dungeon's door too: left open it is another row's visit to
+                // every row (`decide::allowed`), and the walk back to the area never set off.
+                if self.is_own_visit() {
+                    self.drop_visit("the recovery is over");
                 }
                 // Not for a follower, whose way is its leader's: a trip handed back outlives a stop.
                 if let Some(goal) = trip.filter(|_| !self.is_led()) {
@@ -1016,7 +1015,6 @@ mod tests {
             recover: true,
             held: false,
             sent_to: None,
-            limit: Duration::from_secs(600),
             wall: 1_000_000,
             rot_secs: 36_000,
             unbuffed: false,
@@ -1248,21 +1246,21 @@ mod tests {
     }
 
     #[test]
-    fn gives_up_when_the_way_back_takes_too_long() {
+    fn a_long_way_back_never_gives_the_corpse_up() {
+        // Blargerton, carried off by a portal 500 m short, left his corpse at ten minutes.
         let t0 = Instant::now();
         let mut r = Recovery::default();
         let mut v = die_and_land(&mut r, t0);
-        v.limit = Duration::from_secs(60);
         r.step(&v);
         r.buffs_done();
         v.now = after(t0, 10.0);
         assert!(matches!(r.step(&v), Action::Travel(_)));
         v.traveling = true;
-        v.now = after(t0, 40.0);
+        v.now = after(t0, 3600.0);
         assert_eq!(r.step(&v), Action::Wait);
-        v.now = after(t0, 80.0);
-        assert!(matches!(r.step(&v), Action::Finish { .. }));
-        assert!(!r.active());
+        v.traveling = false;
+        assert!(matches!(r.step(&v), Action::Travel(_)));
+        assert!(r.active());
     }
 
     #[test]
@@ -1447,7 +1445,6 @@ mod tests {
         let r = &mut c.autoplay.recovery;
         r.phase = Phase::Returning;
         r.since = t0;
-        r.started = Some(t0);
         r.death = Some(Place {
             at,
             cell: 0xA9B4_0019,
@@ -1559,7 +1556,6 @@ mod tests {
         let r = &mut c.autoplay.recovery;
         r.phase = Phase::Returning;
         r.since = t0;
-        r.started = Some(t0);
         r.buffs_done = true;
         r.death = Some(death);
         for frame in 1..40u64 {
@@ -1573,6 +1569,70 @@ mod tests {
             "still at the lifestone: {}",
             c.autoplay.status
         );
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn a_body_in_the_dungeon_he_is_tied_to_is_recalled_to() {
+        // Live 2026-12-26: dead in the Bore he is tied to, he took the Caul recall, a portal and a
+        // 5 km walk to its door, and a portal on the way cost him the corpse.
+        let t0 = Instant::now();
+        let (mut c, spells) = crate::testkit::a_caster_knowing(t0, &["Primary Portal Recall"]);
+        c.world.stats.name = "Blargerton".into();
+        c.autoplay.config.enabled = true;
+        c.autoplay.config.buffs.spells.clear();
+        let kind = ac_world::recalls::position_type::LINKED_PORTAL_ONE;
+        let tied = ac_world::object::Position::new_flat(0x0291_0352, Vec3::new(210.0, -120.0, 6.0));
+        c.world.stats.set_recall_position(kind, tied);
+        let r = &mut c.autoplay.recovery;
+        r.phase = Phase::Returning;
+        r.since = t0;
+        r.buffs_done = true;
+        r.death = Some(Place {
+            at: Vec3::new(599.0, 27531.0, -12.0),
+            cell: 0x0291_02F2,
+        });
+        c.autoplay.running = Some("recover");
+        for i in 0..40 {
+            c.autoplay_recover(t0 + Duration::from_millis(50 * i));
+            c.pathfinder.settle(Duration::from_secs(5));
+        }
+        let first = c.travel_trip().map(|t| t.steps[0].clone());
+        assert!(
+            matches!(first, Some(ac_world::trip::Step::Recall { spell, .. }) if spell == spells[0]),
+            "{first:?} visiting {:?}",
+            c.visiting()
+        );
+    }
+
+    #[test]
+    #[ignore = "needs AC_DATA_DIR"]
+    fn a_recovery_over_leaves_no_visit_to_the_dungeon_door() {
+        // Live 2026-12-26: the corpse given up on, its visit to the Bore's door stayed open, and
+        // as another row's visit it held the walk back to the area for 20 minutes.
+        let t0 = Instant::now();
+        let (mut c, _) = crate::testkit::a_caster_with_a_buff_due(t0);
+        c.world.stats.name = "Blargerton".into();
+        c.autoplay.config.enabled = true;
+        c.autoplay.config.buffs.spells.clear();
+        let death = Place {
+            at: Vec3::new(18764.0, 13315.0, -18.6),
+            cell: 0x6146_0284,
+        };
+        let me = c.my_position().unwrap();
+        let cell = c.player.as_ref().unwrap().cell;
+        let portal = super::way_into(death, cell, me).expect("a way in");
+        c.autoplay.running = Some("recover");
+        assert!(c.visit_portal(portal));
+        let r = &mut c.autoplay.recovery;
+        r.phase = Phase::Returning;
+        r.since = t0;
+        r.buffs_done = true;
+        r.death = Some(death);
+        r.no_way();
+        c.autoplay_recover(t0 + Duration::from_secs(1));
+        assert!(!c.autoplay.recovery.active());
+        assert_eq!(c.visiting(), None, "the visit outlived its recovery");
     }
 
     #[test]

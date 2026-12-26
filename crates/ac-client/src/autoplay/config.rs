@@ -18,9 +18,6 @@ pub struct Survive {
     /// After a death, go back for the corpse and take the gear off it
     /// (see `crate::recovery`).
     pub recover_corpse: bool,
-    /// Give up on the corpse when it has not been reached in this many
-    /// minutes.
-    pub corpse_minutes: f32,
     /// While the vitae penalty is at least `vitae_above`, leave the
     /// hard fights and whatever killed us alone.
     pub vitae_wait: bool,
@@ -44,7 +41,6 @@ impl Default for Survive {
             mana_below: 0.4,
             stamina_below: 0.3,
             recover_corpse: true,
-            corpse_minutes: 10.0,
             vitae_wait: true,
             vitae_above: 0.25,
             dodge: true,

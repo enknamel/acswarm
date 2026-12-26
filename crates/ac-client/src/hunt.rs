@@ -243,6 +243,11 @@ impl Client {
     /// way somewhere already, go back. Into an outline on foot; to a
     /// dungeon through the portal into it; within the dungeon, to the
     /// nearest room picked. True while it does.
+    /// A recall of its own, castable now, that lands in the dungeon of `landblock`.
+    pub(crate) fn recall_into(&self, landblock: u32) -> Option<ac_world::trip::Recall> {
+        (self.castable_recalls().into_iter()).find(|r| r.exit.cell >> 16 == landblock >> 16)
+    }
+
     pub(crate) fn autoplay_keep_to_area(&mut self, now: Instant) -> bool {
         let Some(area) = self.hunting_area().cloned() else {
             return false;
@@ -320,9 +325,7 @@ impl Client {
                 }
                 // A recall of his own landing inside is the way in, never the road to its door
                 // (the user, 2026-12-24); the planner picks among them.
-                let lands_inside =
-                    |r: &ac_world::trip::Recall| r.exit.cell >> 16 == *landblock >> 16;
-                let tie = self.castable_recalls().into_iter().find(lands_inside);
+                let tie = self.recall_into(*landblock);
                 if let Some(tie) = tie.filter(|t| self.journey_to(t.exit, crate::travel::ARRIVE)) {
                     let line = format!("on the way into {} ({})", area.name, tie.name);
                     self.autoplay.say(Doing::Traveling, line);
