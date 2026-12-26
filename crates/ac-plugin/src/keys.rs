@@ -80,6 +80,11 @@ pub const ACTIONS: &[Action] = &[
         default: None,
     },
     Action {
+        id: "growth_profiles",
+        label: "Growth profiles",
+        default: None,
+    },
+    Action {
         id: "vendoring",
         label: "Vendoring",
         default: None,

@@ -436,6 +436,8 @@ pub struct Client {
     /// process: a rule switched off is off for all of them at once
     /// (see [`profile::Library`]).
     pub profiles: std::sync::Arc<profile::Library>,
+    /// The growth profiles and who grows by which, shared with every other session.
+    pub xp_profiles: std::sync::Arc<autoplay::growth::XpProfiles>,
     /// The guid of the latest appraisal and a counter bumped with each.
     pub last_appraisal: Option<u32>,
     pub appraisal_seq: u64,

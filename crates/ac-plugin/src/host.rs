@@ -115,6 +115,10 @@ impl Host {
             let dir = dir.join("profiles");
             let n = ac_client::profile::Library::shared().open_or_start(&dir);
             tracing::info!(path = %dir.display(), profiles = n, "loot profiles loaded");
+            // The growth profiles beside them, one file: who grows by which travels with them.
+            let path = dir.with_file_name("growth.json");
+            let n = ac_client::autoplay::growth::XpProfiles::shared().open(&path);
+            tracing::info!(path = %path.display(), profiles = n, "growth profiles loaded");
         }
         panels::restore_positions(self.settings.get("windows").unwrap_or_default());
         for p in &mut self.plugins {
@@ -184,6 +188,7 @@ impl Host {
         // (see `profile::Library::put`); this is only the file
         // catching up.
         ac_client::profile::Library::shared().flush();
+        ac_client::autoplay::growth::XpProfiles::shared().flush(false);
         for ev in events {
             if let Event::Autoplay { doing, text } = ev {
                 let name = clients

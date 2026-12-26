@@ -11,6 +11,8 @@ fn with_experience_to_spend(xp: i64) -> Client {
     c.world.stats.level = 10;
     c.world.stats.available_xp = xp;
     c.autoplay.config.enabled = true;
+    c.config.character = Some("Spender".into());
+    crate::testkit::growing_by_build(&mut c);
     c
 }
 
@@ -559,4 +561,37 @@ fn a_kills_worth_of_experience_still_goes_a_rank_a_message() {
         t += Duration::from_millis(100);
     }
     assert!(messages >= 2, "only {messages} ranks");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn nothing_is_spent_with_no_growth_profile_picked() {
+    let mut c = with_experience_to_spend(1_000_000);
+    c.xp_profiles = std::sync::Arc::new(crate::autoplay::growth::XpProfiles::default());
+    assert!(c.raise_offers().is_empty());
+    assert!(!c.grow_spend_xp(Instant::now()), "spent with no profile");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
+fn experience_goes_only_on_what_the_growth_profile_gives_a_priority() {
+    let mut c = with_experience_to_spend(1_000_000);
+    // Stamina alone, of everything: the built-in weights would buy Health and a skill first.
+    let only = crate::autoplay::growth::XpProfile {
+        name: "stamina".into(),
+        vitals: [0.0, 1.0, 0.0],
+        ..Default::default()
+    };
+    c.xp_profiles.put(only);
+    c.xp_profiles.assign(&c.growth_name(), Some("stamina"));
+    let bought: Vec<Raise> = (c.raise_offers().into_iter())
+        .filter(|o| o.weight > 0.0)
+        .map(|o| o.raise)
+        .collect();
+    assert_eq!(bought, vec![Raise::Vital(1)]);
+    assert!(c.grow_spend_xp(Instant::now()));
+    assert_eq!(
+        c.autoplay.growth.pending.map(|p| p.raise),
+        Some(Raise::Vital(1))
+    );
 }

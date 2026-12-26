@@ -306,6 +306,15 @@ pub fn went_for(c: &Client) -> Option<u32> {
     })
 }
 
+/// `c` grows by a profile of its own shelf made from its build: what a test spending experience
+/// needs, none being spent with no profile picked.
+pub fn growing_by_build(c: &mut Client) {
+    let all = std::sync::Arc::new(crate::autoplay::growth::XpProfiles::default());
+    all.put(c.build_xp_profile("build"));
+    all.assign(&c.growth_name(), Some("build"));
+    c.xp_profiles = all;
+}
+
 /// `skill` trained at `level` on `c`, replacing what was there.
 pub fn trained_in(c: &mut Client, skill: u32, level: u32) {
     c.world.stats.skills.retain(|s| s.id != skill);

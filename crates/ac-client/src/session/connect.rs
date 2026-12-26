@@ -89,6 +89,7 @@ impl Client {
         let pathfinder = pathfinder::Pathfinder::new(&assets);
         Client {
             profiles: profile::Library::shared(),
+            xp_profiles: crate::autoplay::growth::XpProfiles::shared(),
             config,
             socket,
             primary,

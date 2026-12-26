@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use super::raise::{batch_raise, raises_a_maximum, skill_weight, Climb, Offer, Pending, Raise};
+use super::spending::XpProfile;
 use crate::Client;
 use ac_world::{equip, item_type};
 
@@ -68,17 +69,30 @@ impl Client {
             .map(|s| s.id)
     }
 
-    /// Everything experience could go on right now, priced and weighed.
-    pub fn raise_offers(&self) -> Vec<Offer> {
-        use ac_world::stats::sac;
+    /// The name this character grows by: its own in the world, else the one asked to enter with.
+    pub fn growth_name(&self) -> String {
+        let named = self.world.player().map(|o| o.name.clone());
+        named
+            .filter(|n| !n.is_empty())
+            .or_else(|| self.config.character.clone())
+            .unwrap_or_default()
+    }
+
+    /// The growth profile picked for this character; none picked, none (and nothing is spent).
+    pub fn xp_profile(&self) -> Option<XpProfile> {
+        self.xp_profiles.profile_for(&self.growth_name())
+    }
+
+    /// A growth profile to start from, called `name`: what suits the weapon in hand and the
+    /// schools cast with, every skill listed so each can be changed.
+    pub fn build_xp_profile(&self, name: &str) -> XpProfile {
         let weapon_skill = self.fighting_skill();
         let caster = weapon_skill == Some(0);
         let table = self.assets.skill_table().ok();
-        let mut offers = Vec::new();
         // The attributes the fighting skill is built from matter as
         // much as a defence; the others little, Endurance apart.
-        let mut attr_weight = [0.15f32; 6];
-        attr_weight[1] = 0.45;
+        let mut attributes = [0.15f32; 6];
+        attributes[1] = 0.45;
         let feeds = |skill: u32| -> Vec<u32> {
             table
                 .as_ref()
@@ -101,40 +115,47 @@ impl Client {
         };
         for s in &main {
             for a in feeds(*s) {
-                attr_weight[a as usize - 1] = attr_weight[a as usize - 1].max(0.6);
+                attributes[a as usize - 1] = attributes[a as usize - 1].max(0.6);
             }
         }
+        let skills = (1..ac_world::stats::SKILL_NAMES.len() as u32)
+            .map(|id| (id, skill_weight(id, weapon_skill, caster)))
+            .collect();
+        XpProfile {
+            name: name.to_string(),
+            skills,
+            attributes,
+            vitals: [0.5, 0.2, if caster { 0.5 } else { 0.15 }],
+        }
+    }
+
+    /// Everything experience could go on right now, priced, and weighed by the growth profile
+    /// picked for the character: nothing with none picked (the user, 2026-12-25).
+    pub fn raise_offers(&self) -> Vec<Offer> {
+        use ac_world::stats::sac;
+        let Some(profile) = self.xp_profile() else {
+            return Vec::new();
+        };
+        let mut offers = Vec::new();
+        let mut offer = |raise: Raise, cost: Option<u32>| {
+            if let Some(cost) = cost {
+                offers.push(Offer {
+                    raise,
+                    cost,
+                    weight: profile.weight(raise),
+                });
+            }
+        };
         for sk in &self.world.stats.skills {
-            if sk.advancement < sac::TRAINED {
-                continue;
-            }
-            let weight = skill_weight(sk.id, weapon_skill, caster);
-            if let Some(cost) = self.skill_raise_cost(sk.id).xp() {
-                offers.push(Offer {
-                    raise: Raise::Skill(sk.id),
-                    cost,
-                    weight,
-                });
+            if sk.advancement >= sac::TRAINED {
+                offer(Raise::Skill(sk.id), self.skill_raise_cost(sk.id).xp());
             }
         }
-        for (i, w) in attr_weight.iter().enumerate() {
-            if let Some(cost) = self.attribute_raise_cost(i).xp() {
-                offers.push(Offer {
-                    raise: Raise::Attribute(i),
-                    cost,
-                    weight: *w,
-                });
-            }
+        for i in 0..6 {
+            offer(Raise::Attribute(i), self.attribute_raise_cost(i).xp());
         }
-        let vital_weight = [0.5, 0.2, if caster { 0.5 } else { 0.15 }];
-        for (i, w) in vital_weight.iter().enumerate() {
-            if let Some(cost) = self.vital_raise_cost(i).xp() {
-                offers.push(Offer {
-                    raise: Raise::Vital(i),
-                    cost,
-                    weight: *w,
-                });
-            }
+        for i in 0..3 {
+            offer(Raise::Vital(i), self.vital_raise_cost(i).xp());
         }
         offers
     }

@@ -59,6 +59,7 @@ mod quest_bonus;
 mod raise;
 mod road;
 mod sale;
+pub mod spending;
 mod supplies;
 mod town_run;
 pub(crate) use town_run::RunWanted;
@@ -71,6 +72,7 @@ pub use raise::{batch_raise, choose_raise, Batch, Climb, Offer, Raise};
 #[cfg(doc)]
 use road::on_the_way;
 pub use sale::Salable;
+pub use spending::{XpProfile, XpProfiles};
 pub(crate) use town_run::calls::{GIVER_REACH, GIVE_BUSY_TRIES};
 #[cfg(doc)]
 use town_run::counter::on_opening;

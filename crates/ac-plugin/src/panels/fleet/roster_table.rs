@@ -18,6 +18,7 @@ pub(super) fn roster_table(ui: &mut egui::Ui, v: &FleetView, a: &mut Actions) {
                 "Role",
                 "Group",
                 "Part",
+                "Growth",
                 "If missing",
                 "Status",
                 "",
@@ -74,6 +75,18 @@ pub(super) fn roster_table(ui: &mut egui::Ui, v: &FleetView, a: &mut Actions) {
                         ui.label(egui::RichText::new("—").weak())
                             .on_hover_text("Name its character to put it in a group");
                         ui.label("");
+                    }
+                }
+                // By character name, so it is picked before the character is ever started.
+                match spec.character_name() {
+                    Some(name) => {
+                        let all = ac_client::autoplay::growth::XpProfiles::shared();
+                        let salt = format!("fleet.growth.{}", r.index);
+                        super::super::growth_profiles::picker(ui, &salt, name, &all);
+                    }
+                    None => {
+                        ui.label(egui::RichText::new("—").weak())
+                            .on_hover_text("Name its character to pick its growth profile");
                     }
                 }
                 let create = spec

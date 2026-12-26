@@ -48,6 +48,8 @@ pub(crate) struct AutoplayView {
     pub at: glam::Vec2,
     /// The loot profiles on the shelf, for the picker.
     pub profiles: Vec<String>,
+    /// The character's name, to pick its growth profile by; empty with none in the world.
+    pub character: String,
     /// The hunting areas drawn on the map, to hunt in one.
     pub hunt_areas: Vec<ac_client::hunt::HuntArea>,
     /// `autoplay.loot_tally.line()`: "this session: 14 corpse(s) opened,
@@ -668,6 +670,16 @@ pub(crate) fn draw(
                         "Off, unassigned experience is left alone and the character \
                          is yours to raise by hand. What is already spent stays spent.",
                     );
+                if !v.character.is_empty() {
+                    let all = ac_client::autoplay::growth::XpProfiles::shared();
+                    ui.horizontal(|ui| {
+                        ui.label("growth profile");
+                        super::growth_profiles::picker(ui, "autoplay.growth", &v.character, &all);
+                    });
+                    if all.profile_for(&v.character).is_none() {
+                        caption(ui, "no growth profile: no experience is spent");
+                    }
+                }
                 ui.checkbox(
                     &mut cfg.growth.hunt_grounds,
                     "go to a hunting ground that suits",
@@ -894,6 +906,7 @@ pub(crate) fn view(c: &Client) -> AutoplayView {
         status: c.shown_status(),
         salvager: c.best_salvager().map(|(n, _)| n).unwrap_or_default(),
         profiles: c.profiles.names(),
+        character: c.growth_name(),
         hunt_areas: Vec::new(),
         looting: c.autoplay.loot_tally.line(),
         quests: c.quest_board.clone(),
@@ -1004,6 +1017,7 @@ impl Autoplay {
                 status: "fighting Drudge Skulker".into(),
                 salvager: "Brannoc".into(),
                 profiles: vec!["Starter".into(), "Mule".into()],
+                character: String::new(),
                 hunt_areas: vec![ac_client::hunt::HuntArea {
                     name: "Holtburg Dungeon".into(),
                     shape: ac_client::hunt::Shape::Dungeon {
