@@ -327,6 +327,10 @@ impl Client {
         carried: &[crate::items::ItemStats],
         wielder: &crate::weapons::Wielder,
     ) {
+        // No slot for what is in hand: it stays there, a swap begun would lose it (`stow_place`).
+        if !self.can_stow_weapons() {
+            return;
+        }
         let picked_stats = carried.iter().find(|i| i.guid == guid);
         // A one-handed melee weapon leaves the off hand for a shield,
         // which is put on once the weapon is in hand (see
@@ -359,6 +363,19 @@ impl Client {
         if sent || !self.wield_guid(guid) {
             self.autoplay.pending_wield = Some(guid);
         }
+    }
+
+    /// Whether every weapon in hand has a free slot to go to; with empty hands, yes.
+    pub(crate) fn can_stow_weapons(&self) -> bool {
+        use ac_world::item_type::{CASTER, MELEE_WEAPON, MISSILE_WEAPON};
+        let Some(me) = self.world.player_guid else {
+            return false;
+        };
+        let held = (self.world.wielded())
+            .filter(|o| o.item_type & (MELEE_WEAPON | MISSILE_WEAPON | CASTER) != 0)
+            .filter(|o| o.valid_locations & ac_world::equip::MISSILE_AMMO == 0)
+            .count();
+        held == 0 || self.stow_place(me).is_some()
     }
 
     /// Whether a wand, orb or staff is carried at all, in hand or in

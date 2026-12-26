@@ -206,3 +206,41 @@ fn a_wand_is_wielded_or_taken_off_with_another_thing_selected_never_used_on_it()
     let sent = actions_sent(&c)[before..].to_vec();
     assert_eq!(sent, [PUT_ITEM_IN_CONTAINER], "{sent:x?}");
 }
+
+#[test]
+fn a_wand_in_hand_is_never_put_away_with_no_free_slot_for_it() {
+    // ACE takes it out of the hand first, and one no pack then has a slot for is in none and
+    // gone (Player_Inventory.cs:1302, :1319-1343): two imbued casters went this way.
+    use ac_net::messages::action::PUT_ITEM_IN_CONTAINER;
+    use ac_world::item_type::{CASTER, CONTAINER};
+    let mut c = crate::testkit::offline_client();
+    crate::testkit::with_a_pack(&mut c, 2);
+    let me = crate::testkit::ME;
+    let (wand, side) = (0x8000_0020, 0x8000_0030);
+    crate::testkit::a_weapon(&mut c, wand, CASTER, "Slashing Baton", true);
+    crate::testkit::thing_in_the_pack(&mut c, 0x8000_0021, "Gorget", 1);
+    crate::testkit::thing_in_the_pack(&mut c, 0x8000_0022, "Armet", 1);
+    assert!(!c.can_stow_weapons());
+    assert!(!c.put_in_container(wand, me), "asked into a full pack");
+    assert!(!c.put_weapons_away());
+    assert_eq!(actions_sent(&c), Vec::<u32>::new());
+    // A side pack with a slot takes it; the main pack, once one is free there.
+    c.world.objects.insert(
+        side,
+        ac_world::WorldObject {
+            guid: side,
+            name: "Pack".into(),
+            item_type: CONTAINER,
+            items_capacity: 1,
+            container: Some(me),
+            ..Default::default()
+        },
+    );
+    assert_eq!(c.stow_place(me), Some(side));
+    assert!(c.can_stow_weapons());
+    assert!(c.put_in_container(wand, me));
+    assert_eq!(actions_sent(&c), vec![PUT_ITEM_IN_CONTAINER]);
+    let sent = c.session.queued().last().unwrap().1.clone();
+    let into = u32::from_le_bytes(sent[sent.len() - 8..sent.len() - 4].try_into().unwrap());
+    assert_eq!(into, side, "sent into the pack with no slot");
+}

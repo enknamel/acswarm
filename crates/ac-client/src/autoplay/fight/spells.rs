@@ -116,6 +116,8 @@ impl Client {
             .as_ref()
             .map(|k| k.wand.clone())
             .filter(|w| !w.held && w.guid != 0)
+            // Thrown from the wand in hand when it has no slot to go to (`can_stow_weapons`).
+            .filter(|_| self.can_stow_weapons())
         {
             if self.hands_changing(now) {
                 return true;

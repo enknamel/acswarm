@@ -440,6 +440,17 @@ impl Client {
             return false;
         }
         let name = o.name.clone();
+        // Out of the hands only into a slot that is free: ACE takes it off first, and one it can
+        // then add to no pack is in none and gone (Player_Inventory.cs:1302, :1319-1343).
+        let container = if o.wielder == me {
+            let Some(pack) = self.stow_place(container) else {
+                tracing::warn!("no free slot to put {name} ({item:#010x}) away in: left in hand");
+                return false;
+            };
+            pack
+        } else {
+            container
+        };
         let target = self
             .world
             .objects
@@ -630,6 +641,11 @@ impl Client {
             })
             .count() as u32;
         capacity.saturating_sub(used)
+    }
+
+    /// The pack a wielded item can be put away in, `asked` first: none with every slot taken.
+    pub(crate) fn stow_place(&self, asked: u32) -> Option<u32> {
+        self.pack_with_room(Some(asked))
     }
 
     /// A pack with room for one more item, `prefer` first: where a piece
