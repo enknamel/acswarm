@@ -66,10 +66,10 @@ impl Client {
         }
     }
 
-    /// The death limit reached: log off at the lifestone, the bodies kept for next time, and
-    /// disconnect for good once the server has done it (never reconnected: `Ending::Quit`).
+    /// The death limit reached: the bodies kept for next time, and its host asked to stop the
+    /// session (`stop_asked`), the one way a session ends, logged off and dropped.
     pub(crate) fn log_off_for_deaths(&mut self, deaths: u32, now: Instant) {
-        if self.quit_after_log_off {
+        if self.stop_asked.is_some() {
             return;
         }
         let cfg = &self.autoplay.config.survive;
@@ -79,22 +79,36 @@ impl Client {
         );
         tracing::warn!("recovery: {why}");
         self.autoplay.say(Doing::Recovering, why.clone());
-        self.autoplay.note(why, now);
+        self.autoplay.note(why.clone(), now);
         self.save_bodies();
-        self.quit_after_log_off = true;
-        self.log_off(now);
+        self.ask_stop(why);
     }
 
-    /// Once the server has logged the character off for the death limit, end the session.
-    pub(crate) fn tick_death_quit(&mut self, now: Instant) {
-        if self.quit_after_log_off && self.logged_off && self.ending().is_none() {
-            self.disconnect(now);
-        }
+    /// Ask the host to stop this session for `why`, as the fleet's stop button does: logged off,
+    /// disconnected and dropped, never reconnected.
+    pub fn ask_stop(&mut self, why: impl Into<String>) {
+        self.stop_asked.get_or_insert(why.into());
+    }
+
+    /// Why this client asks its host to stop its session, when it does.
+    pub fn stop_asked(&self) -> Option<&str> {
+        self.stop_asked.as_deref()
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_death_limit_asks_its_host_to_stop_the_session() {
+        // Live 2026-12-27: logged off for 3 deaths, his session stayed in the list and the
+        // window showed a body to walk about that the server no longer had.
+        let mut c = crate::testkit::offline_client();
+        assert_eq!(c.stop_asked(), None);
+        c.log_off_for_deaths(3, std::time::Instant::now());
+        let why = c.stop_asked().expect("asked to stop");
+        assert!(why.starts_with("3 deaths in"), "{why}");
+    }
+
     #[test]
     fn bodies_written_by_hand_are_read_back() {
         let mut c = crate::testkit::offline_client();

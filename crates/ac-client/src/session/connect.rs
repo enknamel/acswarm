@@ -150,7 +150,7 @@ impl Client {
             ledger_loaded: false,
             log_off_sent: None,
             logged_off: false,
-            quit_after_log_off: false,
+            stop_asked: None,
             require_components: false,
             attack_target: None,
             attack_pending: false,

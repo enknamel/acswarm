@@ -500,6 +500,13 @@ pub fn run(cli: crate::Cli) -> Result<()> {
         for (_, account, line) in report.notices {
             println!("[{account}] {line}");
         }
+        // A client that stops itself (the death limit) is stopped as a plugin's request is.
+        for (i, account, why) in report.stop {
+            println!("[{account}] {why}");
+            host.board
+                .set_local(ac_plugin::panels::fleet::error_key(&account), why);
+            pending.push((Vec::new(), vec![i]));
+        }
         for i in report.reconnected {
             // The world it was placed in is gone; the lines already typed
             // stay typed, and the rest wait for the new placement.

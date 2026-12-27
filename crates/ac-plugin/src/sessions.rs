@@ -85,6 +85,9 @@ pub struct Report {
     /// Every account that has given up, and why. Reported each tick, not
     /// once, so a host that shows it can set it wherever nothing else has.
     pub gave_up: Vec<(String, String)>,
+    /// Sessions whose client asks to be stopped ([`Client::stop_asked`]), with the account and
+    /// why: the host stops each as it does for a plugin's stop request.
+    pub stop: Vec<(usize, String, String)>,
 }
 
 /// What typing a line into a session produced.
@@ -334,10 +337,14 @@ impl<E> Sessions<E> {
                     s.reconnect.ended(ending, now);
                 }
             }
+            let account = s.client.config.account.clone();
+            if let Some(why) = s.client.stop_asked() {
+                report.stop.push((i, account.clone(), why.to_string()));
+                continue;
+            }
             if s.reconnect.poll(now) == Action::Connect {
                 attempts.push(i);
             }
-            let account = s.client.config.account.clone();
             while let Some(line) = s.reconnect.take_notice() {
                 report.notices.push((i, account.clone(), line));
             }
@@ -567,6 +574,24 @@ mod tests {
         );
         // Two attempts, on top of the first login.
         assert_eq!(opened.borrow().len(), 3, "{:?}", opened.borrow());
+    }
+
+    #[test]
+    fn a_client_that_asks_to_stop_is_handed_to_the_host_to_stop() {
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let mut s = offline_sessions(opened.clone());
+        let i = s
+            .start(&spec("bob", Some("Reborn")), "127.0.0.1", Enter::First, 0)
+            .expect("started");
+        let t = Instant::now();
+        assert!(s.tick_reconnect(t).stop.is_empty());
+        s[i].client.ask_stop("3 deaths in 60 minutes: logging off");
+        let r = s.tick_reconnect(t);
+        let why = "3 deaths in 60 minutes: logging off".to_string();
+        assert_eq!(r.stop, vec![(i, "bob".to_string(), why)]);
+        // The host's stop, the fleet button's own: the session is gone from the list.
+        assert_eq!(s.stop(i).as_deref(), Some("bob"));
+        assert_eq!(s.len(), 0);
     }
 
     #[test]

@@ -897,6 +897,14 @@ impl App {
                 self.lobby = Default::default();
             }
         }
+        // A client that stops itself (the death limit) goes the way the fleet's stop button
+        // sends one, its reason on its row.
+        for (i, account, why) in report.stop {
+            tracing::warn!("session {} ({account}) stops itself: {why}", i + 1);
+            let key = plugins::panels::fleet::error_key(&account);
+            self.plugins.board.set_local(key, why);
+            self.defer_sessions(Vec::new(), vec![i]);
+        }
         for (account, why) in report.gave_up {
             let key = plugins::panels::fleet::error_key(&account);
             if self.plugins.board.get(&key).is_none() {

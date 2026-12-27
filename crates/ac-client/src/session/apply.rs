@@ -44,7 +44,6 @@ impl Client {
         // client that does not get a way out.
         self.save_ledger();
         self.save_bodies();
-        self.tick_death_quit(now);
     }
 
     /// Read back what this character kept between sessions, once its name is known: the ledger,
