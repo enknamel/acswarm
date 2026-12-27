@@ -198,6 +198,37 @@ pub(crate) struct State {
     pub selected: Option<(String, String, u32)>,
     /// How many of the shown items on mules one Deliver brings at most.
     pub deliver_count: u32,
+    /// Items on mules picked to be brought together, across searches: (mule account, guid, name).
+    #[serde(skip)]
+    pub queued: Vec<(String, u32, String)>,
+}
+
+impl State {
+    /// Whether the item `guid` is in the delivery queue.
+    fn is_queued(&self, guid: u32) -> bool {
+        self.queued.iter().any(|(_, g, _)| *g == guid)
+    }
+
+    /// Add `hit` to the delivery queue, once.
+    fn queue(&mut self, hit: &Hit) {
+        if !self.is_queued(hit.stats.guid) {
+            let name = super::item_label(&hit.stats.name, hit.stats.stack);
+            self.queued
+                .push((hit.account.clone(), hit.stats.guid, name));
+        }
+    }
+
+    /// Take `guid` out of the delivery queue.
+    fn unqueue(&mut self, guid: u32) {
+        self.queued.retain(|(_, g, _)| *g != guid);
+    }
+
+    /// The whole queue as a delivery's (mule account, guid), emptied.
+    fn take_queue(&mut self) -> Vec<(String, u32)> {
+        (std::mem::take(&mut self.queued).into_iter())
+            .map(|(account, guid, _)| (account, guid))
+            .collect()
+    }
 }
 
 /// What the window draws.
@@ -327,7 +358,13 @@ fn header_row(ui: &mut egui::Ui, st: &State, a: &mut Actions) {
     ui.end_row();
 }
 
-fn row(ui: &mut egui::Ui, v: &HoldingsView, hit: &Hit, selected: bool, a: &mut Actions) {
+fn row(
+    ui: &mut egui::Ui,
+    v: &HoldingsView,
+    hit: &Hit,
+    (selected, queued): (bool, bool),
+    a: &mut Actions,
+) {
     let who = if hit.online {
         egui::Color32::from_rgb(180, 230, 180)
     } else {
@@ -341,6 +378,11 @@ fn row(ui: &mut egui::Ui, v: &HoldingsView, hit: &Hit, selected: bool, a: &mut A
         egui::Color32::WHITE
     };
     let name = super::item_label(&hit.stats.name, hit.stats.stack);
+    // Queued for delivery: marked, so a pick made under another search still shows.
+    let (name, item_color) = match queued {
+        true => (format!("+ {name}"), egui::Color32::from_rgb(140, 210, 255)),
+        false => (name, item_color),
+    };
     let spells = hit.stats.spells.join(", ");
     let updated = ago(hit.online, hit.taken_at, v.now);
     let mut clicked = false;
@@ -527,6 +569,7 @@ pub(crate) fn draw(egui: &egui::Context, v: &HoldingsView, st: &mut State) -> Ac
             }
         });
         deliver_bar(ui, v, st, &mut a);
+        queue_bar(ui, v, st, &mut a);
         if let Some(p) = &v.problem {
             ui.colored_label(egui::Color32::from_rgb(255, 160, 120), p);
         } else if v.needs_appraisal && v.unappraised > 0 {
@@ -568,7 +611,8 @@ pub(crate) fn draw(egui: &egui::Context, v: &HoldingsView, st: &mut State) -> Ac
                                     && ch == &hit.character
                                     && *g == hit.stats.guid
                             });
-                            row(ui, v, hit, is_selected, &mut a);
+                            let marks = (is_selected, st.is_queued(hit.stats.guid));
+                            row(ui, v, hit, marks, &mut a);
                         }
                     });
             });
@@ -578,9 +622,23 @@ pub(crate) fn draw(egui: &egui::Context, v: &HoldingsView, st: &mut State) -> Ac
             }) {
                 detail(ui, hit);
                 if let Some(me) = v.me.as_ref().filter(|_| v.is_on_mule(hit)) {
-                    if ui.button(format!("Deliver to {me}")).clicked() {
-                        a.deliver = vec![(hit.account.clone(), hit.stats.guid)];
-                    }
+                    ui.horizontal(|ui| {
+                        if ui.button(format!("Deliver to {me}")).clicked() {
+                            a.deliver = vec![(hit.account.clone(), hit.stats.guid)];
+                        }
+                        let guid = hit.stats.guid;
+                        if st.is_queued(guid) {
+                            if ui.button("Take out of the queue").clicked() {
+                                st.unqueue(guid);
+                            }
+                        } else if ui
+                            .button("Add to the queue")
+                            .on_hover_text("Pick several, under any searches, and bring them in one go")
+                            .clicked()
+                        {
+                            st.queue(hit);
+                        }
+                    });
                 }
             }
         }
@@ -617,6 +675,46 @@ fn deliver_bar(ui: &mut egui::Ui, v: &HoldingsView, st: &mut State, a: &mut Acti
                 .take(st.deliver_count as usize)
                 .map(|h| (h.account.clone(), h.stats.guid))
                 .collect();
+        }
+        if ui
+            .button("add to the queue")
+            .on_hover_text("Queue that many of these, to bring with whatever else is queued")
+            .clicked()
+        {
+            for h in on_mules.iter().take(st.deliver_count as usize) {
+                st.queue(h);
+            }
+        }
+    });
+}
+
+/// The delivery queue: items on mules picked under any searches, brought in one delivery.
+fn queue_bar(ui: &mut egui::Ui, v: &HoldingsView, st: &mut State, a: &mut Actions) {
+    if st.queued.is_empty() {
+        return;
+    }
+    ui.horizontal(|ui| {
+        let mut mules: Vec<&str> = st.queued.iter().map(|(m, ..)| m.as_str()).collect();
+        mules.sort_unstable();
+        mules.dedup();
+        let names: Vec<&str> = st.queued.iter().map(|(.., n)| n.as_str()).collect();
+        ui.label(format!(
+            "Queue: {} item(s) on {} mule(s)",
+            names.len(),
+            mules.len()
+        ))
+        .on_hover_text(names.join("\n"));
+        if let Some(me) = v.me.as_ref() {
+            if ui
+                .button(format!("Deliver all to {me}"))
+                .on_hover_text("Log in each mule holding some, and have it hand its share over")
+                .clicked()
+            {
+                a.deliver = st.take_queue();
+            }
+        }
+        if ui.button("Clear").clicked() {
+            st.queued.clear();
         }
     });
 }
@@ -1331,6 +1429,39 @@ mod tests {
     }
 
     #[test]
+    fn items_queued_under_several_searches_go_out_as_one_delivery() {
+        // The user, 2026-12-27: one item a delivery was painful; a pick is kept across searches.
+        let on = |account: &str, guid: u32, name: &str| Hit {
+            server: "s".into(),
+            account: account.into(),
+            character: "Mule".into(),
+            online: false,
+            taken_at: 0,
+            place: "pack".into(),
+            stats: ItemStats {
+                guid,
+                name: name.into(),
+                ..Default::default()
+            },
+            took: None,
+        };
+        let mut st = State::default();
+        st.queue(&on("mule1", 7, "Sword"));
+        st.search = "another search".into();
+        st.queue(&on("mule2", 9, "Shield"));
+        st.queue(&on("mule1", 7, "Sword"));
+        st.queue(&on("mule1", 8, "Helm"));
+        st.unqueue(8);
+        assert!(st.is_queued(7) && st.is_queued(9) && !st.is_queued(8));
+        let all = st.take_queue();
+        assert_eq!(
+            all,
+            vec![("mule1".to_string(), 7), ("mule2".to_string(), 9)]
+        );
+        assert!(st.queued.is_empty(), "sent, the queue starts again");
+    }
+
+    #[test]
     fn state_keeps_the_sort_but_not_the_search() {
         let st = State {
             search: "sword".into(),
@@ -1338,6 +1469,7 @@ mod tests {
             descending: true,
             selected: Some(("a".into(), "b".into(), 1)),
             deliver_count: 10,
+            queued: Vec::new(),
         };
         let json = serde_json::to_value(&st).unwrap();
         let back: State = serde_json::from_value(json).unwrap();
