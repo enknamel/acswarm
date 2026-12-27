@@ -402,7 +402,11 @@ impl Client {
             self.autoplay.outled_since = None;
             return false;
         };
-        if self.autoplay.founded.is_none() || f.leader != me {
+        // Or one the server handed it when its founder logged off (`AssignNewLeader`), known by
+        // the team's own name: back, the founder made another and the two never joined.
+        let ours =
+            self.autoplay.founded.is_some() || f.name == self.autoplay.config.team.fellowship_name;
+        if !ours || f.leader != me {
             self.autoplay.outled_since = None;
             return false;
         }

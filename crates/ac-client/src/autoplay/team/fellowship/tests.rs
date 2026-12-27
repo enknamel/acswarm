@@ -402,13 +402,20 @@ fn the_leader_that_does_not_sort_first_gives_up_the_fellowship_it_founded() {
         "{}",
         c.autoplay.status
     );
-    // One this character did not found is never given up, whoever
-    // leads: the note on a fellowship "not founded by me" stands.
+    // One this character did not found, of another name than the team's, is never given up,
+    // whoever leads: the note on a fellowship "not founded by me" stands.
     c.autoplay.founded = None;
     c.autoplay.status.clear();
+    c.autoplay.config.team.fellowship_name = "the team's".into();
     assert!(!c.autoplay_fellowship(t0 + YIELD_AFTER * 4));
     assert!(!c.autoplay_fellowship(t0 + YIELD_AFTER * 8));
     assert!(!c.autoplay.status.contains("disbanding"));
+    // One of the team's own name is: the server handed it over when its founder logged off, and
+    // back he founded another (live 2026-12-27, Squad I led eight and Blargerton stood alone).
+    c.autoplay.config.team.fellowship_name = "acreborn".into();
+    assert!(!c.autoplay_fellowship(t0 + YIELD_AFTER * 9));
+    assert!(c.autoplay_fellowship(t0 + YIELD_AFTER * 10), "not given up");
+    assert!(c.autoplay.status.contains("disbanding"));
     // Nor is one this character founded while it leads the team.
     c.autoplay.founded = Some(t0);
     c.autoplay.team.leader = true;
