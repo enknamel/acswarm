@@ -110,8 +110,26 @@ impl Client {
             }
             return Ok(());
         }
-        if self.attack_target.is_some() || self.autoplay.casting_at().is_some() {
-            return Err("busy fighting".into());
+        // The press is the order: a fight in hand is let go, and a target left over from one
+        // refuses nothing (a_run_asked_for_with_a_target_left_over_still_sets_off).
+        self.let_go(crate::autoplay::Release::Fight);
+        // The same run autoplay makes: one that sells loads the mule first, and goes after it
+        // (`run_wanted` reads `after_mule`), with none of the waits between runs.
+        let cfg = self.autoplay.config.growth.clone();
+        let to_sell = !self.salables(&cfg).is_empty();
+        if self.autoplay_drives_town_runs()
+            && self.open_counter_at_hand().is_none()
+            && self.is_mule_first(to_sell)
+        {
+            let st = &mut self.autoplay.growth;
+            st.last_run = None;
+            st.next_run = None;
+            st.run_was_futile = false;
+            st.after_mule = Some("asked for from the panel".into());
+            self.autoplay.muling.before_sale = true;
+            self.autoplay
+                .say(Doing::Shopping, "asked for from the panel: the mule first");
+            return Ok(());
         }
         // The same refusal autoplay makes before a run: no counter can
         // pay into a pack with no slot, and buying needs one too, so
@@ -126,7 +144,6 @@ impl Client {
             self.cancel_travel();
         }
         self.autoplay.growth.bound = None;
-        let cfg = self.autoplay.config.growth.clone();
         let needs = self.needs_now(now, &cfg);
         let reason = "asked for from the panel".to_string();
         match self.open_counter_at_hand() {

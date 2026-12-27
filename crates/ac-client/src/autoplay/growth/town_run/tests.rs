@@ -970,6 +970,61 @@ fn mule_beside(c: &mut Client) -> ac_world::Place {
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
+fn a_run_asked_for_from_the_panel_loads_the_mule_first_then_sells() {
+    // The user, 2026-12-27: vendoring and muling on demand, to clear the pack before playing by
+    // hand. The press alone called no mule: it set straight off for a counter.
+    let now = Instant::now();
+    let mut c =
+        crate::testkit::standing_in_the_field(75, 0xA9B4_0019, glam::Vec3::new(84.0, 7.1, 94.0));
+    let keep = c.autoplay.config.team.restock.money_slots;
+    crate::testkit::with_a_pack(&mut c, 20 + keep);
+    crate::testkit::a_loot_profile(&mut c, "run-on-demand-test");
+    c.autoplay.config.enabled = true;
+    c.autoplay.config.growth.town_runs = true;
+    c.autoplay.config.growth.mule_runs = true;
+    kept_or_sold(
+        &mut c,
+        0x8000_0041,
+        "Breastplate",
+        ac_world::item_type::ARMOR,
+        crate::profile::LootAction::Keep,
+    );
+    kept_or_sold(
+        &mut c,
+        0x8000_0043,
+        "Dagger",
+        ac_world::item_type::MELEE_WEAPON,
+        crate::profile::LootAction::Sell,
+    );
+    c.world.objects.get_mut(&0x8000_0043).unwrap().value = 500;
+    let cfg = c.autoplay.config.growth.clone();
+    assert!(!c.pack_low_on_room());
+    c.town_run_by_hand(now).expect("the ask was refused");
+    assert!(c.autoplay.growth.run.is_none(), "off before the mule");
+    assert!(c.is_mule_wanted(), "the ask called no mule");
+    let place = mule_beside(&mut c);
+    c.set_mule_meet(Some(crate::autoplay::Meet {
+        name: "Mule".into(),
+        place,
+        shelf: None,
+    }));
+    assert!(c.autoplay_mule(now), "the mule not loaded");
+    // Loaded: the run asked for goes.
+    c.giving = None;
+    c.world.objects.remove(&0x8000_0041);
+    assert!(!c.autoplay_mule(now));
+    assert!(!c.is_mule_wanted());
+    c.set_mule_meet(None);
+    assert!(
+        c.grow_town_run(now, &cfg),
+        "{}",
+        c.autoplay.growth.held_back
+    );
+    assert!(c.autoplay.growth.run.is_some(), "no run after the mule");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
 fn a_run_to_sell_loads_the_mule_first_then_sells() {
     // The player's rule: he sold two things and went back to the mule three minutes later; a run
     // that sells loads the mule first, for room for the pyreal, and sells after.

@@ -9,6 +9,21 @@ use crate::testkit::{
 
 #[test]
 #[ignore = "needs AC_DATA_DIR"]
+fn a_run_asked_for_with_a_target_left_over_still_sets_off() {
+    // Live 2026-12-27: standing idle in town, Run answered "busy fighting" for a target a fight
+    // long over had left behind. The press is the order.
+    let mut c = standing_at(0xA9B4_001C, glam::Vec3::new(84.0, 84.0, 94.0));
+    c.world.stats.level = 20;
+    c.world.player_guid = Some(0x5000_0001);
+    c.attack_target = Some(0x8000_0999);
+    let now = Instant::now();
+    c.town_run_by_hand(now).expect("no run was started");
+    assert!(c.traveling(), "chose a counter and did not set off");
+    assert_eq!(c.attack_target, None, "the fight was not let go");
+}
+
+#[test]
+#[ignore = "needs AC_DATA_DIR"]
 fn a_run_asked_for_from_the_panel_chooses_a_counter_and_sets_off() {
     // The panel's Step and Run once put the shopping rules straight
     // to the character where it stood. With no window open the
