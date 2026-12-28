@@ -183,6 +183,19 @@ impl Client {
             .is_some_and(|o| o.alive_or_unknown())
     }
 
+    /// Stance flags given up with the weapon that gave them: ACE leaves magic or missile for melee
+    /// as it comes out of hand (Player_Inventory.cs:440-450), and drops a cast sent outside magic
+    /// unanswered (Player_Magic.cs:275-284), so the mode is asked for again with the next weapon.
+    pub(crate) fn tick_stance(&mut self) {
+        if self.magic && self.wielded_caster().is_none() {
+            self.magic = false;
+        }
+        if self.missile && self.wielded_missile_weapon().is_none() {
+            self.missile = false;
+            self.combat = false;
+        }
+    }
+
     pub fn tick_combat(&mut self) {
         let Some(target) = self.attack_target else {
             return;
@@ -594,6 +607,16 @@ impl Client {
         else {
             return false;
         };
+        // A swap under way already brings a weapon of this stance: a second wield beside it is
+        // the one the server refuses, and the refusal holds a good weapon off.
+        let bringing = (self
+            .autoplay
+            .pending_wield
+            .and_then(|g| self.world.objects.get(&g)))
+        .is_some_and(|o| o.item_type & mask != 0);
+        if bringing {
+            return true;
+        }
         let now = Instant::now();
         // The same weapon, asked for a tick or two ago and not answered
         // yet. The swap is under way; asking again only buys "You must

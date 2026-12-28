@@ -15,6 +15,14 @@ impl Autoplay {
 }
 
 impl Client {
+    /// Whether a kill's wand is swapped to: never one in hand, one the server is refusing, or with
+    /// no slot for the wand in hand (`can_stow_weapons`); the spell is thrown from the one held.
+    pub(crate) fn can_swap_to(&self, wand: &super::kill::Wand) -> bool {
+        !wand.held && wand.guid != 0 && !self.wield_held_off(wand.guid) && self.can_stow_weapons()
+    }
+}
+
+impl Client {
     /// The server's answer `err` to the fight's last cast. Any refusal (`0x1D` too busy among them)
     /// means a debuff just sent never went on, so it is cast again
     /// (test: a_vulnerability_the_server_turned_down_is_cast_again). A target it cannot find, here or
@@ -115,9 +123,7 @@ impl Client {
         if let Some(wand) = kill
             .as_ref()
             .map(|k| k.wand.clone())
-            .filter(|w| !w.held && w.guid != 0)
-            // Thrown from the wand in hand when it has no slot to go to (`can_stow_weapons`).
-            .filter(|_| self.can_stow_weapons())
+            .filter(|w| self.can_swap_to(w))
         {
             if self.hands_changing(now) {
                 return true;

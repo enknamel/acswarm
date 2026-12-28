@@ -20,6 +20,7 @@ impl Client {
     /// The manual-play timers, the quest board, autoplay and the ledger, in frame order: what
     /// runs once the server's messages are applied.
     pub(crate) fn tick_rules(&mut self, now: Instant) {
+        self.tick_stance();
         self.tick_combat();
         self.tick_loot(now);
         self.tick_store();

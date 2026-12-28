@@ -149,3 +149,24 @@ fn a_caster_with_nothing_castable_holds_no_fight() {
     assert_eq!(c.autoplay.casting_at(), None, "held {it:#x}");
     assert!(!c.fight_in_hand());
 }
+
+#[test]
+fn a_wand_the_server_is_refusing_is_not_swapped_to() {
+    // Blargerton put the Frost Baton away for a Fire Baton held off for 768 s and stood 100 s
+    // with empty hands, unable to heal, until an Assailer killed him.
+    let (mut c, guid) = mid_fight(crate::testkit::no_data());
+    let wand = crate::autoplay::fight::kill::Wand {
+        guid,
+        name: "Fire Baton".into(),
+        held: false,
+        element: 0,
+        elemental: 1.0,
+        imbued: 0,
+        cleave: None,
+        crit_frequency: 0.0,
+        crit_multiplier: 0.0,
+    };
+    assert!(c.can_swap_to(&wand), "the case: a wand to take up");
+    c.hold_off_wield(guid, Instant::now());
+    assert!(!c.can_swap_to(&wand), "left in the pack while refused");
+}

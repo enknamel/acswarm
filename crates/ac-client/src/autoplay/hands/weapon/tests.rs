@@ -607,3 +607,57 @@ fn a_wand_too_demanding_to_wield_is_passed_over_for_one_that_can_be() {
     let asked = (c.autoplay.wield_asked.map(|(g, _)| g)).or(c.autoplay.pending_wield);
     assert_eq!(asked, Some(BATON));
 }
+
+#[test]
+fn a_swap_under_way_is_not_joined_by_a_second_wield() {
+    // Blargerton's fight put the sceptre away for the Frost Baton; the stance pass saw empty hands
+    // and asked for the dearer Fire Baton beside it, and the refusal held that one off for 768 s.
+    let mut c = hands_free(no_data());
+    const MACE: u32 = 0x8000_0101;
+    const WAND: u32 = 0x8000_0102;
+    const DEAR: u32 = 0x8000_0105;
+    a_weapon(
+        &mut c,
+        MACE,
+        ac_world::item_type::MELEE_WEAPON,
+        "Mace",
+        false,
+    );
+    a_weapon(
+        &mut c,
+        DEAR,
+        ac_world::item_type::CASTER,
+        "Fire Baton",
+        false,
+    );
+    c.world.objects.get_mut(&DEAR).expect("the baton").value = 500;
+    c.autoplay.pending_wield = Some(WAND);
+    assert!(c.wield_for(Stance::Magic), "a wand is on its way");
+    assert_eq!(c.autoplay.wield_asked, None, "nothing asked for beside it");
+    assert_eq!(c.autoplay.pending_wield, Some(WAND), "the swap stands");
+}
+
+#[test]
+fn magic_is_not_claimed_once_the_wand_is_out_of_hand() {
+    // The server leaves magic as the wand goes in the pack and drops every cast sent outside it
+    // unanswered: Blargerton's 170 buffs, three recalls and his heals, the flag still set.
+    let mut c = hands_free(no_data());
+    const MACE: u32 = 0x8000_0101;
+    const WAND: u32 = 0x8000_0102;
+    a_weapon(
+        &mut c,
+        MACE,
+        ac_world::item_type::MELEE_WEAPON,
+        "Mace",
+        false,
+    );
+    a_weapon(&mut c, WAND, ac_world::item_type::CASTER, "Wand", true);
+    c.combat = false;
+    c.enter_combat();
+    assert!(c.magic, "in magic with the wand in hand");
+    c.tick_stance();
+    assert!(c.magic, "and kept while it is held");
+    a_weapon(&mut c, WAND, ac_world::item_type::CASTER, "Wand", false);
+    c.tick_stance();
+    assert!(!c.magic, "the wand away: the mode is asked for again");
+}
