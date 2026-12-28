@@ -248,26 +248,19 @@ impl Client {
     /// exact match wins); nothing happens when it is wielded already.
     /// Returns false when no such item is carried.
     pub fn wield_by_name(&mut self, name: &str) -> bool {
-        use ac_net::messages::action;
         let me = self.world.player_guid;
-        let Some((guid, locations, wielded)) = self
+        let Some((guid, wielded)) = self
             .world
             .objects
             .values()
             .filter(|o| self.world.is_carried(o.guid) || o.wielder == me)
             .filter(|o| o.name.starts_with(name))
             .min_by_key(|o| if o.name == name { 0 } else { 1 })
-            .map(|o| (o.guid, o.valid_locations, o.wielder == me))
+            .map(|o| (o.guid, o.wielder == me))
         else {
             return false;
         };
-        if !wielded {
-            let mut w = ac_net::wire::Writer::new();
-            w.u32(guid).u32(locations);
-            self.session
-                .send_action(action::GET_AND_WIELD_ITEM, &w.finish());
-        }
-        true
+        wielded || self.wield_guid(guid)
     }
 
     /// What this character can bring to bear, for judging what it may
@@ -310,34 +303,48 @@ impl Client {
         }
     }
 
-    /// Wield a carried item by guid, in whatever slot it goes in. True
-    /// when the item is in hand or on its way there.
-    ///
-    /// Nothing is sent for an item already wielded, nor for one asked
-    /// for so recently that the answer may still be in flight (see
-    /// `Autoplay::wield_in_flight`) -- both of those the server
-    /// answers with "You must remove your Slashing Sceptre to wield
-    /// Slashing Sceptre" and a refusal that then backs the weapon off.
-    /// Nothing is sent either while the item is inside a refusal's wait
-    /// or while the server has us busy (see [`Client::wield_must_wait`]),
-    /// and those two return false: the caller keeps the errand and asks
-    /// again on a free tick.
+    /// Wield a carried item by guid. True when it is in hand or on its way there. A weapon is
+    /// only asked of the hands' one owner (`autoplay_pending_wield`), which makes the swap a step
+    /// at a time; false for one the server is refusing (`wield_held_off`) or not carried.
     pub fn wield_guid(&mut self, guid: u32) -> bool {
-        use ac_net::messages::action;
-        let now = Instant::now();
         let me = self.world.player_guid;
-        // Already in hand. Asking again is not a wasted message but a
-        // harmful one: the refusal it earns backs the weapon off for
-        // three seconds, then six, then twelve, and takes the wand the
-        // buff pass needs with it.
-        if self
-            .world
-            .objects
-            .get(&guid)
-            .is_some_and(|o| o.wielder == me)
-        {
+        let Some(o) = self.world.objects.get(&guid) else {
+            return false;
+        };
+        if o.wielder == me {
             return true;
         }
+        if !self.world.is_carried(guid) {
+            return false;
+        }
+        if !crate::weapons::is_hand_weapon(o) {
+            return self.send_wield(guid);
+        }
+        if self.wield_held_off(guid) {
+            return false;
+        }
+        if self.autoplay.pending_wield != Some(guid) {
+            // What the swap began from, kept across a change of mind part way through it.
+            if self.autoplay.pending_wield.is_none() {
+                self.autoplay.hand_before = self
+                    .world
+                    .wielded()
+                    .find(|o| crate::weapons::is_hand_weapon(o))
+                    .map(|o| o.guid);
+            }
+            self.autoplay.pending_wield = Some(guid);
+            self.autoplay.stow_asked = None;
+            self.autoplay.last_rewield = Some(Instant::now());
+        }
+        true
+    }
+
+    /// Send the wield itself. Nothing goes out for an ask still unanswered (true: the server
+    /// answers a second with "You must remove your X to wield X" and a refusal), nor inside a
+    /// refusal's wait or with the server busy (false; see [`Client::wield_must_wait`]).
+    pub(crate) fn send_wield(&mut self, guid: u32) -> bool {
+        use ac_net::messages::action;
+        let now = Instant::now();
         if self.autoplay.wield_in_flight(guid, now) {
             return true;
         }
@@ -427,9 +434,13 @@ impl Client {
     /// swing when the gap between two of them is a few hundred
     /// milliseconds away.
     pub fn wield_must_wait(&self, guid: u32, now: Instant) -> bool {
-        self.wield_held_off(guid)
-            || self.server_busy(now)
-            || attack_unanswered(self.attack_pending, self.last_attack, now)
+        self.wield_held_off(guid) || self.hands_must_wait(now)
+    }
+
+    /// Whether a change of hands sent now would be refused or cancel a swing: the server has the
+    /// character busy, or an attack is out unanswered.
+    pub(crate) fn hands_must_wait(&self, now: Instant) -> bool {
+        self.server_busy(now) || attack_unanswered(self.attack_pending, self.last_attack, now)
     }
 
     /// Whether this item is inside the wait a refused wield earned it.
@@ -578,7 +589,6 @@ impl Client {
     /// happens when the hands already give that stance, or when no such
     /// weapon is carried: a character can only fight with what it has.
     pub fn wield_for(&mut self, want: Stance) -> bool {
-        use ac_net::messages::action;
         use ac_world::item_type;
         if self.combat_stance() == want {
             return false;
@@ -589,7 +599,7 @@ impl Client {
             Stance::Melee => item_type::MELEE_WEAPON,
         };
         let wielder = self.wielder();
-        let Some((guid, locations, name)) = self
+        let Some((guid, name)) = self
             .world
             .objects
             .values()
@@ -598,17 +608,18 @@ impl Client {
             // A stack of arrows is a missile weapon by type and worth
             // more than a training bow; the launcher is wanted here.
             .filter(|o| o.valid_locations & ac_world::equip::MISSILE_AMMO == 0)
-            // One whose appraised wield requirements the server would refuse is passed over.
+            // One whose appraised wield requirements the server would refuse is passed over,
+            // and one it is refusing now.
             .filter(|o| self.stats_of(o.guid).is_none_or(|i| wielder.can_wield(&i)))
+            .filter(|o| !self.wield_held_off(o.guid))
             // The dearest one is usually the best one, and it is the
             // only ordering the client has before appraising.
             .max_by_key(|o| o.value)
-            .map(|o| (o.guid, o.valid_locations, o.name.clone()))
+            .map(|o| (o.guid, o.name.clone()))
         else {
             return false;
         };
-        // A swap under way already brings a weapon of this stance: a second wield beside it is
-        // the one the server refuses, and the refusal holds a good weapon off.
+        // A swap under way already brings a weapon of this stance: it stands, not a second one.
         let bringing = (self
             .autoplay
             .pending_wield
@@ -617,80 +628,8 @@ impl Client {
         if bringing {
             return true;
         }
-        let now = Instant::now();
-        // The same weapon, asked for a tick or two ago and not answered
-        // yet. The swap is under way; asking again only buys "You must
-        // remove your Slashing Sceptre to wield Slashing Sceptre" and a
-        // back-off against a wield that had in fact worked -- which is
-        // how nine characters went ten minutes without casting Prodigal
-        // Strength once.
-        if self.autoplay.wield_in_flight(guid, now) {
-            return true;
-        }
-        if self.wield_must_wait(guid, now) {
-            return false;
-        }
-        // The server will not put a bow in the hands that hold a wand:
-        // whatever weapon is held goes back in the pack first, and the
-        // new one is wielded on a later tick once it is there.
-        let mut sent = self.put_weapons_away();
-        // Nor will it put a wand in the hand of a character whose off
-        // hand holds a shield -- it refuses the wield outright, with no
-        // error to read. The shield comes off with the weapon, the way
-        // the arming code already does it.
-        let free_offhand = self
-            .stats_of(guid)
-            .is_some_and(|i| crate::weapons::needs_free_offhand(&i));
-        if free_offhand {
-            if let (Some(me), Some(shield)) = (self.world.player_guid, self.wielded_shield()) {
-                sent |= self.put_in_container(shield, me);
-            }
-        }
-        // When the swap started, so the fight waits for the hands to
-        // settle rather than swinging into the moment they are empty
-        // (see `Client::hands_changing`). The arming code stamps this
-        // for its own swaps; without it here, every swap the buff pass
-        // and the softening start was invisible to the fight, which is
-        // how +Verity came to punch a Spikey Armoredillo.
-        self.autoplay.last_rewield = Some(now);
-        if sent {
-            // Taken up by the housekeeping the moment the hands are
-            // empty, rather than whenever the caller next happens to ask.
-            self.autoplay.pending_wield = Some(guid);
-            return true;
-        }
         tracing::info!("wielding {name} to fight {}", want.label());
-        let mut w = ac_net::wire::Writer::new();
-        w.u32(guid).u32(locations);
-        self.session
-            .send_action(action::GET_AND_WIELD_ITEM, &w.finish());
-        self.autoplay.wield_asked = Some((guid, now));
-        true
-    }
-
-    /// Put every weapon in hand back in the pack. True when something
-    /// was sent; the hands are empty on a later tick.
-    pub fn put_weapons_away(&mut self) -> bool {
-        use ac_world::item_type;
-        let Some(me) = self.world.player_guid else {
-            return false;
-        };
-        let held: Vec<u32> = self
-            .world
-            .wielded()
-            .filter(|o| {
-                o.item_type
-                    & (item_type::MELEE_WEAPON | item_type::MISSILE_WEAPON | item_type::CASTER)
-                    != 0
-                    && o.valid_locations & ac_world::equip::MISSILE_AMMO == 0
-            })
-            .map(|o| o.guid)
-            .collect();
-        let mut sent = false;
-        for g in held {
-            sent |= self.put_in_container(g, me);
-        }
-        sent
+        self.wield_guid(guid)
     }
 
     /// Drop back to peace mode.

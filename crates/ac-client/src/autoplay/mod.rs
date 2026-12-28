@@ -288,8 +288,12 @@ pub struct Autoplay {
     wanted_shield: Option<u32>,
     /// When the hands were last asked to change weapon.
     pub(crate) last_rewield: Option<Instant>,
-    /// A weapon to wield as soon as the hands are empty.
+    /// The weapon wanted in hand: the one swap under way, which `autoplay_pending_wield` alone makes.
     pub(crate) pending_wield: Option<u32>,
+    /// The weapon in hand when that swap began, taken up again if the server refuses the new one.
+    pub(crate) hand_before: Option<u32>,
+    /// When what is in the way of that swap was last sent to the pack.
+    pub(crate) stow_asked: Option<Instant>,
     /// The last item the server was asked to put in the hands and when,
     /// so that a refusal can be told from an answer to something else,
     /// and so the same ask is not sent again while the first is still
@@ -759,6 +763,10 @@ impl Client {
             // (see [`Client::autoplay_by_hand`]). None of the rest runs:
             // the player has the legs and the hands. No row ran, so none is said to have acted.
             self.autoplay.step = None;
+            // A weapon asked for by hand is swapped to by the same owner as any other.
+            if self.world.player_guid.is_some() {
+                self.autoplay_pending_wield(now);
+            }
             let helping = self.autoplay_by_hand(now) || self.load_mule_by_hand(now);
             // The status goes with autoplay -- unless one of those wrote
             // it, or the vendoring panel is running a town run with

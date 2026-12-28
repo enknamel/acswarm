@@ -65,53 +65,70 @@ impl Autoplay {
 }
 
 impl Client {
-    /// A weapon waiting for empty hands is taken up as soon as they
-    /// are: a bow cannot be drawn with a shield up, and a two-handed
-    /// weapon needs both. Runs every tick and never claims one.
-    ///
-    /// This is also where a wield that did land forgets whatever wait a
-    /// refusal earned it: the hands have changed, so whatever the server
-    /// was objecting to has gone.
+    /// The hands' one owner: brings the weapon asked for (`wield_guid`) a step at a time, what is
+    /// in its way to the pack, then the wield, each once the server has answered the last. Runs
+    /// every tick, autoplay on or off; a wield that landed forgets the wait a refusal earned it.
     pub(crate) fn autoplay_pending_wield(&mut self, now: Instant) {
+        let me = self.world.player_guid;
         if let Some((g, _)) = self.autoplay.wield_asked {
-            let me = self.world.player_guid;
             if self.world.objects.get(&g).is_some_and(|o| o.wielder == me) {
                 self.autoplay.wield_refused.forget(&g);
                 self.autoplay.wield_asked = None;
             }
         }
-        if let Some(g) = self.autoplay.pending_wield {
-            // A shield in the off hand counts as a full hand for a
-            // weapon that cannot be held with one.
-            let offhand_matters = self
-                .stats_of(g)
-                .is_some_and(|i| crate::weapons::needs_free_offhand(&i));
-            let hands_full = self.world.wielded().any(|o| {
-                (o.item_type
-                    & (ac_world::item_type::MELEE_WEAPON
-                        | ac_world::item_type::MISSILE_WEAPON
-                        | ac_world::item_type::CASTER)
-                    != 0
-                    && o.valid_locations & ac_world::equip::MISSILE_AMMO == 0)
-                    || (offhand_matters && o.valid_locations & ac_world::equip::SHIELD != 0)
-            });
-            if !hands_full {
-                // Inside the wait a refusal earned it, or with the
-                // server busy swinging, the errand keeps rather than
-                // being dropped: giving up here would leave the weapon
-                // in the pack and the character bare-handed with
-                // nothing left to ask again.
-                if self.world.is_carried(g) && self.wield_must_wait(g, now) {
-                    return;
-                }
-                self.autoplay.pending_wield = None;
-                if self.world.is_carried(g) {
-                    self.wield_guid(g);
-                }
-            } else if !self.world.is_carried(g) && !self.world.objects.contains_key(&g) {
-                self.autoplay.pending_wield = None;
-            }
+        let (Some(g), Some(me)) = (self.autoplay.pending_wield, me) else {
+            return;
+        };
+        let in_hand = (self.world.objects.get(&g)).is_some_and(|o| o.wielder == Some(me));
+        if in_hand || !self.world.is_carried(g) {
+            self.autoplay.pending_wield = None;
+            self.autoplay.hand_before = None;
+            return;
         }
+        // Busy or mid-swing the server refuses a move or cancels the attack for it: the swap keeps.
+        if self.hands_must_wait(now) {
+            return;
+        }
+        // A shield in the off hand is in the way of a weapon that cannot be held with one.
+        let offhand_matters = self
+            .stats_of(g)
+            .is_some_and(|i| crate::weapons::needs_free_offhand(&i));
+        let in_way: Vec<u32> = (self.world.wielded())
+            .filter(|o| {
+                crate::weapons::is_hand_weapon(o)
+                    || (offhand_matters && o.valid_locations & ac_world::equip::SHIELD != 0)
+            })
+            .map(|o| o.guid)
+            .collect();
+        if !in_way.is_empty() {
+            let asked = self.autoplay.stow_asked;
+            if asked.is_some_and(|t| now.duration_since(t) < WIELD_ANSWERS_IN) {
+                return;
+            }
+            let mut sent = false;
+            for item in in_way {
+                sent |= self.put_in_container(item, me);
+            }
+            if sent {
+                self.autoplay.stow_asked = Some(now);
+            } else {
+                // No slot for what is in hand: it stays there (`stow_place`), the swap is off.
+                self.autoplay.pending_wield = None;
+                self.autoplay.hand_before = None;
+            }
+            return;
+        }
+        // Refused with the hands empty: what was in them comes back, never nothing for the wait.
+        if self.wield_held_off(g) {
+            let back = (self.autoplay.hand_before.take())
+                .filter(|b| *b != g && self.world.is_carried(*b) && !self.wield_held_off(*b));
+            if let Some(back) = back {
+                tracing::info!("the server will not wield that: taking up what was in hand again");
+                self.autoplay.pending_wield = Some(back);
+            }
+            return;
+        }
+        self.send_wield(g);
     }
 
     /// Leave an item the server has just refused to wield alone for a
@@ -341,28 +358,8 @@ impl Client {
         } else {
             crate::weapons::best_shield(carried, wielder).map(|s| s.guid)
         };
-        // The server will not put a second weapon in full hands: the
-        // old one goes back in the pack first, the shield too when the
-        // new weapon cannot be held with one, and the new one is
-        // wielded once the hands are empty.
-        let mut sent = self.put_weapons_away();
-        if free_offhand {
-            let me = self.world.player_guid;
-            let shield = self.wielded_shield();
-            if let (Some(me), Some(shield)) = (me, shield) {
-                sent |= self.put_in_container(shield, me);
-            }
-        }
-        // When the swap started, so the fight waits for the hands to
-        // settle rather than swinging into the moment they are empty.
-        self.autoplay.last_rewield = Some(Instant::now());
-        // A wield that could not go out this tick -- the item is inside
-        // a refusal's wait, or the server has us mid-swing -- becomes an
-        // errand rather than being forgotten, so the weapon is taken up
-        // on the first free tick instead of being left in the pack.
-        if sent || !self.wield_guid(guid) {
-            self.autoplay.pending_wield = Some(guid);
-        }
+        // Asked of the hands' owner, which puts what is in the way in the pack first.
+        self.wield_guid(guid);
     }
 
     /// Whether every weapon in hand has a free slot to go to; with empty hands, yes.
@@ -516,12 +513,7 @@ impl Client {
         // it outright, with no error to read. So the wand goes back in
         // the pack and the housekeeping takes the weapon up once the
         // hands are empty, the same two steps the arming uses.
-        if self.put_weapons_away() {
-            self.autoplay.last_rewield = Some(now);
-            self.autoplay.pending_wield = Some(weapon);
-        } else {
-            self.wield_guid(weapon);
-        }
+        self.wield_guid(weapon);
     }
 }
 

@@ -80,7 +80,11 @@ impl Client {
             self.salvage_open = !self.salvage_open;
             return;
         }
-        if to_wield {
+        if to_wield && crate::weapons::is_hand_weapon(o) {
+            // A weapon is asked of the hands' one owner, as autoplay's are (`wield_guid`).
+            tracing::info!("wield {name} ({guid:#010x})");
+            self.wield_guid(guid);
+        } else if to_wield {
             tracing::info!("wield {name} ({guid:#010x}) at {:#x}", o.valid_locations);
             w.u32(guid).u32(o.valid_locations);
             self.session
@@ -121,6 +125,11 @@ impl Client {
             return;
         };
         if !self.world.is_carried(guid) && o.wielder != Some(me) {
+            return;
+        }
+        if crate::weapons::is_hand_weapon(o) && self.world.is_carried(guid) {
+            // A weapon is asked of the hands' one owner, as autoplay's are (`wield_guid`).
+            self.wield_guid(guid);
             return;
         }
         let name = o.name.clone();

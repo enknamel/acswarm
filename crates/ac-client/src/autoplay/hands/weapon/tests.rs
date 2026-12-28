@@ -366,11 +366,110 @@ fn the_weapon_already_in_the_hand_is_not_asked_for_again() {
     assert_eq!(c.autoplay.wield_asked, None, "and nothing was sent");
 }
 
+/// The game actions queued for the server, in order.
+fn actions_sent(c: &Client) -> Vec<u32> {
+    let word = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    (c.session.queued().iter())
+        .filter(|(_, b)| b.len() >= 12 && word(b, 0) == 0xF7B1)
+        .map(|(_, b)| word(b, 8))
+        .collect()
+}
+
+#[test]
+fn a_swap_is_made_by_one_owner_a_step_at_a_time() {
+    // Blargerton's fight and his stance check each sent a wand during one swap; the server took
+    // one, refused the other, and the refusals held a good wand off until he stood empty-handed.
+    use ac_net::messages::action::{GET_AND_WIELD_ITEM, PUT_ITEM_IN_CONTAINER};
+    let mut c = hands_free(no_data());
+    crate::testkit::with_a_pack(&mut c, 24);
+    const MACE: u32 = 0x8000_0101;
+    const WAND: u32 = 0x8000_0102;
+    const OTHER: u32 = 0x8000_0105;
+    a_weapon(
+        &mut c,
+        OTHER,
+        ac_world::item_type::CASTER,
+        "Fire Baton",
+        false,
+    );
+    let now = Instant::now();
+    // Asking sends nothing, whoever asks and however often.
+    assert!(c.wield_guid(WAND), "the wand is asked for");
+    assert!(c.wield_for(Stance::Magic), "a wand is already on its way");
+    assert!(c.wield_guid(WAND));
+    assert_eq!(actions_sent(&c), Vec::<u32>::new(), "only the owner sends");
+    assert_eq!(c.autoplay.pending_wield, Some(WAND));
+    // The owner puts the mace away, once, and waits for the server's word on it.
+    c.autoplay_pending_wield(now);
+    c.autoplay_pending_wield(now);
+    assert_eq!(actions_sent(&c), [PUT_ITEM_IN_CONTAINER]);
+    // A change of mind part way replaces the weapon wanted; still nothing else goes out.
+    assert!(c.wield_guid(OTHER));
+    assert!(c.wield_guid(WAND));
+    assert_eq!(actions_sent(&c), [PUT_ITEM_IN_CONTAINER]);
+    // The mace in the pack: the wand goes out, once.
+    a_weapon(
+        &mut c,
+        MACE,
+        ac_world::item_type::MELEE_WEAPON,
+        "Mace",
+        false,
+    );
+    c.autoplay_pending_wield(now);
+    c.autoplay_pending_wield(now);
+    assert_eq!(
+        actions_sent(&c),
+        [PUT_ITEM_IN_CONTAINER, GET_AND_WIELD_ITEM]
+    );
+    // In hand: the swap is over.
+    a_weapon(&mut c, WAND, ac_world::item_type::CASTER, "Wand", true);
+    c.autoplay_pending_wield(now);
+    assert_eq!(c.autoplay.pending_wield, None);
+}
+
+#[test]
+fn a_swap_the_server_refuses_takes_up_what_was_in_hand_again() {
+    // Never empty hands for the length of a refusal's wait: Blargerton stood so for 100 s, unable
+    // to heal, and died.
+    let mut c = hands_free(no_data());
+    crate::testkit::with_a_pack(&mut c, 24);
+    const MACE: u32 = 0x8000_0101;
+    const WAND: u32 = 0x8000_0102;
+    let now = Instant::now();
+    assert!(c.wield_guid(WAND));
+    c.autoplay_pending_wield(now);
+    a_weapon(
+        &mut c,
+        MACE,
+        ac_world::item_type::MELEE_WEAPON,
+        "Mace",
+        false,
+    );
+    c.autoplay_pending_wield(now);
+    assert!(matches!(c.autoplay.wield_asked, Some((WAND, _))));
+    c.wield_refused(WAND, now);
+    assert!(c.wield_held_off(WAND), "the case: refused");
+    c.autoplay_pending_wield(now);
+    assert_eq!(c.autoplay.pending_wield, Some(MACE), "the mace comes back");
+    c.autoplay_pending_wield(now);
+    assert!(matches!(c.autoplay.wield_asked, Some((MACE, _))));
+}
+
 #[test]
 fn one_wield_goes_out_once_however_often_it_is_asked_for() {
     let mut c = hands_free(no_data());
+    const MACE: u32 = 0x8000_0101;
     const WAND: u32 = 0x8000_0102;
+    a_weapon(
+        &mut c,
+        MACE,
+        ac_world::item_type::MELEE_WEAPON,
+        "Mace",
+        false,
+    );
+    let now = Instant::now();
     assert!(c.wield_guid(WAND), "the wand is asked for");
+    c.autoplay_pending_wield(now);
     let first = c.autoplay.wield_asked;
     assert!(matches!(first, Some((WAND, _))));
     // The client thinks at 8 Hz and the answer takes a few hundred
@@ -378,11 +477,12 @@ fn one_wield_goes_out_once_however_often_it_is_asked_for() {
     // and the server refused the last two for the first having
     // worked.
     assert!(c.wield_guid(WAND), "the ask already stands");
-    assert!(c.wield_guid(WAND));
+    c.autoplay_pending_wield(now);
+    c.autoplay_pending_wield(now);
     assert_eq!(c.autoplay.wield_asked, first, "nothing else was sent");
     // A wield the server never answers at all is asked for again.
     c.autoplay.wield_asked = Some((WAND, Instant::now() - WIELD_ANSWERS_IN));
-    assert!(c.wield_guid(WAND));
+    c.autoplay_pending_wield(now);
     assert_ne!(c.autoplay.wield_asked, first, "asked again once stale");
 }
 
@@ -425,7 +525,15 @@ fn nothing_is_sent_to_move_an_item_while_the_server_has_us_busy() {
     c.autoplay.cast_sent = Some(now);
     assert!(c.server_busy(now));
 
-    assert!(!c.wield_guid(WAND), "the wand waits for a free tick");
+    a_weapon(
+        &mut c,
+        0x8000_0101,
+        ac_world::item_type::MELEE_WEAPON,
+        "Mace",
+        false,
+    );
+    assert!(c.wield_guid(WAND), "the wand is asked for");
+    c.autoplay_pending_wield(now);
     assert_eq!(c.autoplay.wield_asked, None, "nothing sent mid-cast");
 
     c.loot_queue.push_back(LOOT);
@@ -447,7 +555,8 @@ fn nothing_is_sent_to_move_an_item_while_the_server_has_us_busy() {
     c.last_attack = now;
     assert!(!c.server_busy(now), "a swing is not the server being busy");
     assert!(c.wield_must_wait(WAND, now), "not worth a cancelled swing");
-    assert!(!c.wield_guid(WAND));
+    c.autoplay_pending_wield(now);
+    assert_eq!(c.autoplay.wield_asked, None, "nor mid-swing");
     c.tick_loot(now);
     assert_eq!(
         c.loot_inflight.map(|(g, _)| g),
@@ -458,7 +567,8 @@ fn nothing_is_sent_to_move_an_item_while_the_server_has_us_busy() {
 
     // The swing lands, and the wand goes out too.
     c.attack_pending = false;
-    assert!(c.wield_guid(WAND));
+    c.autoplay_pending_wield(now);
+    assert!(matches!(c.autoplay.wield_asked, Some((WAND, _))));
 }
 
 #[test]

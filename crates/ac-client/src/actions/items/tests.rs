@@ -196,9 +196,18 @@ fn a_wand_is_wielded_or_taken_off_with_another_thing_selected_never_used_on_it()
         .insert(0x8000_0202, wand(0x8000_0202, Some(me)));
     c.selected = Some(0x8000_0202);
     c.interact(0x8000_0201);
+    // Asked of the hands' one owner, which wields it once the hand is empty.
+    assert_eq!(c.autoplay.pending_wield, Some(0x8000_0201));
+    assert!(!actions_sent(&c).contains(&USE_WITH_TARGET));
+    c.world.objects.insert(0x8000_0202, wand(0x8000_0202, None));
+    c.autoplay_pending_wield(std::time::Instant::now());
     let sent = actions_sent(&c);
     assert!(sent.contains(&GET_AND_WIELD_ITEM), "{sent:x?}");
     assert!(!sent.contains(&USE_WITH_TARGET), "{sent:x?}");
+    c.autoplay.pending_wield = None;
+    c.world
+        .objects
+        .insert(0x8000_0202, wand(0x8000_0202, Some(me)));
     // The one in his hand, the other selected, comes off: it was "used on" that one too.
     let before = sent.len();
     c.selected = Some(0x8000_0201);
@@ -222,7 +231,6 @@ fn a_wand_in_hand_is_never_put_away_with_no_free_slot_for_it() {
     crate::testkit::thing_in_the_pack(&mut c, 0x8000_0022, "Armet", 1);
     assert!(!c.can_stow_weapons());
     assert!(!c.put_in_container(wand, me), "asked into a full pack");
-    assert!(!c.put_weapons_away());
     assert_eq!(actions_sent(&c), Vec::<u32>::new());
     // A side pack with a slot takes it; the main pack, once one is free there.
     c.world.objects.insert(
